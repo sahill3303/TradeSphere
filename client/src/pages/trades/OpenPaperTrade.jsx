@@ -75,6 +75,7 @@ export default function OpenPaperTrade() {
 
     const [orderForm, setOrderForm] = useState({
         stock_name: '',
+        mode: 'BUY', // 'BUY' | 'SELL'
         trade_type: 'INTRADAY', // 'INTRADAY' | 'SWING' | 'MTF' | 'LONG TERM'
         holding_type: 'TRADING', // 'TRADING' | 'INVESTMENT'
         leverage: '5', // Default 5x for intraday
@@ -151,7 +152,9 @@ export default function OpenPaperTrade() {
             ...prev,
             trade_type: typeKey,
             holding_type: newHolding,
-            leverage: newLeverage
+            leverage: newLeverage,
+            // Short Selling (SELL without buying) is only permitted in INTRADAY
+            mode: typeKey === 'INTRADAY' ? prev.mode : 'BUY'
         }));
     };
 
@@ -215,6 +218,7 @@ export default function OpenPaperTrade() {
     const qty = parseFloat(orderForm.quantity) || 0;
     const target = parseFloat(orderForm.target) || 0;
     const stopLoss = parseFloat(orderForm.stop_loss) || 0;
+    const isShortSell = orderForm.mode === 'SELL';
 
     const isLeveraged = orderForm.trade_type === 'INTRADAY' || orderForm.trade_type === 'MTF';
     const leverage = isLeveraged ? Math.max(1, parseFloat(orderForm.leverage) || 1) : 1;
@@ -240,16 +244,26 @@ export default function OpenPaperTrade() {
     const remainingCashAfterTrade = accountBalance.available_cash - marginRequired;
 
     // 7. P&L & Leveraged ROI Analysis
-    const maxProfitVal = entryPrice && target ? (target - entryPrice) * qty : 0;
-    const maxLossVal = entryPrice && stopLoss ? (entryPrice - stopLoss) * qty : 0;
+    // BUY: Profit when target > entry, Loss when stopLoss < entry
+    // SELL (Short): Profit when target < entry, Loss when stopLoss > entry
+    const maxProfitVal = entryPrice && target 
+        ? (isShortSell ? (entryPrice - target) * qty : (target - entryPrice) * qty)
+        : 0;
+    const maxLossVal = entryPrice && stopLoss 
+        ? (isShortSell ? (stopLoss - entryPrice) * qty : (entryPrice - stopLoss) * qty)
+        : 0;
 
-    const targetStockMovePct = entryPrice && target ? (((target - entryPrice) / entryPrice) * 100).toFixed(2) : null;
-    const slStockMovePct = entryPrice && stopLoss ? (((entryPrice - stopLoss) / entryPrice) * 100).toFixed(2) : null;
+    const targetStockMovePct = entryPrice && target 
+        ? (isShortSell ? (((entryPrice - target) / entryPrice) * 100).toFixed(2) : (((target - entryPrice) / entryPrice) * 100).toFixed(2))
+        : null;
+    const slStockMovePct = entryPrice && stopLoss 
+        ? (isShortSell ? (((stopLoss - entryPrice) / entryPrice) * 100).toFixed(2) : (((entryPrice - stopLoss) / entryPrice) * 100).toFixed(2))
+        : null;
 
     // Leveraged return on invested margin capital
-    const leveragedProfitRoiPct = marginRequired > 0 && maxProfitVal !== 0 
+    const leveragedProfitRoiPct = marginRequired > 0 && maxProfitVal > 0 
         ? ((maxProfitVal / marginRequired) * 100).toFixed(2) : null;
-    const leveragedLossRoiPct = marginRequired > 0 && maxLossVal !== 0 
+    const leveragedLossRoiPct = marginRequired > 0 && maxLossVal > 0 
         ? ((maxLossVal / marginRequired) * 100).toFixed(2) : null;
 
     const rr = maxLossVal > 0 && maxProfitVal > 0 
@@ -286,6 +300,8 @@ export default function OpenPaperTrade() {
                 stock_name: orderForm.stock_name.trim().toUpperCase(),
                 trade_type: orderForm.trade_type,
                 holding_type: orderForm.trade_type === 'LONG TERM' ? 'INVESTMENT' : 'TRADING',
+                trade_mode: orderForm.mode || 'BUY',
+                mode: orderForm.mode || 'BUY',
                 leverage: isLeveraged ? Number(orderForm.leverage) : 1,
                 entry_price: Number(orderForm.entry_price),
                 quantity: Number(orderForm.quantity),
@@ -316,7 +332,7 @@ export default function OpenPaperTrade() {
                     </Button>
                     <div>
                         <h2 className="page__title" style={{ margin: 0, fontSize: '1.45rem' }}>
-                            Execute Simulated Buy Position
+                            {isShortSell ? 'Execute Simulated Short Sell Position' : 'Execute Simulated Buy Position'}
                         </h2>
                         <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>
                             Simulate institutional trading with leverage, margin accounting, and risk management
@@ -385,6 +401,43 @@ export default function OpenPaperTrade() {
                                         <div className="type-desc">{t.desc}</div>
                                     </div>
                                 ))}
+                            </div>
+
+                            {/* Trade Direction / Action Selector */}
+                            <div style={{ marginTop: '0.95rem', paddingTop: '0.85rem', borderTop: '1px solid var(--color-border)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                    <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
+                                        Trade Direction (Action) <span className="required-mark">*</span>
+                                    </label>
+                                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
+                                        {orderForm.trade_type === 'INTRADAY' 
+                                            ? 'Intraday allows both BUY & SHORT SELL without owning' 
+                                            : `${orderForm.trade_type} is BUY only (Cash / Delivery / Pay Later)`}
+                                    </span>
+                                </div>
+
+                                {orderForm.trade_type === 'INTRADAY' ? (
+                                    <div className="mode-toggle-group">
+                                        <button
+                                            type="button"
+                                            className={`mode-btn mode-btn--buy ${orderForm.mode === 'BUY' ? 'active' : ''}`}
+                                            onClick={() => setOrderForm(prev => ({ ...prev, mode: 'BUY' }))}
+                                        >
+                                            <TrendingUp size={15} /> ▲ BUY (LONG)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`mode-btn mode-btn--sell ${orderForm.mode === 'SELL' ? 'active' : ''}`}
+                                            onClick={() => setOrderForm(prev => ({ ...prev, mode: 'SELL' }))}
+                                        >
+                                            <TrendingDown size={15} /> ▼ SELL (SHORT SELL)
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <div className="mode-locked-pill">
+                                        <TrendingUp size={14} /> ▲ BUY ONLY ({orderForm.trade_type === 'MTF' ? 'Pay Later Margin' : 'Cash Delivery CNC'})
+                                    </div>
+                                )}
                             </div>
                         </Card>
 
@@ -521,21 +574,21 @@ export default function OpenPaperTrade() {
                                 />
                                 <Input
                                     id="target"
-                                    label="Profit Target ₹ (Optional)"
+                                    label={isShortSell ? "Profit Target ₹ (Lower Price)" : "Profit Target ₹ (Optional)"}
                                     type="number"
                                     step="0.05"
                                     value={orderForm.target}
                                     onChange={handleChange}
-                                    placeholder="e.g. 420.00"
+                                    placeholder={isShortSell ? "Lower target e.g. 380.00" : "e.g. 420.00"}
                                 />
                                 <Input
                                     id="stop_loss"
-                                    label="Stop Loss ₹ (Optional)"
+                                    label={isShortSell ? "Stop Loss ₹ (Protective Stop)" : "Stop Loss ₹ (Optional)"}
                                     type="number"
                                     step="0.05"
                                     value={orderForm.stop_loss}
                                     onChange={handleChange}
-                                    placeholder="e.g. 390.00"
+                                    placeholder={isShortSell ? "Higher stop e.g. 410.00" : "e.g. 390.00"}
                                 />
                             </div>
 
@@ -740,6 +793,21 @@ export default function OpenPaperTrade() {
                                     </span>
                                 </dd>
 
+                                <dt>Direction</dt>
+                                <dd>
+                                    <span style={{
+                                        fontSize: '0.74rem',
+                                        fontWeight: 800,
+                                        padding: '0.2rem 0.55rem',
+                                        borderRadius: '6px',
+                                        background: isShortSell ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                                        color: isShortSell ? '#f87171' : '#34d399',
+                                        border: `1px solid ${isShortSell ? 'rgba(239, 68, 68, 0.35)' : 'rgba(16, 185, 129, 0.35)'}`
+                                    }}>
+                                        {isShortSell ? '▼ SHORT SELL' : '▲ BUY (LONG)'}
+                                    </span>
+                                </dd>
+
                                 <dt>Stock Price (CMP)</dt>
                                 <dd>₹{entryPrice ? entryPrice.toFixed(2) : '0.00'}</dd>
 
@@ -823,11 +891,21 @@ export default function OpenPaperTrade() {
                             type="submit" 
                             variant="primary" 
                             disabled={submitting || (!hasEnoughMargin && marginRequired > 0)}
-                            style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem', fontWeight: 700 }}
+                            style={{ 
+                                width: '100%', 
+                                padding: '0.75rem', 
+                                fontSize: '0.95rem', 
+                                fontWeight: 700,
+                                background: isShortSell ? 'linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)' : undefined,
+                                borderColor: isShortSell ? '#ef4444' : undefined,
+                                color: isShortSell ? '#ffffff' : undefined
+                            }}
                         >
                             {submitting 
                                 ? 'Executing Order…' 
-                                : <><Rocket size={16} style={{ marginRight: '6px' }} /> Execute {orderForm.trade_type} Order</>}
+                                : isShortSell
+                                    ? <><Rocket size={16} style={{ marginRight: '6px' }} /> Execute INTRADAY Short Sell Order</>
+                                    : <><Rocket size={16} style={{ marginRight: '6px' }} /> Execute {orderForm.trade_type} Order</>}
                         </Button>
 
                         <Button 

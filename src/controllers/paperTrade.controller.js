@@ -107,7 +107,7 @@ export const getPaperTrades = async (req, res) => {
     }
 };
 
-// 🔹 OPEN PAPER TRADE (BUY SIDE ONLY)
+// 🔹 OPEN PAPER TRADE (BUY & INTRADAY SHORT SELL)
 export const openPaperTrade = async (req, res) => {
     try {
         const adminId = req.user.id;
@@ -115,6 +115,8 @@ export const openPaperTrade = async (req, res) => {
             stock_name,
             holding_type, // 'TRADING' or 'INVESTMENT'
             trade_type = 'SWING', // 'INTRADAY', 'SWING', 'MTF', 'LONG TERM'
+            trade_mode = 'BUY', // 'BUY' | 'SELL'
+            mode,
             leverage = 1,
             entry_price,
             quantity,
@@ -139,6 +141,16 @@ export const openPaperTrade = async (req, res) => {
         // Standardize Trade Type & Holding Type
         const cleanTradeType = ['INTRADAY', 'SWING', 'MTF', 'LONG TERM'].includes(trade_type) ? trade_type : 'SWING';
         const finalHoldingType = cleanTradeType === 'LONG TERM' ? 'INVESTMENT' : (holding_type || 'TRADING');
+
+        // Trade Mode: 'BUY' (Long) vs 'SELL' (Short Sell)
+        // Rule: Selling without buying (Short Selling) is ONLY permitted in INTRADAY
+        const cleanTradeMode = (mode || trade_mode || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+        if (cleanTradeMode === 'SELL' && cleanTradeType !== 'INTRADAY') {
+            return res.status(400).json({
+                success: false,
+                message: 'Short Selling (SELL without owning shares) is only supported in INTRADAY (MIS) trading. Cash Delivery (SWING), MTF, and LONG TERM only permit BUY positions.'
+            });
+        }
 
         // Leverage handling:
         // SWING and LONG TERM are cash delivery (1x)
@@ -169,16 +181,17 @@ export const openPaperTrade = async (req, res) => {
         // Insert trade
         const [result] = await db.query(
             `INSERT INTO paper_trades (
-                admin_id, stock_name, holding_type, trade_type, leverage,
+                admin_id, stock_name, holding_type, trade_type, trade_mode, leverage,
                 margin_used, broker_funding, entry_price, quantity,
                 target, stop_loss, strategy, conviction_level, notes,
                 trade_date, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')`,
             [
                 adminId,
                 stock_name.trim().toUpperCase(),
                 finalHoldingType,
                 cleanTradeType,
+                cleanTradeMode,
                 lev,
                 marginUsed,
                 brokerFunding,
@@ -195,8 +208,9 @@ export const openPaperTrade = async (req, res) => {
 
         res.status(201).json({
             success: true,
-            message: `${cleanTradeType} position opened with ${lev}x leverage (Margin Invested: ₹${marginUsed.toLocaleString('en-IN')}, Broker Funded: ₹${brokerFunding.toLocaleString('en-IN')})`,
+            message: `${cleanTradeType} ${cleanTradeMode === 'SELL' ? 'SHORT SELL' : 'BUY'} position opened with ${lev}x leverage (Margin Invested: ₹${marginUsed.toLocaleString('en-IN')}, Broker Funded: ₹${brokerFunding.toLocaleString('en-IN')})`,
             trade_id: result.insertId,
+            trade_mode: cleanTradeMode,
             margin_used: marginUsed,
             broker_funding: brokerFunding,
             total_cost: totalCost,
@@ -240,8 +254,13 @@ export const exitPaperTrade = async (req, res) => {
         const qty = Number(trade.quantity);
         const marginUsed = trade.margin_used !== null ? Number(trade.margin_used) : Number((price * qty).toFixed(2));
         
-        // Realized P&L = (Exit Price - Entry Price) * Quantity
-        const realizedPnl = Number(((exitP - price) * qty).toFixed(2));
+        // P&L calculation:
+        // BUY: (Exit Price - Entry Price) * Quantity
+        // SELL (Short): (Entry Price - Exit Price) * Quantity
+        const isShortSell = trade.trade_mode === 'SELL';
+        const realizedPnl = isShortSell
+            ? Number(((price - exitP) * qty).toFixed(2))
+            : Number(((exitP - price) * qty).toFixed(2));
 
         // In leveraged trading, the broker loan is settled and the trader receives:
         // Cash Returned = Margin Used + Realized P&L (floored at 0 if loss wiped out margin)
@@ -324,6 +343,13 @@ export const updatePaperTradeCategory = async (req, res) => {
 
         if (!trade) {
             return res.status(404).json({ success: false, message: 'Trade not found' });
+        }
+
+        if (trade.trade_mode === 'SELL') {
+            return res.status(400).json({
+                success: false,
+                message: 'Short Selling (SELL) positions cannot be converted to Long-Term Investment or Swing Delivery. Intraday short positions must be squared off before market close.'
+            });
         }
 
         const newHoldingType = holding_type || (trade.holding_type === 'INVESTMENT' ? 'TRADING' : 'INVESTMENT');

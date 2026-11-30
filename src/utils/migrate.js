@@ -102,6 +102,7 @@ export const runMigrations = async () => {
                 conviction_level VARCHAR(50) DEFAULT NULL,
                 notes TEXT DEFAULT NULL,
                 trade_date DATE DEFAULT NULL,
+                trade_mode VARCHAR(10) DEFAULT 'BUY',
                 status VARCHAR(50) DEFAULT 'OPEN',
                 exit_price DECIMAL(15,2) DEFAULT NULL,
                 exit_date DATE DEFAULT NULL,
@@ -136,6 +137,10 @@ export const runMigrations = async () => {
             if (!ptColNames.includes('broker_funding')) {
                 console.log('Migrating: Adding broker_funding column to paper_trades...');
                 await db.query(`ALTER TABLE paper_trades ADD COLUMN broker_funding DECIMAL(15,2) DEFAULT NULL`);
+            }
+            if (!ptColNames.includes('trade_mode')) {
+                console.log('Migrating: Adding trade_mode column to paper_trades...');
+                await db.query(`ALTER TABLE paper_trades ADD COLUMN trade_mode VARCHAR(10) DEFAULT 'BUY'`);
             }
         } catch (e) {
             console.error('paper_trades column migration notice:', e.message);

@@ -1,16 +1,49 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
-import { Rocket, ArrowLeft, Check, TrendingUp, TrendingDown, Shield, Target, Sparkles, AlertCircle, RefreshCw } from 'lucide-react';
+import { 
+    Rocket, ArrowLeft, Check, TrendingUp, TrendingDown, Shield, 
+    Target, Sparkles, AlertCircle, RefreshCw, Zap, Scale, Lock, Coins, Info 
+} from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import './OpenTrade.css';
+import './PaperTrade.css';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const NIFTY_MOODS = ['BULLISH', 'BEARISH', 'SIDEWAYS', 'VOLATILE', 'NEUTRAL'];
 const STRATEGIES = ['BREAKOUT', 'REVERSAL', 'TREND_FOLLOW', 'SCALP', 'SWING', 'NEWS_PLAY', 'VALUE_INVESTING', 'GROWTH', 'OTHER'];
-const TRADE_TYPES = ['INTRADAY', 'SWING', 'MTF', 'LONG TERM'];
+
+const TRADE_TYPES = [
+    {
+        key: 'INTRADAY',
+        name: 'INTRADAY',
+        badge: 'Up to 5x',
+        desc: 'Day trade with leverage. Auto square-off today.'
+    },
+    {
+        key: 'SWING',
+        name: 'SWING',
+        badge: '1x Delivery',
+        desc: 'Cash CNC trade. Hold for days to weeks.'
+    },
+    {
+        key: 'MTF',
+        name: 'MTF (Pay Later)',
+        badge: 'Up to 4x',
+        desc: 'Margin Trading Facility. Pay 25-33% margin.'
+    },
+    {
+        key: 'LONG TERM',
+        name: 'LONG TERM',
+        badge: '1x Cash',
+        desc: 'Conviction core equity investment portfolio.'
+    }
+];
+
+const INTRADAY_LEVERAGE_OPTS = [1, 2, 3, 4, 5];
+const MTF_LEVERAGE_OPTS = [2, 3, 4];
 
 function today() {
     return new Date().toISOString().split('T')[0];
@@ -18,18 +51,18 @@ function today() {
 
 const BLANK = {
     stock_name: '',
-    mode: 'BUY',
-    trade_type: 'INTRADAY',
+    mode: 'BUY', // 'BUY' | 'SELL'
+    trade_type: 'INTRADAY', // 'INTRADAY' | 'SWING' | 'MTF' | 'LONG TERM'
     entry_price: '',
-    quantity: '',
+    quantity: '100',
     target: '',
     stop_loss: '',
     trade_date: today(),
     strategy: '',
-    conviction_level: '5',
+    conviction_level: '7',
     entry_nifty_mood: 'NEUTRAL',
     entry_notes: '',
-    leverage: '1',
+    leverage: '5',
     client_ids: [],
 };
 
@@ -37,17 +70,39 @@ function validate(f) {
     const e = {};
     if (!f.stock_name.trim()) e.stock_name = 'Symbol is required.';
     
+    const ep = parseFloat(f.entry_price);
+    const tgt = parseFloat(f.target);
+    const sl = parseFloat(f.stop_loss);
+
     if (!f.entry_price) e.entry_price = 'Entry price is required.';
-    else if (isNaN(f.entry_price) || +f.entry_price <= 0) e.entry_price = 'Invalid entry price.';
+    else if (isNaN(ep) || ep <= 0) e.entry_price = 'Invalid entry price.';
     
     if (!f.quantity) e.quantity = 'Quantity is required.';
     else if (isNaN(f.quantity) || +f.quantity <= 0) e.quantity = 'Invalid quantity.';
 
-    if (!f.target) e.target = 'Target is required.';
-    else if (isNaN(f.target) || +f.target <= 0) e.target = 'Invalid target price.';
+    if (!f.target) {
+        e.target = 'Target is required.';
+    } else if (isNaN(tgt) || tgt <= 0) {
+        e.target = 'Invalid target price.';
+    } else if (ep > 0) {
+        if (f.mode === 'BUY' && tgt <= ep) {
+            e.target = 'For BUY trades, target must be higher than entry price.';
+        } else if (f.mode === 'SELL' && tgt >= ep) {
+            e.target = 'For Short Sell trades, target must be lower than entry price.';
+        }
+    }
 
-    if (!f.stop_loss) e.stop_loss = 'Stop loss is required.';
-    else if (isNaN(f.stop_loss) || +f.stop_loss <= 0) e.stop_loss = 'Invalid stop loss.';
+    if (!f.stop_loss) {
+        e.stop_loss = 'Stop loss is required.';
+    } else if (isNaN(sl) || sl <= 0) {
+        e.stop_loss = 'Invalid stop loss.';
+    } else if (ep > 0) {
+        if (f.mode === 'BUY' && sl >= ep) {
+            e.stop_loss = 'For BUY trades, stop loss must be lower than entry price.';
+        } else if (f.mode === 'SELL' && sl <= ep) {
+            e.stop_loss = 'For Short Sell trades, stop loss must be higher than entry price.';
+        }
+    }
 
     if (!f.trade_date) {
         e.trade_date = 'Date is required.';
@@ -65,15 +120,15 @@ function validate(f) {
         }
     }
 
-    // NOTE: In Strategy & Psychology, ONLY entry_notes is mandatory!
+    // Only entry_notes is mandatory in Strategy & Psychology
     if (!f.entry_notes.trim()) e.entry_notes = 'Entry notes are required.';
 
-    if (f.trade_type !== 'SWING' && f.trade_type !== 'LONG TERM') {
+    if (f.trade_type === 'INTRADAY' || f.trade_type === 'MTF') {
         if (!f.leverage) e.leverage = 'Leverage is required.';
         else if (isNaN(f.leverage) || +f.leverage < 1) e.leverage = 'Minimum leverage is 1.';
     }
 
-    if (!f.client_ids || f.client_ids.length === 0) e.client_ids = 'At least one client must be selected.';
+    if (!f.client_ids || f.client_ids.length === 0) e.client_ids = 'At least one client account must be selected.';
     
     return e;
 }
@@ -96,31 +151,37 @@ export default function OpenTrade() {
     const stockInputRef = useRef(null);
     const suggestionsRef = useRef(null);
 
+    // Fetch active clients
     useEffect(() => {
         api.get('/clients')
-           .then(res => {
-               if (res.data?.data) {
-                   const activeClients = res.data.data.filter(c => c.status === 'ACTIVE');
-                   setAvailableClients(activeClients);
-                   if (activeClients.length === 1) {
-                       setForm(prev => ({ ...prev, client_ids: [activeClients[0].client_id] }));
-                   }
-               }
-           })
-           .catch(err => console.error("Failed to load clients", err));
+            .then(res => {
+                if (res.data?.data) {
+                    const activeClients = res.data.data.filter(c => c.status === 'ACTIVE');
+                    setAvailableClients(activeClients);
+                    if (activeClients.length === 1) {
+                        setForm(prev => ({ ...prev, client_ids: [activeClients[0].client_id] }));
+                    }
+                }
+            })
+            .catch(err => console.error("Failed to load clients", err));
     }, []);
 
+    // Handle query param preset
     useEffect(() => {
         const typeParam = searchParams.get('type');
         if (typeParam) {
             const cleanType = typeParam.toUpperCase().trim();
-            if (TRADE_TYPES.includes(cleanType)) {
+            const found = TRADE_TYPES.find(t => t.key === cleanType);
+            if (found) {
+                let initialLev = '1';
+                if (cleanType === 'INTRADAY') initialLev = '5';
+                else if (cleanType === 'MTF') initialLev = '3';
                 setForm(prev => ({
                     ...prev,
                     trade_type: cleanType,
-                    // If Long Term, there is NO sell option -> force BUY
-                    mode: cleanType === 'LONG TERM' ? 'BUY' : prev.mode,
-                    leverage: (cleanType === 'SWING' || cleanType === 'LONG TERM') ? '0' : prev.leverage
+                    // If not INTRADAY, force BUY (Short Selling is only allowed in INTRADAY)
+                    mode: cleanType === 'INTRADAY' ? prev.mode : 'BUY',
+                    leverage: initialLev
                 }));
             }
         }
@@ -146,21 +207,26 @@ export default function OpenTrade() {
         if (errors[id]) setErrors(prev => ({ ...prev, [id]: '' }));
     }
 
-    function handleTradeTypeSelect(type) {
+    function handleTradeTypeSelect(typeKey) {
+        let newLeverage = '1';
+
+        if (typeKey === 'INTRADAY') {
+            newLeverage = '5';
+        } else if (typeKey === 'MTF') {
+            newLeverage = '3';
+        } else {
+            newLeverage = '1';
+        }
+
         setForm(prev => ({
             ...prev,
-            trade_type: type,
-            // If Long Term, SELL option is not allowed: auto-switch to BUY
-            mode: type === 'LONG TERM' ? 'BUY' : prev.mode,
-            leverage: (type === 'SWING' || type === 'LONG TERM') ? '0' : (prev.leverage === '0' ? '1' : prev.leverage)
+            trade_type: typeKey,
+            leverage: newLeverage,
+            // Short Selling (SELL without buying) is only permitted in INTRADAY
+            mode: typeKey === 'INTRADAY' ? prev.mode : 'BUY'
         }));
-        if (errors.leverage) setErrors(prev => ({ ...prev, leverage: '' }));
-    }
 
-    function handleModeSelect(newMode) {
-        // Guard against selecting SELL if trade_type is LONG TERM
-        if (form.trade_type === 'LONG TERM' && newMode === 'SELL') return;
-        setForm(prev => ({ ...prev, mode: newMode }));
+        if (errors.leverage) setErrors(prev => ({ ...prev, leverage: '' }));
     }
 
     function handleStockInput(e) {
@@ -180,8 +246,11 @@ export default function OpenTrade() {
             try {
                 setIsSearchingStock(true);
                 const { data } = await api.get(`/watchlist/search?q=${encodeURIComponent(value)}`);
-                if (data.success && data.data.length > 0) {
-                    setStockSuggestions(data.data);
+                if (data.success && data.data && data.data.length > 0) {
+                    setStockSuggestions(data.data.slice(0, 6));
+                    setShowSuggestions(true);
+                } else if (Array.isArray(data) && data.length > 0) {
+                    setStockSuggestions(data.slice(0, 6));
                     setShowSuggestions(true);
                 } else {
                     setStockSuggestions([]);
@@ -196,13 +265,13 @@ export default function OpenTrade() {
     }
 
     async function handleSelectStock(suggestion) {
-        const cleanSymbol = suggestion.symbol ? suggestion.symbol.replace(/^[A-Z]+:/, '') : suggestion.symbol;
+        const cleanSymbol = suggestion.symbol ? suggestion.symbol.replace(/^[A-Z]+:/, '') : (suggestion.ticker || suggestion.name);
         setForm(prev => ({ ...prev, stock_name: cleanSymbol }));
         setStockSuggestions([]);
         setShowSuggestions(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
-        // Auto-fetch latest live quote from Screener to auto-populate entry price
+        // Auto-fetch latest live quote to auto-populate entry price
         try {
             const { data } = await api.get(`/watchlist/prices?symbols=${cleanSymbol}`);
             if (data?.success && data?.data?.[cleanSymbol]) {
@@ -217,35 +286,68 @@ export default function OpenTrade() {
         } catch (_) {}
     }
 
-    // Derived risk/reward calculations
+    // ── Financial Calculations ──────────────────────────────────────────────────
     const entryPrice = parseFloat(form.entry_price) || 0;
+    const qty = parseFloat(form.quantity) || 0;
     const target = parseFloat(form.target) || 0;
     const stopLoss = parseFloat(form.stop_loss) || 0;
-    const qty = parseFloat(form.quantity) || 0;
-    const totalCapital = entryPrice && qty ? (entryPrice * qty) : 0;
+    const isShortSell = form.mode === 'SELL';
 
-    const maxProfitVal = form.mode === 'BUY' ? (target - entryPrice) * qty : (entryPrice - target) * qty;
-    const maxLossVal = form.mode === 'BUY' ? (entryPrice - stopLoss) * qty : (stopLoss - entryPrice) * qty;
+    const isLeveraged = form.trade_type === 'INTRADAY' || form.trade_type === 'MTF';
+    const leverage = isLeveraged ? Math.max(1, parseFloat(form.leverage) || 1) : 1;
+
+    // 1. Total Position Value (Exposure / Buying Power used)
+    const totalExposure = entryPrice * qty;
+
+    // 2. Adjusted Margin Price per Share (e.g. stock is 400 and 4x leverage -> adjusted price is 100)
+    const adjustedSharePrice = leverage > 0 ? (entryPrice / leverage) : entryPrice;
+
+    // 3. Margin Required from Trader (Your Capital Invested)
+    const marginRequired = leverage > 0 ? (totalExposure / leverage) : totalExposure;
+
+    // 4. Broker Margin Funded (Broker's Pay Later contribution)
+    const brokerFunding = Math.max(0, totalExposure - marginRequired);
+
+    // 5. Ratio Split (%)
+    const userPct = totalExposure > 0 ? ((marginRequired / totalExposure) * 100).toFixed(1) : '100.0';
+    const brokerPct = totalExposure > 0 ? ((brokerFunding / totalExposure) * 100).toFixed(1) : '0.0';
+
+    // 6. Max Profit & Max Risk
+    // BUY: Profit when target > entry, Loss when stopLoss < entry
+    // SELL (Short): Profit when target < entry, Loss when stopLoss > entry
+    const maxProfitVal = entryPrice && target
+        ? (isShortSell ? (entryPrice - target) * qty : (target - entryPrice) * qty)
+        : 0;
+    const maxLossVal = entryPrice && stopLoss
+        ? (isShortSell ? (stopLoss - entryPrice) * qty : (entryPrice - stopLoss) * qty)
+        : 0;
 
     const maxProfit = entryPrice && target ? maxProfitVal.toFixed(2) : null;
     const maxLoss = entryPrice && stopLoss ? maxLossVal.toFixed(2) : null;
-    const rr = maxLoss && maxProfit && maxLoss > 0
-        ? (Math.abs(maxProfit) / Math.abs(maxLoss)).toFixed(2) : null;
+    const rr = maxLossVal > 0 && maxProfitVal > 0
+        ? (maxProfitVal / maxLossVal).toFixed(2) : null;
 
-    // Percentages
-    const targetDiff = form.mode === 'BUY' ? (target - entryPrice) : (entryPrice - target);
-    const targetPct = entryPrice && target ? ((targetDiff / entryPrice) * 100).toFixed(2) : null;
+    // Percentage moves
+    const targetPct = entryPrice && target 
+        ? (isShortSell ? (((entryPrice - target) / entryPrice) * 100).toFixed(2) : (((target - entryPrice) / entryPrice) * 100).toFixed(2))
+        : null;
+    const slPct = entryPrice && stopLoss 
+        ? (isShortSell ? (((stopLoss - entryPrice) / entryPrice) * 100).toFixed(2) : (((entryPrice - stopLoss) / entryPrice) * 100).toFixed(2))
+        : null;
 
-    const slDiff = form.mode === 'BUY' ? (entryPrice - stopLoss) : (stopLoss - entryPrice);
-    const slPct = entryPrice && stopLoss ? ((slDiff / entryPrice) * 100).toFixed(2) : null;
+    // Leveraged return on invested margin capital
+    const leveragedProfitRoiPct = marginRequired > 0 && maxProfitVal > 0 
+        ? ((maxProfitVal / marginRequired) * 100).toFixed(2) : null;
+    const leveragedLossRoiPct = marginRequired > 0 && maxLossVal > 0 
+        ? ((maxLossVal / marginRequired) * 100).toFixed(2) : null;
 
+    // ── Order Submission ────────────────────────────────────────────────────────
     async function handleSubmit(e) {
         e.preventDefault();
         setSubmitError('');
         const errs = validate(form);
         if (Object.keys(errs).length > 0) {
             setErrors(errs);
-            // Scroll to the first error
             const firstErrorKey = Object.keys(errs)[0];
             const el = document.getElementById(firstErrorKey);
             if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -267,7 +369,7 @@ export default function OpenTrade() {
                 conviction_level: Number(form.conviction_level) || 5,
                 entry_nifty_mood: form.entry_nifty_mood || null,
                 entry_notes: form.entry_notes.trim(),
-                leverage: (form.trade_type === 'SWING' || form.trade_type === 'LONG TERM') ? 1 : Number(form.leverage || 1),
+                leverage: isLeveraged ? Number(form.leverage || 1) : 1,
                 client_ids: form.client_ids,
             });
             const isLongTerm = form.trade_type === 'LONG TERM';
@@ -293,18 +395,22 @@ export default function OpenTrade() {
                     </Button>
                     <div className="open-trade-header__titles">
                         <h2 className="open-trade-header__title">
-                            {isLongTerm ? 'Open New Portfolio Position' : 'Open New Trade'}
+                            {isLongTerm 
+                                ? 'Open New Portfolio Position' 
+                                : isShortSell 
+                                ? 'Execute Institutional Short Sell Order' 
+                                : 'Execute Live Market Position'}
                         </h2>
                         <p className="open-trade-header__subtitle">
                             {isLongTerm 
                                 ? 'Build and track your conviction equity investment holding with fundamental thesis' 
-                                : 'Configure parameters, assign active clients, and record thesis'}
+                                : 'Multi-account trade execution with institutional margin accounting and risk management'}
                         </p>
                     </div>
                 </div>
 
                 <div className={`open-trade-header__badge ${form.mode === 'BUY' ? 'open-trade-header__badge--buy' : 'open-trade-header__badge--sell'}`}>
-                    {form.mode === 'BUY' ? '▲ BUY' : '▼ SELL'} • {form.trade_type}
+                    {form.mode === 'BUY' ? '▲ BUY' : '▼ SHORT SELL'} • {form.trade_type} {isLeveraged ? `(${leverage}x)` : ''}
                 </div>
             </div>
 
@@ -318,21 +424,87 @@ export default function OpenTrade() {
             <form onSubmit={handleSubmit} noValidate>
                 <div className="open-trade-grid">
                     
-                    {/* ── Left Column: Form Fields ───────────────────────── */}
-                    <div className="open-trade-sections">
+                    {/* ── Left Column: Form Setup ────────────────────────────── */}
+                    <div className="open-trade-sections" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
 
-                        {/* SECTION 1: Trade Setup */}
+                        {/* SECTION 1: Product Horizon & Mode Toggle */}
                         <Card>
-                            <div className="trade-card-header">
-                                <h3 className="trade-card-header__title">
-                                    <Target size={18} color="var(--color-primary)" /> Trade Setup
-                                </h3>
-                                <span className="trade-card-header__subtitle">Instrument & Type</span>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                                <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
+                                    Select Product & Trade Horizon <span className="required-mark">*</span>
+                                </label>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
+                                    Institutional Margin Modes
+                                </span>
                             </div>
+
+                            <div className="trade-type-grid">
+                                {TRADE_TYPES.map(t => (
+                                    <div
+                                        key={t.key}
+                                        className={`trade-type-card-btn ${form.trade_type === t.key ? 'active' : ''}`}
+                                        onClick={() => handleTradeTypeSelect(t.key)}
+                                    >
+                                        <div className="type-title">
+                                            {t.key === 'INTRADAY' && <Zap size={14} color="#f59e0b" />}
+                                            {t.key === 'SWING' && <TrendingUp size={14} color="#10b981" />}
+                                            {t.key === 'MTF' && <Scale size={14} color="#38bdf8" />}
+                                            {t.key === 'LONG TERM' && <Shield size={14} color="#a855f7" />}
+                                            <span>{t.name}</span>
+                                        </div>
+                                        <span className="type-badge">{t.badge}</span>
+                                        <div className="type-desc">{t.desc}</div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Trade Direction (Action) Selector */}
+                            <div style={{ marginTop: '0.95rem', paddingTop: '0.85rem', borderTop: '1px solid var(--color-border)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                    <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
+                                        Trade Direction (Action) <span className="required-mark">*</span>
+                                    </label>
+                                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
+                                        {form.trade_type === 'INTRADAY' 
+                                            ? 'Intraday allows both BUY & SHORT SELL without owning' 
+                                            : `${form.trade_type} is BUY only (Cash / Delivery / Pay Later)`}
+                                    </span>
+                                </div>
+
+                                {form.trade_type === 'INTRADAY' ? (
+                                    <div className="mode-toggle-group">
+                                        <button
+                                            type="button"
+                                            className={`mode-btn mode-btn--buy ${form.mode === 'BUY' ? 'active' : ''}`}
+                                            onClick={() => setForm(prev => ({ ...prev, mode: 'BUY' }))}
+                                        >
+                                            <TrendingUp size={15} /> ▲ BUY (LONG)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`mode-btn mode-btn--sell ${form.mode === 'SELL' ? 'active' : ''}`}
+                                            onClick={() => setForm(prev => ({ ...prev, mode: 'SELL' }))}
+                                        >
+                                            <TrendingDown size={15} /> ▼ SELL (SHORT SELL)
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <div className="mode-locked-pill">
+                                        <TrendingUp size={14} /> ▲ BUY ONLY ({form.trade_type === 'MTF' ? 'Pay Later Margin' : 'Cash Delivery CNC'})
+                                    </div>
+                                )}
+                            </div>
+                        </Card>
+
+                        {/* SECTION 2: Order Specification & Margin Architecture */}
+                        <Card>
+                            <h3 style={{ fontSize: '0.92rem', fontWeight: 700, marginBottom: '0.85rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                <Target size={16} color="var(--color-gold)" /> Order Specification
+                            </h3>
 
                             <div className="form-grid">
                                 {/* Stock Symbol Autocomplete */}
-                                <div className="form-group stock-autocomplete-wrapper">
+                                <div className="form-group stock-autocomplete-wrapper" style={{ position: 'relative' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-xs)' }}>
                                         <label htmlFor="stock_name" className="form-label" style={{ marginBottom: 0 }}>
                                             Stock Symbol <span className="required-mark">*</span>
@@ -342,6 +514,7 @@ export default function OpenTrade() {
                                                 className="live-quote-pill" 
                                                 onClick={() => setForm(prev => ({ ...prev, entry_price: liveQuotePrice }))}
                                                 title="Click to use live price as entry"
+                                                style={{ cursor: 'pointer' }}
                                             >
                                                 <span className="live-quote-pill__dot" />
                                                 Live: ₹{liveQuotePrice}
@@ -376,97 +549,223 @@ export default function OpenTrade() {
                                                     onMouseDown={(e) => { e.preventDefault(); handleSelectStock(s); }}
                                                 >
                                                     <span className="stock-suggestion-name">{s.name}</span>
-                                                    <span className="stock-suggestion-symbol">{s.symbol}</span>
+                                                    <span className="stock-suggestion-symbol">{s.symbol || s.ticker}</span>
                                                 </button>
                                             ))}
                                         </div>
                                     )}
                                 </div>
 
-                                {/* Mode (BUY / SELL) — If LONG TERM, NO SELL OPTION */}
+                                {/* Leverage Multiplier */}
                                 <div className="form-group">
                                     <label className="form-label">
-                                        Action / Mode
+                                        Leverage Multiplier {isLeveraged && <span className="required-mark">*</span>}
                                     </label>
-                                    {isLongTerm ? (
-                                        <div className="long-term-buy-banner" title="Long Term holdings are delivery purchases only. Sell/Short option is excluded.">
-                                            <div className="long-term-buy-banner__left">
-                                                <span>▲ BUY</span>
-                                            </div>
-                                            <span className="long-term-buy-banner__tag">Long Term Delivery Only</span>
+                                    {form.trade_type === 'INTRADAY' ? (
+                                        <div className="leverage-pills-container">
+                                            {INTRADAY_LEVERAGE_OPTS.map(l => (
+                                                <button
+                                                    key={l}
+                                                    type="button"
+                                                    className={`leverage-pill-btn ${form.leverage === String(l) ? 'active' : ''}`}
+                                                    onClick={() => setForm(prev => ({ ...prev, leverage: String(l) }))}
+                                                >
+                                                    {l}x
+                                                </button>
+                                            ))}
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="5"
+                                                step="1"
+                                                value={form.leverage}
+                                                onChange={(e) => setForm(prev => ({ ...prev, leverage: e.target.value }))}
+                                                placeholder="Custom"
+                                                style={{ width: '75px', padding: '0.35rem 0.5rem', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', fontSize: '0.82rem' }}
+                                            />
+                                        </div>
+                                    ) : form.trade_type === 'MTF' ? (
+                                        <div className="leverage-pills-container">
+                                            {MTF_LEVERAGE_OPTS.map(l => (
+                                                <button
+                                                    key={l}
+                                                    type="button"
+                                                    className={`leverage-pill-btn ${form.leverage === String(l) ? 'active' : ''}`}
+                                                    onClick={() => setForm(prev => ({ ...prev, leverage: String(l) }))}
+                                                >
+                                                    {l}x
+                                                </button>
+                                            ))}
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="4"
+                                                step="0.5"
+                                                value={form.leverage}
+                                                onChange={(e) => setForm(prev => ({ ...prev, leverage: e.target.value }))}
+                                                placeholder="Custom"
+                                                style={{ width: '75px', padding: '0.35rem 0.5rem', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', fontSize: '0.82rem' }}
+                                            />
                                         </div>
                                     ) : (
-                                        <div className="mode-toggle-group">
-                                            <button
-                                                type="button"
-                                                className={`mode-toggle-btn mode-toggle-btn--buy ${form.mode === 'BUY' ? 'mode-toggle-btn--active' : ''}`}
-                                                onClick={() => handleModeSelect('BUY')}
-                                            >
-                                                ▲ BUY
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className={`mode-toggle-btn mode-toggle-btn--sell ${form.mode === 'SELL' ? 'mode-toggle-btn--active' : ''}`}
-                                                onClick={() => handleModeSelect('SELL')}
-                                            >
-                                                ▼ SELL
-                                            </button>
+                                        <div className="leverage-locked-box">
+                                            <Lock size={13} />
+                                            <span>1x (100% Cash Delivery — No Leverage)</span>
                                         </div>
                                     )}
+                                    {errors.leverage && <p className="form-error">{errors.leverage}</p>}
                                 </div>
                             </div>
 
-                            {/* Trade Type Tabs & Leverage */}
-                            <div className="form-grid" style={{ marginTop: 'var(--space-md)' }}>
-                                <div className="form-group">
-                                    <label className="form-label">Trade Type</label>
-                                    <div className="segmented-control">
-                                        {TRADE_TYPES.map(opt => (
-                                            <button
-                                                key={opt}
-                                                type="button"
-                                                className={`segmented-btn ${form.trade_type === opt ? 'segmented-btn--active' : ''}`}
-                                                onClick={() => handleTradeTypeSelect(opt)}
-                                            >
-                                                {opt}
-                                            </button>
-                                        ))}
+                            <div className="form-grid" style={{ marginTop: '0.75rem' }}>
+                                <Input
+                                    id="entry_price"
+                                    label="Stock Price (CMP / Entry ₹)"
+                                    type="number"
+                                    step="0.05"
+                                    value={form.entry_price}
+                                    onChange={handleChange}
+                                    placeholder="e.g. 400.00"
+                                    error={errors.entry_price}
+                                    required
+                                />
+                                <Input
+                                    id="quantity"
+                                    label="Number of Shares (Qty)"
+                                    type="number"
+                                    min="1"
+                                    value={form.quantity}
+                                    onChange={handleChange}
+                                    placeholder="100"
+                                    error={errors.quantity}
+                                    required
+                                />
+                                <Input
+                                    id="target"
+                                    label={isShortSell ? "Profit Target ₹ (Lower Price)" : "Profit Target ₹ (Higher Price)"}
+                                    type="number"
+                                    step="0.05"
+                                    value={form.target}
+                                    onChange={handleChange}
+                                    placeholder={isShortSell ? "Lower target e.g. 380.00" : "Higher target e.g. 420.00"}
+                                    error={errors.target}
+                                    required
+                                />
+                                <Input
+                                    id="stop_loss"
+                                    label={isShortSell ? "Stop Loss ₹ (Protective Stop)" : "Stop Loss ₹ (Protective Stop)"}
+                                    type="number"
+                                    step="0.05"
+                                    value={form.stop_loss}
+                                    onChange={handleChange}
+                                    placeholder={isShortSell ? "Higher stop e.g. 410.00" : "Lower stop e.g. 390.00"}
+                                    error={errors.stop_loss}
+                                    required
+                                />
+                            </div>
+
+                            {/* ── Finance Background Designer: Margin & Capital Architecture ── */}
+                            <div className="finance-breakdown-card" style={{ marginTop: '1rem' }}>
+                                <div className="finance-breakdown-card__header">
+                                    <h4 className="finance-breakdown-card__title">
+                                        <Scale size={16} /> Capital & Margin Architecture
+                                    </h4>
+                                    <span className="finance-breakdown-card__tag">
+                                        {form.trade_type} • {leverage}x Buying Power
+                                    </span>
+                                </div>
+
+                                {/* Adjusted Share Price Hero Banner */}
+                                <div className="adjusted-price-banner">
+                                    <div className="adjusted-price-banner__left">
+                                        <span className="adjusted-price-banner__label">
+                                            {isLeveraged ? 'Effective Margin Price / Share' : 'Cash Delivery Price / Share'}
+                                        </span>
+                                        <span className="adjusted-price-banner__sub">
+                                            {isLeveraged 
+                                                ? `Stock CMP is ₹${entryPrice > 0 ? entryPrice.toFixed(2) : '0.00'}. With ${leverage}x leverage, effective capital is ₹${adjustedSharePrice.toFixed(2)} per share!`
+                                                : 'Standard 1x Delivery — 100% equity funding required.'}
+                                        </span>
+                                    </div>
+                                    <div className="adjusted-price-banner__price">
+                                        ₹{adjustedSharePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        <span className="adjusted-price-banner__unit">/ share</span>
                                     </div>
                                 </div>
 
-                                <div className="form-group">
-                                    <label className="form-label">
-                                        Leverage {(!isLongTerm && form.trade_type !== 'SWING') && <span className="required-mark">*</span>}
-                                    </label>
-                                    {isLongTerm || form.trade_type === 'SWING' ? (
-                                        <div style={{
-                                            padding: '0.62rem 0.85rem',
-                                            borderRadius: 'var(--radius-sm)',
-                                            background: 'var(--color-surface-alt)',
-                                            border: '1px solid var(--color-border)',
-                                            color: 'var(--color-text-muted)',
-                                            fontSize: 'var(--font-size-sm)',
-                                            fontWeight: 500
-                                        }}>
-                                            1x (Cash Delivery / CNC)
-                                        </div>
-                                    ) : (
-                                        <Input
-                                            id="leverage"
-                                            type="number"
-                                            value={form.leverage}
-                                            onChange={handleChange}
-                                            placeholder="1"
-                                            required
-                                            error={errors.leverage}
-                                            style={{ marginBottom: 0 }}
+                                {/* Capital Allocation Split Bar */}
+                                <div>
+                                    <div className="capital-split-bar">
+                                        <div 
+                                            className="capital-split-bar__user" 
+                                            style={{ width: `${userPct}%` }} 
+                                            title={`Your Capital: ₹${marginRequired.toFixed(2)} (${userPct}%)`}
                                         />
-                                    )}
+                                        <div 
+                                            className="capital-split-bar__broker" 
+                                            style={{ width: `${brokerPct}%` }} 
+                                            title={`Broker Funding: ₹${brokerFunding.toFixed(2)} (${brokerPct}%)`}
+                                        />
+                                    </div>
+
+                                    <div className="capital-split-legend">
+                                        <div className="capital-split-legend__item">
+                                            <span className="capital-split-legend__dot capital-split-legend__dot--user" />
+                                            <span>
+                                                <strong>Your Capital (Margin):</strong> ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({userPct}%)
+                                            </span>
+                                        </div>
+                                        <div className="capital-split-legend__item">
+                                            <span className="capital-split-legend__dot capital-split-legend__dot--broker" />
+                                            <span>
+                                                <strong>Broker Margin Given:</strong> ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({brokerPct}%)
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Financial Summary Cells */}
+                                <div className="finance-metrics-grid">
+                                    <div className="finance-metric-cell">
+                                        <div className="finance-metric-cell__label">Total Order Value</div>
+                                        <div className="finance-metric-cell__val">
+                                            ₹{totalExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </div>
+                                        <div className="finance-metric-cell__sub">Total Buying Exposure</div>
+                                    </div>
+
+                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #f59e0b' }}>
+                                        <div className="finance-metric-cell__label">Your Cash Invested</div>
+                                        <div className="finance-metric-cell__val" style={{ color: '#ffd700' }}>
+                                            ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </div>
+                                        <div className="finance-metric-cell__sub">Margin requirement</div>
+                                    </div>
+
+                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #38bdf8' }}>
+                                        <div className="finance-metric-cell__label">Broker Funding</div>
+                                        <div className="finance-metric-cell__val" style={{ color: '#38bdf8' }}>
+                                            ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </div>
+                                        <div className="finance-metric-cell__sub">Funded via {form.trade_type}</div>
+                                    </div>
+
+                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #10b981' }}>
+                                        <div className="finance-metric-cell__label">Account Allocation</div>
+                                        <div className="finance-metric-cell__val" style={{ color: '#34d399', fontSize: '0.88rem' }}>
+                                            {form.client_ids.length} Account(s) Selected
+                                        </div>
+                                        <div className="finance-metric-cell__sub">
+                                            {form.client_ids.length > 0 
+                                                ? `₹${(marginRequired / form.client_ids.length).toLocaleString('en-IN', { maximumFractionDigits: 0 })} / client` 
+                                                : 'Select clients below'}
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </Card>
 
-                        {/* SECTION 2: Client Allocation */}
+                        {/* SECTION 3: Client Allocation */}
                         <Card>
                             <div className="trade-card-header">
                                 <h3 className="trade-card-header__title">
@@ -538,100 +837,7 @@ export default function OpenTrade() {
                             )}
                         </Card>
 
-                        {/* SECTION 3: Price & Execution Details */}
-                        <Card>
-                            <div className="trade-card-header">
-                                <h3 className="trade-card-header__title">
-                                    <TrendingUp size={18} color="var(--color-success)" /> Price & Risk Parameters
-                                </h3>
-                                <span className="trade-card-header__subtitle">Entry, Target & Stop Loss</span>
-                            </div>
-
-                            <div className="form-grid">
-                                <div>
-                                    <Input
-                                        id="entry_price"
-                                        label="Entry Price ₹"
-                                        type="number"
-                                        step="any"
-                                        value={form.entry_price}
-                                        onChange={handleChange}
-                                        placeholder="0.00"
-                                        error={errors.entry_price}
-                                        required
-                                    />
-                                    {totalCapital > 0 && (
-                                        <div className="calc-badge calc-badge--capital">
-                                            Capital: ₹{totalCapital.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                        </div>
-                                    )}
-                                </div>
-
-                                <Input
-                                    id="quantity"
-                                    label="Quantity"
-                                    type="number"
-                                    value={form.quantity}
-                                    onChange={handleChange}
-                                    placeholder="e.g. 100"
-                                    error={errors.quantity}
-                                    required
-                                />
-
-                                <div>
-                                    <Input
-                                        id="target"
-                                        label="Target Price ₹"
-                                        type="number"
-                                        step="any"
-                                        value={form.target}
-                                        onChange={handleChange}
-                                        placeholder="0.00"
-                                        required
-                                        error={errors.target}
-                                    />
-                                    {targetPct && (
-                                        <div className="calc-badge calc-badge--profit">
-                                            Potential: +{targetPct}% {maxProfit ? `(+₹${Math.abs(maxProfit)})` : ''}
-                                        </div>
-                                    )}
-                                </div>
-
-                                <div>
-                                    <Input
-                                        id="stop_loss"
-                                        label="Stop Loss ₹"
-                                        type="number"
-                                        step="any"
-                                        value={form.stop_loss}
-                                        onChange={handleChange}
-                                        placeholder="0.00"
-                                        required
-                                        error={errors.stop_loss}
-                                    />
-                                    {slPct && (
-                                        <div className="calc-badge calc-badge--loss">
-                                            Risk: -{slPct}% {maxLoss ? `(-₹${Math.abs(maxLoss)})` : ''}
-                                        </div>
-                                    )}
-                                </div>
-
-                                <Input
-                                    id="trade_date"
-                                    label="Entry Date"
-                                    type="date"
-                                    min="2000-01-01"
-                                    max="2099-12-31"
-                                    value={form.trade_date}
-                                    onChange={handleChange}
-                                    required
-                                    error={errors.trade_date}
-                                />
-                            </div>
-                        </Card>
-
                         {/* SECTION 4: Strategy & Psychology */}
-                        {/* Requirement: Only entry notes is mandatory, not others */}
                         <Card>
                             <div className="trade-card-header">
                                 <h3 className="trade-card-header__title">
@@ -747,10 +953,25 @@ export default function OpenTrade() {
                                 </div>
                             </div>
 
+                            {/* Execution Date */}
+                            <div className="form-grid" style={{ marginTop: 'var(--space-md)' }}>
+                                <Input
+                                    id="trade_date"
+                                    label="Execution Date"
+                                    type="date"
+                                    min="2000-01-01"
+                                    max="2099-12-31"
+                                    value={form.trade_date}
+                                    onChange={handleChange}
+                                    required
+                                    error={errors.trade_date}
+                                />
+                            </div>
+
                             {/* Entry Notes (MANDATORY *) */}
                             <div className="form-group" style={{ marginTop: 'var(--space-md)' }}>
                                 <label htmlFor="entry_notes" className="form-label">
-                                    Entry Notes <span className="required-mark">*</span>
+                                    Entry Notes & Thesis <span className="required-mark">*</span>
                                 </label>
                                 <textarea
                                     id="entry_notes"
@@ -774,8 +995,8 @@ export default function OpenTrade() {
                     <div className="trade-ticket">
                         <div className="ticket-card">
                             <div className={`ticket-header-banner ${form.mode === 'BUY' ? 'ticket-header-banner--buy' : 'ticket-header-banner--sell'}`}>
-                                <span>{form.mode} TICKET</span>
-                                <span>{form.trade_type}</span>
+                                <span>{form.mode === 'BUY' ? 'BUY TICKET' : 'SHORT SELL TICKET'}</span>
+                                <span>{form.trade_type} {isLeveraged ? `(${leverage}x)` : ''}</span>
                             </div>
 
                             <div className="ticket-body">
@@ -818,37 +1039,67 @@ export default function OpenTrade() {
                                     </div>
                                 </div>
 
-                                {totalCapital > 0 && (
-                                    <div style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'space-between',
-                                        padding: '8px 12px',
-                                        borderRadius: 'var(--radius-sm)',
-                                        background: 'var(--color-surface-alt)',
-                                        border: '1px solid var(--color-border)',
-                                        fontSize: '0.82rem'
-                                    }}>
-                                        <span style={{ color: 'var(--color-text-muted)' }}>Required Capital:</span>
-                                        <strong style={{ color: 'var(--color-gold)' }}>
-                                            ₹{totalCapital.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                <div style={{
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '0.45rem',
+                                    padding: '10px 12px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    background: 'var(--color-surface-alt)',
+                                    border: '1px solid var(--color-border)',
+                                    fontSize: '0.82rem'
+                                }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <span style={{ color: 'var(--color-text-muted)' }}>Effective Price / Share:</span>
+                                        <strong style={{ color: '#ffd700' }}>
+                                            ₹{adjustedSharePrice.toFixed(2)}
                                         </strong>
                                     </div>
-                                )}
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.35rem' }}>
+                                        <span style={{ color: 'var(--color-text-muted)' }}>Total Position Value:</span>
+                                        <strong style={{ color: 'var(--color-text)' }}>
+                                            ₹{totalExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </strong>
+                                    </div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <span style={{ color: '#ffd700', fontWeight: 600 }}>Your Required Margin:</span>
+                                        <strong style={{ color: '#ffd700', fontSize: '0.92rem' }}>
+                                            ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </strong>
+                                    </div>
+                                    {brokerFunding > 0 && (
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <span style={{ color: '#38bdf8' }}>Broker Funded:</span>
+                                            <span style={{ color: '#38bdf8', fontWeight: 600 }}>
+                                                ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
 
-                                {(maxProfit || maxLoss) && (
+                                {(maxProfitVal > 0 || maxLossVal > 0) && (
                                     <div className="ticket-pnl-summary">
                                         <div className="ticket-pnl-item">
-                                            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>Max Profit</div>
-                                            <div style={{ fontWeight: 700, color: 'var(--color-success)', fontSize: '0.95rem' }}>
-                                                {maxProfit ? `+₹${Math.abs(maxProfit).toLocaleString('en-IN')}` : '—'}
+                                            <div style={{ fontSize: '0.68rem', color: 'var(--color-text-muted)' }}>Max Profit</div>
+                                            <div style={{ fontWeight: 700, color: 'var(--color-success)', fontSize: '0.92rem' }}>
+                                                +₹{maxProfitVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                                             </div>
+                                            {leveragedProfitRoiPct && (
+                                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-success)' }}>
+                                                    +{leveragedProfitRoiPct}% on margin
+                                                </div>
+                                            )}
                                         </div>
                                         <div className="ticket-pnl-item">
-                                            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>Max Risk</div>
-                                            <div style={{ fontWeight: 700, color: 'var(--color-danger)', fontSize: '0.95rem' }}>
-                                                {maxLoss ? `-₹${Math.abs(maxLoss).toLocaleString('en-IN')}` : '—'}
+                                            <div style={{ fontSize: '0.68rem', color: 'var(--color-text-muted)' }}>Max Risk</div>
+                                            <div style={{ fontWeight: 700, color: 'var(--color-danger)', fontSize: '0.92rem' }}>
+                                                -₹{maxLossVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                                             </div>
+                                            {leveragedLossRoiPct && (
+                                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-danger)' }}>
+                                                    -{leveragedLossRoiPct}% on margin
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 )}
@@ -862,9 +1113,14 @@ export default function OpenTrade() {
                                     </div>
                                 )}
 
-                                <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', display: 'flex', justifyContent: 'space-between' }}>
-                                    <span>Conviction:</span>
-                                    <strong style={{ color: 'var(--color-primary)' }}>{form.conviction_level}/10</strong>
+                                <div>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                        <span>Conviction Rating:</span>
+                                        <strong style={{ color: 'var(--color-primary)' }}>{form.conviction_level}/10</strong>
+                                    </div>
+                                    <div style={{ height: 6, borderRadius: 3, background: 'var(--color-border)', overflow: 'hidden' }}>
+                                        <div style={{ height: '100%', width: `${(Number(form.conviction_level) / 10) * 100}%`, background: 'var(--color-primary)', borderRadius: 3, transition: 'width 0.3s ease' }} />
+                                    </div>
                                 </div>
 
                                 <div className="ticket-actions">
@@ -872,19 +1128,29 @@ export default function OpenTrade() {
                                         type="submit"
                                         variant="primary"
                                         disabled={submitting}
-                                        style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem' }}
+                                        style={{ 
+                                            width: '100%', 
+                                            padding: '0.75rem', 
+                                            fontSize: '0.95rem',
+                                            fontWeight: 700,
+                                            background: isShortSell ? 'linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)' : undefined,
+                                            borderColor: isShortSell ? '#ef4444' : undefined,
+                                            color: isShortSell ? '#ffffff' : undefined
+                                        }}
                                     >
                                         {submitting ? (
                                             <>Opening Trade…</>
+                                        ) : isShortSell ? (
+                                            <><Rocket size={16} style={{ marginRight: '6px' }} /> Execute INTRADAY Short Sell</>
                                         ) : (
-                                            <><Rocket size={16} style={{ marginRight: '6px' }} /> Open Trade</>
+                                            <><Rocket size={16} style={{ marginRight: '6px' }} /> Execute {form.trade_type} Trade</>
                                         )}
                                     </Button>
 
                                     <Button
                                         type="button"
                                         variant="secondary"
-                                        onClick={() => navigate('/trades')}
+                                        onClick={() => navigate(fromPortfolio ? '/portfolio' : '/trades')}
                                         disabled={submitting}
                                         style={{ width: '100%' }}
                                     >

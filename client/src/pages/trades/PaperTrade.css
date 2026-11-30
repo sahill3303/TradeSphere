@@ -1340,3 +1340,83 @@
 [data-theme='light'] .finance-metric-cell__val {
     color: #0f172a;
 }
+
+/* ── Trade Direction / Mode Toggle (BUY vs SELL Short) ── */
+.mode-toggle-group {
+    display: flex;
+    gap: 0.65rem;
+    margin-top: 0.35rem;
+}
+
+.mode-btn {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.6rem 1rem;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1.5px solid var(--color-border);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--color-text-dim, #94a3b8);
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mode-btn:hover {
+    filter: brightness(1.15);
+}
+
+.mode-btn--buy.active {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(5, 150, 105, 0.25) 100%);
+    border-color: #10b981;
+    color: #34d399;
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
+}
+
+.mode-btn--sell.active {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.2) 0%, rgba(220, 38, 38, 0.25) 100%);
+    border-color: #ef4444;
+    color: #f87171;
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.25);
+}
+
+.mode-locked-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.55rem 0.95rem;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    color: #34d399;
+    margin-top: 0.35rem;
+}
+
+[data-theme='light'] .mode-btn {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #64748b;
+}
+
+[data-theme='light'] .mode-btn--buy.active {
+    background: #ecfdf5;
+    border-color: #10b981;
+    color: #047857;
+}
+
+[data-theme='light'] .mode-btn--sell.active {
+    background: #fef2f2;
+    border-color: #ef4444;
+    color: #b91c1c;
+}
+
+[data-theme='light'] .mode-locked-pill {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #15803d;
+}

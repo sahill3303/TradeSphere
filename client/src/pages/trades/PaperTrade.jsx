@@ -131,8 +131,11 @@ export default function PaperTrade() {
 
             const currentPrice = prices[t.stock_name];
             if (currentPrice !== undefined && !isNaN(currentPrice)) {
-                // Buy side only P&L: (Current Price - Entry Price) * Quantity
-                const pnl = (currentPrice - Number(t.entry_price)) * Number(t.quantity);
+                // Short sell P&L is (Entry - Current) * Qty, Buy side is (Current - Entry) * Qty
+                const isShort = t.trade_mode === 'SELL';
+                const pnl = isShort
+                    ? (Number(t.entry_price) - currentPrice) * Number(t.quantity)
+                    : (currentPrice - Number(t.entry_price)) * Number(t.quantity);
                 totalUnrealizedPnl += pnl;
             }
         });
@@ -272,7 +275,7 @@ export default function PaperTrade() {
                         className="btn-paper-action btn-new-trade" 
                         onClick={() => navigate('/paper-trade/open')}
                     >
-                        <span><Rocket size={16} style={{marginRight: '6px'}}/> Open Buy Position</span>
+                        <span><Rocket size={16} style={{marginRight: '6px'}}/> + Open Position</span>
                     </button>
                 </div>
             </header>
@@ -615,9 +618,14 @@ export default function PaperTrade() {
                                         const adjustedPrice = lev > 1 ? Number((Number(t.entry_price) / lev).toFixed(2)) : Number(t.entry_price);
 
                                         const cmp = prices[t.stock_name] ?? (t.status === 'CLOSED' ? Number(t.exit_price) : Number(t.entry_price));
-                                        const pnl = t.status === 'CLOSED' ? Number(t.realized_pnl) : (cmp - Number(t.entry_price)) * Number(t.quantity);
+                                        const isShort = t.trade_mode === 'SELL';
+                                        const pnl = t.status === 'CLOSED' 
+                                            ? Number(t.realized_pnl) 
+                                            : (isShort ? Number(t.entry_price) - cmp : cmp - Number(t.entry_price)) * Number(t.quantity);
                                         const roiPct = marginUsed > 0 ? (pnl / marginUsed) * 100 : 0;
-                                        const stockMovePct = Number(t.entry_price) > 0 ? ((cmp - Number(t.entry_price)) / Number(t.entry_price)) * 100 : 0;
+                                        const stockMovePct = Number(t.entry_price) > 0 
+                                            ? (isShort ? ((Number(t.entry_price) - cmp) / Number(t.entry_price)) * 100 : ((cmp - Number(t.entry_price)) / Number(t.entry_price)) * 100) 
+                                            : 0;
                                         const isPos = pnl >= 0;
 
                                         const tradeType = t.trade_type || (t.holding_type === 'INVESTMENT' ? 'LONG TERM' : 'SWING');
@@ -634,7 +642,24 @@ export default function PaperTrade() {
                                                 </td>
 
                                                 <td data-label="Product & Leverage">
-                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                                        {isShort ? (
+                                                            <span style={{
+                                                                fontSize: '0.72rem', fontWeight: 800, padding: '0.2rem 0.5rem', borderRadius: '6px',
+                                                                background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.35)',
+                                                                display: 'inline-flex', alignItems: 'center', gap: '3px'
+                                                            }}>
+                                                                <TrendingDown size={12} /> SHORT SELL
+                                                            </span>
+                                                        ) : (
+                                                            <span style={{
+                                                                fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.45rem', borderRadius: '6px',
+                                                                background: 'rgba(16, 185, 129, 0.12)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.25)',
+                                                                display: 'inline-flex', alignItems: 'center', gap: '3px'
+                                                            }}>
+                                                                BUY
+                                                            </span>
+                                                        )}
                                                         {tradeType === 'INTRADAY' && (
                                                             <span style={{
                                                                 fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.55rem', borderRadius: '6px',
@@ -863,10 +888,13 @@ export default function PaperTrade() {
             {exitTradeModal && (() => {
                 const exitTotalCost = Number(exitTradeModal.entry_price) * Number(exitTradeModal.quantity);
                 const exitLev = Number(exitTradeModal.leverage) || 1;
+                const isShort = exitTradeModal.trade_mode === 'SELL';
                 const exitMarginUsed = exitTradeModal.margin_used !== null ? Number(exitTradeModal.margin_used) : Number((exitTotalCost / exitLev).toFixed(2));
                 const exitBrokerFund = exitTradeModal.broker_funding !== null ? Number(exitTradeModal.broker_funding) : Math.max(0, exitTotalCost - exitMarginUsed);
                 const estExitP = Number(exitForm.exit_price) || 0;
-                const estPnl = estExitP > 0 ? (estExitP - Number(exitTradeModal.entry_price)) * Number(exitTradeModal.quantity) : 0;
+                const estPnl = estExitP > 0 
+                    ? (isShort ? (Number(exitTradeModal.entry_price) - estExitP) * Number(exitTradeModal.quantity) : (estExitP - Number(exitTradeModal.entry_price)) * Number(exitTradeModal.quantity))
+                    : 0;
                 const estRoi = exitMarginUsed > 0 ? (estPnl / exitMarginUsed) * 100 : 0;
                 const returnedCash = Math.max(0, exitMarginUsed + estPnl);
                 const isProfit = estPnl >= 0;
@@ -884,9 +912,9 @@ export default function PaperTrade() {
                             <form onSubmit={handleExitSubmit}>
                                 <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1.1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid rgba(255,255,255,0.08)' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
-                                        <span style={{ color: '#94a3b8' }}>Product & Leverage:</span>
-                                        <span style={{ fontWeight: 700, color: 'var(--color-gold)' }}>
-                                            {exitTradeModal.trade_type || 'SWING'} • {exitLev}x Multiplier
+                                        <span style={{ color: '#94a3b8' }}>Product & Direction:</span>
+                                        <span style={{ fontWeight: 700, color: isShort ? '#f87171' : 'var(--color-gold)' }}>
+                                            {exitTradeModal.trade_type || 'SWING'} • {isShort ? 'SHORT SELL' : 'BUY'} ({exitLev}x Multiplier)
                                         </span>
                                     </div>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
