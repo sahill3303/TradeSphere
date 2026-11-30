@@ -6,7 +6,8 @@ import { KpiSkeleton, CardSkeleton, TableSkeleton } from '../../components/commo
 import { 
     Coins, Rocket, Landmark, TrendingUp, TrendingDown, Zap, Target, 
     Shield, Scale, ScrollText, Globe, Plus, X, Trash2, Edit3, 
-    History, CheckCircle2, ChevronRight, Sliders, ArrowUpRight, ArrowDownRight, Layers
+    History, CheckCircle2, ChevronRight, Sliders, ArrowUpRight, ArrowDownRight, Layers,
+    LayoutGrid, Table as TableIcon
 } from 'lucide-react';
 import './PaperTrade.css';
 
@@ -40,6 +41,13 @@ export default function PaperTrade() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'INTRADAY' | 'SWING' | 'MTF' | 'INVESTMENT' | 'CLOSED'
+    const [viewMode, setViewMode] = useState(() => {
+        try {
+            return localStorage.getItem('paper_trade_view_mode') || 'table';
+        } catch (_) {
+            return 'table';
+        }
+    });
 
     // UI Toggle state
     const [showFundsModal, setShowFundsModal] = useState(false);
@@ -593,16 +601,42 @@ export default function PaperTrade() {
                         </button>
                     </div>
 
-                    <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap' }}>
-                        <span className="live-indicator-dot"></span>
-                        Live prices syncing via Watchlist API
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                        <div className="view-mode-toggle">
+                            <button 
+                                type="button" 
+                                className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`}
+                                onClick={() => {
+                                    setViewMode('table');
+                                    try { localStorage.setItem('paper_trade_view_mode', 'table'); } catch (_) {}
+                                }}
+                                title="Table View"
+                            >
+                                <TableIcon size={14} /> Table
+                            </button>
+                            <button 
+                                type="button" 
+                                className={`view-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
+                                onClick={() => {
+                                    setViewMode('cards');
+                                    try { localStorage.setItem('paper_trade_view_mode', 'cards'); } catch (_) {}
+                                }}
+                                title="List / Cards View"
+                            >
+                                <LayoutGrid size={14} /> List View
+                            </button>
+                        </div>
+                        <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span className="live-indicator-dot"></span>
+                            Live prices syncing via Watchlist API
+                        </div>
                     </div>
                 </div>
 
                 {loading ? (
-                    activeTab === 'INVESTMENT' ? (
+                    viewMode === 'cards' ? (
                         <CardSkeleton 
-                            count={4} 
+                            count={6} 
                             caption="Synchronizing simulated conviction holdings & live quotes..." 
                             subcaption="Fetching real-time quotes, calculated targets & paper returns" 
                         />
@@ -637,125 +671,213 @@ export default function PaperTrade() {
                             </button>
                         )}
                     </div>
-                ) : (
-                    /* Display Positions */
-                    activeTab === 'INVESTMENT' && filteredTrades.length > 0 ? (
-                        /* Dedicated Portfolio Cards Breakdown View */
-                        <div className="portfolio-grid">
-                            {filteredTrades.map(t => {
-                                const totalVal = Number(t.entry_price) * Number(t.quantity);
-                                const lev = Number(t.leverage) || 1;
-                                const marginUsed = t.margin_used !== null ? Number(t.margin_used) : Number((totalVal / lev).toFixed(2));
-                                const cmp = prices[t.stock_name] ?? Number(t.entry_price);
-                                const isShort = t.trade_mode === 'SELL';
-                                const pnl = isShort 
-                                    ? (Number(t.entry_price) - cmp) * Number(t.quantity)
-                                    : (cmp - Number(t.entry_price)) * Number(t.quantity);
-                                const roiPct = marginUsed > 0 ? (pnl / marginUsed) * 100 : 0;
-                                const isPos = pnl >= 0;
+                ) : viewMode === 'cards' ? (
+                    /* Cards / List View across all sections */
+                    <div className="portfolio-grid">
+                        {filteredTrades.map(t => {
+                            const totalVal = Number(t.entry_price) * Number(t.quantity);
+                            const lev = Number(t.leverage) || 1;
+                            const isLeveragedProduct = t.trade_type === 'INTRADAY' || t.trade_type === 'MTF' || lev > 1;
+                            const marginUsed = t.margin_used !== null ? Number(t.margin_used) : Number((totalVal / lev).toFixed(2));
+                            const brokerFund = t.broker_funding !== null ? Number(t.broker_funding) : Math.max(0, totalVal - marginUsed);
+                            const adjustedPrice = lev > 1 ? Number((Number(t.entry_price) / lev).toFixed(2)) : Number(t.entry_price);
 
-                                return (
-                                    <div key={t.trade_id} className="asset-card">
-                                        <div>
-                                            <div className="asset-card-top">
-                                                <div className="symbol-badge-cell">
-                                                    <span 
-                                                        className="symbol-ticker clickable-symbol" 
-                                                        onClick={() => handleOpenLedgerModal(t)}
-                                                        title="Click to view full order history & tranche ledger"
-                                                        style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-                                                    >
-                                                        {t.stock_name} <History size={13} style={{ opacity: 0.7 }} />
-                                                    </span>
-                                                    <span 
-                                                        className="symbol-type-tag tag-investment"
-                                                        style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-                                                        onClick={() => handleCategorySwitch(t)}
-                                                        title="Click to switch to Active Trading (Swing)"
-                                                    >
-                                                        <Shield size={14} /> Long-Term Conviction ⇄
-                                                    </span>
+                            const cmp = prices[t.stock_name] ?? (t.status === 'CLOSED' ? Number(t.exit_price) : Number(t.entry_price));
+                            const isShort = t.trade_mode === 'SELL';
+                            const pnl = t.status === 'CLOSED' 
+                                ? Number(t.realized_pnl) 
+                                : (isShort ? Number(t.entry_price) - cmp : cmp - Number(t.entry_price)) * Number(t.quantity);
+                            const roiPct = marginUsed > 0 ? (pnl / marginUsed) * 100 : 0;
+                            const isPos = pnl >= 0;
+                            const tradeType = t.trade_type || (t.holding_type === 'INVESTMENT' ? 'LONG TERM' : 'SWING');
+
+                            return (
+                                <div key={t.trade_id} className="portfolio-asset-card asset-card">
+                                    <div>
+                                        <div className="asset-card-top">
+                                            <div className="symbol-badge-cell">
+                                                <span 
+                                                    className="symbol-ticker clickable-symbol" 
+                                                    onClick={() => handleOpenLedgerModal(t)}
+                                                    title="Click to view full order history & tranche ledger"
+                                                    style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
+                                                >
+                                                    {t.stock_name} <History size={13} style={{ opacity: 0.7 }} />
+                                                </span>
+                                                <div style={{ display: 'flex', gap: '4px', alignItems: 'center', marginTop: '4px', flexWrap: 'wrap' }}>
+                                                    {isShort ? (
+                                                        <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.35)', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                                                            <TrendingDown size={11} /> SHORT
+                                                        </span>
+                                                    ) : (
+                                                        <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.12)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
+                                                            BUY
+                                                        </span>
+                                                    )}
+                                                    {tradeType === 'INTRADAY' && (
+                                                        <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+                                                            <Zap size={11} style={{ marginRight: '2px' }} /> MIS {lev}x
+                                                        </span>
+                                                    )}
+                                                    {tradeType === 'MTF' && (
+                                                        <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                                                            <Scale size={11} style={{ marginRight: '2px' }} /> MTF {lev}x
+                                                        </span>
+                                                    )}
+                                                    {tradeType === 'SWING' && (
+                                                        <span 
+                                                            className="symbol-type-tag"
+                                                            style={{ cursor: t.status === 'OPEN' ? 'pointer' : 'default', fontSize: '0.7rem', padding: '1px 6px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}
+                                                            onClick={() => t.status === 'OPEN' && handleCategorySwitch(t)}
+                                                            title={t.status === 'OPEN' ? "Click to convert to Long-Term Portfolio" : ""}
+                                                        >
+                                                            <TrendingUp size={11} style={{ marginRight: '2px' }} /> Swing 1x {t.status === 'OPEN' && '⇄'}
+                                                        </span>
+                                                    )}
+                                                    {tradeType === 'LONG TERM' && (
+                                                        <span 
+                                                            className="symbol-type-tag tag-investment"
+                                                            style={{ cursor: t.status === 'OPEN' ? 'pointer' : 'default', fontSize: '0.7rem', padding: '1px 6px' }}
+                                                            onClick={() => t.status === 'OPEN' && handleCategorySwitch(t)}
+                                                            title={t.status === 'OPEN' ? "Click to convert to Active Swing Trading" : ""}
+                                                        >
+                                                            <Shield size={11} style={{ marginRight: '2px' }} /> Long-Term {t.status === 'OPEN' && '⇄'}
+                                                        </span>
+                                                    )}
+                                                    {t.status === 'CLOSED' && (
+                                                        <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', background: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', border: '1px solid rgba(148, 163, 184, 0.25)' }}>
+                                                            Closed
+                                                        </span>
+                                                    )}
                                                 </div>
-                                                <span style={{ fontSize: '1.4rem', fontWeight: 700, color: isPos ? '#34d399' : '#f87171' }}>
+                                            </div>
+                                            <div style={{ textAlign: 'right' }}>
+                                                <span style={{ fontSize: '1.3rem', fontWeight: 800, color: isPos ? '#34d399' : '#f87171', display: 'block' }}>
                                                     {isPos ? '+' : ''}{formatCurrency(pnl)}
                                                 </span>
+                                                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: isPos ? '#34d399' : '#f87171' }}>
+                                                    {isPos ? '+' : ''}{roiPct.toFixed(2)}% ROI
+                                                </span>
                                             </div>
+                                        </div>
 
-                                            <div className="asset-metrics">
-                                                <div>
-                                                    <div className="metric-item-label">Current Quote</div>
-                                                    <div className="metric-item-val" style={{ color: prices[t.stock_name] ? '#38bdf8' : '#e2e8f0' }}>
-                                                        ₹{cmp.toFixed(2)}
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <div className="metric-item-label">Net Gain / Loss</div>
-                                                    <div className="metric-item-val" style={{ color: isPos ? '#34d399' : '#f87171', fontWeight: 700 }}>
-                                                        {isPos ? '+' : ''}{roiPct.toFixed(2)}%
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <div className="metric-item-label">Avg Buy Price</div>
-                                                    <div className="metric-item-val">₹{Number(t.entry_price).toFixed(2)}</div>
-                                                </div>
-                                                <div>
-                                                    <div className="metric-item-label">Capital Invested</div>
-                                                    <div className="metric-item-val">{t.quantity} Shares ({formatCurrency(marginUsed)})</div>
+                                        <div className="asset-metrics">
+                                            <div>
+                                                <div className="metric-item-label">{t.status === 'CLOSED' ? 'Exit Price' : 'Current Quote'}</div>
+                                                <div className="metric-item-val" style={{ color: prices[t.stock_name] ? '#38bdf8' : '#e2e8f0' }}>
+                                                    ₹{cmp.toFixed(2)}
                                                 </div>
                                             </div>
+                                            <div>
+                                                <div className="metric-item-label">Avg Buy Price</div>
+                                                <div className="metric-item-val">
+                                                    ₹{Number(t.entry_price).toFixed(2)}
+                                                    {isLeveragedProduct && lev > 1 && (
+                                                        <span style={{ fontSize: '0.7rem', color: '#ffd700', display: 'block' }}>
+                                                            (Eff: ₹{adjustedPrice.toFixed(2)})
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div className="metric-item-label">Holding Size</div>
+                                                <div className="metric-item-val">
+                                                    {t.quantity} Shares
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div className="metric-item-label">{isLeveragedProduct && lev > 1 ? 'Margin Invested' : 'Capital Invested'}</div>
+                                                <div className="metric-item-val">
+                                                    {formatCurrency(marginUsed)}
+                                                    {isLeveragedProduct && lev > 1 && (
+                                                        <span style={{ fontSize: '0.7rem', color: '#94a3b8', display: 'block' }}>
+                                                            Exp: {formatCurrency(totalVal)}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
 
-                                            {t.notes && (
-                                                <div style={{ fontSize: '0.82rem', color: '#94a3b8', background: 'rgba(0,0,0,0.15)', padding: '0.65rem 0.8rem', borderRadius: '8px', marginBottom: '1.25rem', borderLeft: '3px solid #10b981', fontStyle: 'italic' }}>
-                                                    "{t.notes}"
+                                        {/* Strategy & Target/SL strip */}
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', padding: '0.45rem 0.65rem', background: 'rgba(255,255,255,0.02)', borderRadius: '6px', marginBottom: '0.75rem', border: '1px solid rgba(255,255,255,0.04)', flexWrap: 'wrap', gap: '4px' }}>
+                                            <div style={{ color: '#cbd5e1' }}>
+                                                <span style={{ color: '#94a3b8' }}>Setup: </span><strong>{t.strategy || 'Conviction'}</strong> {t.conviction_level && `(${t.conviction_level}/10)`}
+                                            </div>
+                                            {t.status === 'CLOSED' ? (
+                                                <div style={{ color: '#94a3b8' }}>
+                                                    Exit: {t.exit_date ? new Date(t.exit_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'}
+                                                </div>
+                                            ) : (
+                                                <div style={{ display: 'flex', gap: '8px' }}>
+                                                    {t.target && <span style={{ color: '#34d399' }}>Tgt: ₹{Number(t.target).toFixed(2)}</span>}
+                                                    {t.stop_loss && <span style={{ color: '#f87171' }}>SL: ₹{Number(t.stop_loss).toFixed(2)}</span>}
                                                 </div>
                                             )}
                                         </div>
 
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '1rem', marginTop: 'auto', flexWrap: 'wrap', gap: '0.5rem' }}>
-                                            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                                                Added: {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                            </span>
-                                            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
-                                                <button 
-                                                    className="table-btn-action"
-                                                    style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.35rem 0.65rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}
-                                                    onClick={() => handleOpenAddModal(t)}
-                                                    title="Add more shares (averaging / pyramiding)"
-                                                >
-                                                    <Plus size={13} /> Add
-                                                </button>
-                                                <button 
-                                                    className="table-btn-action btn-exit-trade"
-                                                    onClick={() => handleOpenExitModal(t)}
-                                                >
-                                                    Book / Exit
-                                                </button>
-                                                <button 
-                                                    className="table-btn-action"
-                                                    style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#e2e8f0', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                                    onClick={() => handleOpenEditModal(t)}
-                                                    title="Edit target, SL, conviction, strategy"
-                                                >
-                                                    <Edit3 size={13} /> Edit
-                                                </button>
-                                                <button 
-                                                    className="table-btn-action"
-                                                    style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                                    onClick={() => handleOpenLedgerModal(t)}
-                                                    title="View Tranche History & Details"
-                                                >
-                                                    <History size={13} /> Ledger
-                                                </button>
-                                                <button className="btn-delete-icon" onClick={() => handleDeleteTrade(t)} title="Delete Record">
-                                                    <Trash2 size={15} />
-                                                </button>
+                                        {t.status === 'CLOSED' && t.exit_reason && (
+                                            <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '0.75rem', background: 'rgba(0,0,0,0.18)', padding: '0.45rem 0.65rem', borderRadius: '6px' }}>
+                                                <span style={{ color: '#94a3b8' }}>Reason: </span>{t.exit_reason}
                                             </div>
+                                        )}
+
+                                        {t.notes && (
+                                            <div style={{ fontSize: '0.82rem', color: '#94a3b8', background: 'rgba(0,0,0,0.15)', padding: '0.6rem 0.75rem', borderRadius: '8px', marginBottom: '1rem', borderLeft: '3px solid #10b981', fontStyle: 'italic' }}>
+                                                "{t.notes}"
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.85rem', marginTop: 'auto', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                        <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                                            {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                        </span>
+                                        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
+                                            {t.status === 'OPEN' && (
+                                                <>
+                                                    <button 
+                                                        className="table-btn-action"
+                                                        style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.35rem 0.65rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}
+                                                        onClick={() => handleOpenAddModal(t)}
+                                                        title="Add more shares (averaging / pyramiding)"
+                                                    >
+                                                        <Plus size={13} /> Add
+                                                    </button>
+                                                    <button 
+                                                        className="table-btn-action btn-exit-trade"
+                                                        onClick={() => handleOpenExitModal(t)}
+                                                    >
+                                                        Book / Exit
+                                                    </button>
+                                                    <button 
+                                                        className="table-btn-action"
+                                                        style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#e2e8f0', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                        onClick={() => handleOpenEditModal(t)}
+                                                        title="Edit target, SL, conviction, strategy"
+                                                    >
+                                                        <Edit3 size={13} /> Edit
+                                                    </button>
+                                                </>
+                                            )}
+                                            <button 
+                                                className="table-btn-action"
+                                                style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                onClick={() => handleOpenLedgerModal(t)}
+                                                title="View Tranche History & Details"
+                                            >
+                                                <History size={13} /> Ledger
+                                            </button>
+                                            <button className="btn-delete-icon" onClick={() => handleDeleteTrade(t)} title="Delete Record">
+                                                <Trash2 size={15} />
+                                            </button>
                                         </div>
                                     </div>
-                                );
-                            })}
-                        </div>
-                    ) : (
+                                </div>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    /* Table View across all sections */
                         /* Table View for All, Intraday, Swing, MTF, or Closed */
                         <div className="table-responsive-container">
                             <table className="paper-table">
@@ -1006,7 +1128,7 @@ export default function PaperTrade() {
                             </table>
                         </div>
                     )
-                )}
+                }
             </div>
 
             {/* Fund Management Modal */}
