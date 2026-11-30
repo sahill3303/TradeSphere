@@ -2,7 +2,11 @@ import db from '../config/db.js';
 
 export const getNotes = async (req, res) => {
     try {
-        const [notes] = await db.query('SELECT * FROM analysis_notes ORDER BY created_at DESC');
+        const adminId = req.user.id;
+        const [notes] = await db.query(
+            'SELECT * FROM analysis_notes WHERE admin_id = ? ORDER BY created_at DESC',
+            [adminId]
+        );
         res.json({ success: true, data: notes });
     } catch (error) {
         console.error('Error fetching analysis notes:', error);
@@ -12,6 +16,7 @@ export const getNotes = async (req, res) => {
 
 export const createNote = async (req, res) => {
     try {
+        const adminId = req.user.id;
         const { title, symbol, content, savedPrice } = req.body;
         
         if (!title) {
@@ -19,17 +24,21 @@ export const createNote = async (req, res) => {
         }
 
         const query = `
-            INSERT INTO analysis_notes (title, symbol, content, saved_price) 
-            VALUES (?, ?, ?, ?)
+            INSERT INTO analysis_notes (admin_id, title, symbol, content, saved_price) 
+            VALUES (?, ?, ?, ?, ?)
         `;
         const [result] = await db.query(query, [
+            adminId,
             title, 
             symbol || null, 
             content || '', 
             savedPrice || null
         ]);
 
-        const [newNote] = await db.query('SELECT * FROM analysis_notes WHERE id = ?', [result.insertId]);
+        const [newNote] = await db.query(
+            'SELECT * FROM analysis_notes WHERE id = ? AND admin_id = ?', 
+            [result.insertId, adminId]
+        );
 
         res.status(201).json({ success: true, data: newNote[0] });
     } catch (error) {
@@ -40,6 +49,7 @@ export const createNote = async (req, res) => {
 
 export const updateNote = async (req, res) => {
     try {
+        const adminId = req.user.id;
         const { id } = req.params;
         const { title, symbol, content, savedPrice } = req.body;
 
@@ -50,21 +60,25 @@ export const updateNote = async (req, res) => {
         const query = `
             UPDATE analysis_notes 
             SET title = ?, symbol = ?, content = ?, saved_price = ? 
-            WHERE id = ?
+            WHERE id = ? AND admin_id = ?
         `;
         const [result] = await db.query(query, [
             title, 
             symbol || null, 
             content || '', 
             savedPrice || null, 
-            id
+            id,
+            adminId
         ]);
 
         if (result.affectedRows === 0) {
-            return res.status(404).json({ success: false, message: 'Note not found' });
+            return res.status(404).json({ success: false, message: 'Note not found or unauthorized' });
         }
 
-        const [updatedNote] = await db.query('SELECT * FROM analysis_notes WHERE id = ?', [id]);
+        const [updatedNote] = await db.query(
+            'SELECT * FROM analysis_notes WHERE id = ? AND admin_id = ?', 
+            [id, adminId]
+        );
         res.json({ success: true, data: updatedNote[0] });
     } catch (error) {
         console.error('Error updating analysis note:', error);
@@ -74,11 +88,15 @@ export const updateNote = async (req, res) => {
 
 export const deleteNote = async (req, res) => {
     try {
+        const adminId = req.user.id;
         const { id } = req.params;
-        const [result] = await db.query('DELETE FROM analysis_notes WHERE id = ?', [id]);
+        const [result] = await db.query(
+            'DELETE FROM analysis_notes WHERE id = ? AND admin_id = ?', 
+            [id, adminId]
+        );
 
         if (result.affectedRows === 0) {
-            return res.status(404).json({ success: false, message: 'Note not found' });
+            return res.status(404).json({ success: false, message: 'Note not found or unauthorized' });
         }
 
         res.json({ success: true, message: 'Note deleted successfully' });
@@ -91,6 +109,7 @@ export const deleteNote = async (req, res) => {
 // Handle bulk import (for local storage migration)
 export const bulkCreateNotes = async (req, res) => {
     try {
+        const adminId = req.user.id;
         const { notes } = req.body;
         
         if (!Array.isArray(notes) || notes.length === 0) {
@@ -107,8 +126,9 @@ export const bulkCreateNotes = async (req, res) => {
                 if (!note.title) continue;
 
                 // Handle createdAt if provided (useful for migration)
-                let query = 'INSERT INTO analysis_notes (title, symbol, content, saved_price) VALUES (?, ?, ?, ?)';
+                let query = 'INSERT INTO analysis_notes (admin_id, title, symbol, content, saved_price) VALUES (?, ?, ?, ?, ?)';
                 let params = [
+                    adminId,
                     note.title, 
                     note.symbol || null, 
                     note.content || '', 
@@ -116,13 +136,16 @@ export const bulkCreateNotes = async (req, res) => {
                 ];
 
                 if (note.createdAt || note.created_at) {
-                    query = 'INSERT INTO analysis_notes (title, symbol, content, saved_price, created_at) VALUES (?, ?, ?, ?, ?)';
+                    query = 'INSERT INTO analysis_notes (admin_id, title, symbol, content, saved_price, created_at) VALUES (?, ?, ?, ?, ?, ?)';
                     const createdAtDate = new Date(note.createdAt || note.created_at);
                     params.push(isNaN(createdAtDate) ? new Date() : createdAtDate);
                 }
 
                 const [result] = await connection.query(query, params);
-                const [newNote] = await connection.query('SELECT * FROM analysis_notes WHERE id = ?', [result.insertId]);
+                const [newNote] = await connection.query(
+                    'SELECT * FROM analysis_notes WHERE id = ? AND admin_id = ?', 
+                    [result.insertId, adminId]
+                );
                 results.push(newNote[0]);
             }
 

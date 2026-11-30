@@ -42,6 +42,8 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('sidebarFeatures');
         localStorage.removeItem('accentColor');
         localStorage.removeItem('theme');
+        localStorage.removeItem('tradesphere_analysis_notes');
+        localStorage.removeItem('tradesphere_analysis_notes_v2');
         setToken(null);
         setUser(null);
     }, []);

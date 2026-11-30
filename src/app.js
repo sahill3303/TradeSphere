@@ -55,7 +55,10 @@ app.use(cors({
     if (!origin) return callback(null, true);
 
     const normalizedOrigin = origin.replace(/\/$/, '');
-    if (allowedOrigins.includes(normalizedOrigin)) {
+    if (
+      allowedOrigins.includes(normalizedOrigin) ||
+      /\.vercel\.app$/.test(normalizedOrigin)
+    ) {
       return callback(null, true);
     } else {
       console.warn(`CORS BLOCKED: ${origin}`);
@@ -83,32 +86,44 @@ app.use('/api/paper-trades', paperTradeRoutes);
 
 
 // ── Intelligence Pipeline Scheduler ────────────────────────────
-// Runs immediately on boot, then every 30 minutes
-(async () => {
-  try {
-    // Purge stale signals (>48h) on startup first
-    await cleanupOldSignals();
-    console.log('[Scheduler] Running initial intelligence pipeline...');
-    await runPipeline();
-    // Fetch new signals every 30 min
-    setInterval(() => {
-      runPipeline().catch(err => console.error('[Scheduler] Pipeline error:', err.message));
-    }, 30 * 60 * 1000); // 30 min
-    // Cleanup old signals (>48h) every 6 hours
-    setInterval(() => {
-      cleanupOldSignals().catch(err => console.error('[Cleanup] Error:', err.message));
-    }, 6 * 60 * 60 * 1000); // 6 hours
-  } catch (err) {
-    console.error('[Scheduler] Initial pipeline failed:', err.message);
-    // Still schedule future runs
-    setInterval(() => {
-      runPipeline().catch(e => console.error('[Scheduler] Pipeline error:', e.message));
-    }, 30 * 60 * 1000);
-    setInterval(() => {
-      cleanupOldSignals().catch(e => console.error('[Cleanup] Error:', e.message));
-    }, 6 * 60 * 60 * 1000);
-  }
-})();
+// In serverless environments like Vercel, background setInterval and auto-scraping
+// keep lambdas alive and rapidly exhaust active CPU limits (4h free limit).
+const isServerless = Boolean(
+  process.env.VERCEL ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME ||
+  process.env.DISABLE_BACKGROUND_SCHEDULER === 'true'
+);
+
+if (!isServerless) {
+  // Runs immediately on boot, then every 30 minutes (only in persistent environments like local, Docker, Render, VPS)
+  (async () => {
+    try {
+      // Purge stale signals (>48h) on startup first
+      await cleanupOldSignals();
+      console.log('[Scheduler] Running initial intelligence pipeline...');
+      await runPipeline();
+      // Fetch new signals every 30 min
+      setInterval(() => {
+        runPipeline().catch(err => console.error('[Scheduler] Pipeline error:', err.message));
+      }, 30 * 60 * 1000); // 30 min
+      // Cleanup old signals (>48h) every 6 hours
+      setInterval(() => {
+        cleanupOldSignals().catch(err => console.error('[Cleanup] Error:', err.message));
+      }, 6 * 60 * 60 * 1000); // 6 hours
+    } catch (err) {
+      console.error('[Scheduler] Initial pipeline failed:', err.message);
+      // Still schedule future runs
+      setInterval(() => {
+        runPipeline().catch(e => console.error('[Scheduler] Pipeline error:', e.message));
+      }, 30 * 60 * 1000);
+      setInterval(() => {
+        cleanupOldSignals().catch(e => console.error('[Cleanup] Error:', e.message));
+      }, 6 * 60 * 60 * 1000);
+    }
+  })();
+} else {
+  console.log('[Scheduler] Serverless/Vercel environment detected. Continuous background timers disabled to preserve CPU limits.');
+}
 
 // testing route
 app.get('/api/test', async (req, res) => {

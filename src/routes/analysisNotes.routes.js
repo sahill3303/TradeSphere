@@ -1,4 +1,5 @@
 import express from 'express';
+import { verifyToken } from '../middleware/auth.middleware.js';
 import {
     getNotes,
     createNote,
@@ -8,6 +9,9 @@ import {
 } from '../controllers/analysisNotes.controller.js';
 
 const router = express.Router();
+
+// Enforce strict authentication and tenant isolation
+router.use(verifyToken);
 
 router.get('/', getNotes);
 router.post('/', createNote);

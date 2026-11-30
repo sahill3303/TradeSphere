@@ -180,6 +180,41 @@ export const runMigrations = async () => {
         `);
         console.log('✅ Reference note logs table verified.');
 
+        // 7. Verify Analysis Notes Table & Tenant Isolation (admin_id)
+        await db.query(`
+            CREATE TABLE IF NOT EXISTS analysis_notes (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                admin_id INT NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                symbol VARCHAR(100) DEFAULT NULL,
+                content TEXT,
+                saved_price DECIMAL(15,2) DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (admin_id),
+                FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+            )
+        `);
+
+        try {
+            const [analysisCols] = await db.query(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'analysis_notes'`
+            );
+            const analysisColNames = analysisCols.map(c => c.COLUMN_NAME.toLowerCase());
+            if (!analysisColNames.includes('admin_id')) {
+                console.log('Migrating: Adding admin_id column to analysis_notes for tenant privacy...');
+                const [firstAdmin] = await db.query('SELECT id FROM admins ORDER BY id ASC LIMIT 1');
+                const defaultAdminId = firstAdmin[0]?.id || 1;
+                await db.query(`ALTER TABLE analysis_notes ADD COLUMN admin_id INT NOT NULL DEFAULT ?`, [defaultAdminId]);
+                await db.query(`ALTER TABLE analysis_notes ADD INDEX (admin_id)`);
+                await db.query(`ALTER TABLE analysis_notes ADD CONSTRAINT fk_analysis_notes_admin FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE`);
+                await db.query(`ALTER TABLE analysis_notes ALTER COLUMN admin_id DROP DEFAULT`);
+            }
+        } catch (e) {
+            console.error('analysis_notes column migration notice:', e.message);
+        }
+        console.log('✅ Analysis notes multi-tenant isolation verified.');
+
         console.log('✅ Database migrations and seed completed.');
     } catch (err) {
         console.error('❌ Migration failed:', err);

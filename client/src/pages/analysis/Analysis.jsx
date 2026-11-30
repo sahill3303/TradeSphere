@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart, Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen } from 'lucide-react';
+import { Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart, Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen, Lock, Edit2, Trash2, Plus } from 'lucide-react';
 import api from '../../api/axios';
 
 // ─── Small reusable components ────────────────────────────────────────────────
@@ -543,6 +543,9 @@ function AnalysisNotes() {
 
     const migrateLocalToBackend = async () => {
         try {
+            const token = localStorage.getItem('token');
+            if (!token) return;
+
             const v2Stored = localStorage.getItem(STORAGE_KEY);
             let localNotes = [];
 
@@ -742,19 +745,32 @@ function AnalysisNotes() {
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-dim)' }}>
-                    Multiple chunked notes. Synced across your devices safely in the database.
-                </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--color-text)', fontSize: '0.95rem', fontWeight: 600 }}>
+                        <Lock size={15} style={{ color: 'var(--color-gold)' }} />
+                        <span>Private Research Notes</span>
+                    </div>
+                    <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: 'var(--color-text-dim)' }}>
+                        Isolated strictly to your personal account. Never visible to any other users.
+                    </p>
+                </div>
                 {!showForm && (
-                    <button onClick={() => {
-                        setFormTitle(''); setFormSymbol(''); setFormContent(''); setEditingId(null); setShowForm(true);
-                    }} style={{
-                        padding: '0.5rem 1.2rem', background: 'var(--color-gold)',
-                        color: '#0B0B0D', fontWeight: 700, fontSize: '0.85rem', border: 'none',
-                        borderRadius: 'var(--radius-md)', cursor: 'pointer', transition: 'all 0.3s', whiteSpace: 'nowrap'
-                    }}>
-                        + New Note
+                    <button 
+                        onClick={() => {
+                            setFormTitle(''); setFormSymbol(''); setFormContent(''); setEditingId(null); setShowForm(true);
+                        }} 
+                        className="btn btn--primary"
+                        style={{
+                            padding: '0.55rem 1.25rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            fontSize: '0.85rem',
+                            whiteSpace: 'nowrap'
+                        }}
+                    >
+                        <Plus size={16} /> New Note
                     </button>
                 )}
             </div>
@@ -809,7 +825,7 @@ function AnalysisNotes() {
 
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-sm)' }}>
                         <button type="button" onClick={() => setShowForm(false)} style={{ padding: '0.5rem 1rem', background: 'transparent', border: '1px solid var(--color-border)', color: 'var(--color-text)', borderRadius: 'var(--radius-sm)', cursor: 'pointer' }}>Cancel</button>
-                        <button type="button" onClick={handleSaveNote} disabled={formSaving} style={{ padding: '0.5rem 1.2rem', background: 'var(--color-primary)', border: 'none', color: '#fff', fontWeight: 600, borderRadius: 'var(--radius-sm)', cursor: 'pointer' }}>
+                        <button type="button" onClick={handleSaveNote} disabled={formSaving} className="btn btn--primary" style={{ padding: '0.55rem 1.25rem', fontSize: '0.88rem' }}>
                             {formSaving ? 'Saving...' : 'Save Note'}
                         </button>
                     </div>
@@ -822,15 +838,49 @@ function AnalysisNotes() {
                 <div style={{ display: 'grid', gap: 'var(--space-md)', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
                     {notes.length === 0 ? (
                         <div style={{ gridColumn: '1 / -1', padding: 'var(--space-xl)', textAlign: 'center', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)' }}>
-                            <p style={{ color: 'var(--color-text-dim)', margin: 0 }}>No notes created yet. Click "New Note" to get started.</p>
+                            <p style={{ color: 'var(--color-text-dim)', margin: 0 }}>No research notes created yet. Click "+ New Note" to start writing your private notes.</p>
                         </div>
                     ) : notes.map(note => (
                         <div key={note.id} className="card" style={{ display: 'flex', flexDirection: 'column', padding: 'var(--space-md)', borderTop: '3px solid var(--color-gold)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-sm)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-sm)', gap: '0.5rem' }}>
                                 <h4 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--color-text)' }}>{note.title}</h4>
-                                <div style={{ display: 'flex', gap: '0.4rem' }}>
-                                    <button onClick={() => handleEdit(note)} style={{ background: 'transparent', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', fontSize: '0.8rem', padding: '2px 5px' }}>Edit</button>
-                                    <button onClick={() => handleDelete(note.id)} style={{ background: 'transparent', border: 'none', color: 'var(--color-danger)', cursor: 'pointer', fontSize: '0.8rem', padding: '2px 5px' }}>Del</button>
+                                <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                                    <button 
+                                        onClick={() => handleEdit(note)} 
+                                        style={{ 
+                                            background: 'transparent', 
+                                            border: '1px solid var(--color-border)', 
+                                            borderRadius: 'var(--radius-sm)',
+                                            color: 'var(--color-gold)', 
+                                            cursor: 'pointer', 
+                                            fontSize: '0.75rem', 
+                                            padding: '3px 7px',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '3px'
+                                        }}
+                                        title="Edit Note"
+                                    >
+                                        <Edit2 size={12} /> Edit
+                                    </button>
+                                    <button 
+                                        onClick={() => handleDelete(note.id)} 
+                                        style={{ 
+                                            background: 'transparent', 
+                                            border: '1px solid rgba(239, 68, 68, 0.3)', 
+                                            borderRadius: 'var(--radius-sm)',
+                                            color: 'var(--color-danger)', 
+                                            cursor: 'pointer', 
+                                            fontSize: '0.75rem', 
+                                            padding: '3px 7px',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '3px'
+                                        }}
+                                        title="Delete Note"
+                                    >
+                                        <Trash2 size={12} /> Del
+                                    </button>
                                 </div>
                             </div>
 
