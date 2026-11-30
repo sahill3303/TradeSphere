@@ -4,7 +4,8 @@ import {
     TrendingUp, Zap, Target, Scale, Eye, Trash2, RotateCcw,
     Shield, ScrollText, Globe, Rocket, Plus, RefreshCw, X,
     LayoutGrid, Table as TableIcon, Layers, Pencil, Check,
-    MoreVertical, Tag, CheckSquare, PieChart, Split, Sparkles
+    MoreVertical, Tag, CheckSquare, PieChart, Split, Sparkles,
+    History, Edit3
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
@@ -252,6 +253,32 @@ export default function TradesList() {
         quantity: '',
         exit_notes: ''
     });
+
+    // Add Quantity (Partial Buying / Averaging) state
+    const [addModalTrade, setAddModalTrade] = useState(null);
+    const [addForm, setAddForm] = useState({
+        quantity: '',
+        price: '',
+        execution_date: new Date().toISOString().split('T')[0],
+        notes: ''
+    });
+    const [addSubmitting, setAddSubmitting] = useState(false);
+
+    // Inline Edit Trade state
+    const [editModalTrade, setEditModalTrade] = useState(null);
+    const [editForm, setEditForm] = useState({
+        target: '',
+        stop_loss: '',
+        conviction_rating: 7,
+        setup_strategy: '',
+        notes: ''
+    });
+    const [editSubmitting, setEditSubmitting] = useState(false);
+
+    // Tranche Ledger & Execution History state
+    const [ledgerModalTrade, setLedgerModalTrade] = useState(null);
+    const [ledgerTransactions, setLedgerTransactions] = useState([]);
+    const [loadingLedger, setLoadingLedger] = useState(false);
 
     // Soft deleted state
     const [deleted, setDeleted] = useState([]);
@@ -946,6 +973,116 @@ export default function TradesList() {
         }
     };
 
+    // Open Add Quantity Modal
+    const handleOpenAddModal = (trade) => {
+        const rawCmp = prices[trade.stock_name];
+        const cmpVal = rawCmp ? parseFloat(String(rawCmp).replace(/,/g, '')) : null;
+        const defaultPrice = (cmpVal && !isNaN(cmpVal)) ? cmpVal.toFixed(2) : Number(trade.entry_price).toFixed(2);
+        setAddForm({
+            quantity: '',
+            price: defaultPrice,
+            execution_date: new Date().toISOString().split('T')[0],
+            notes: ''
+        });
+        setAddModalTrade(trade);
+    };
+
+    // Add Quantity submission (pyramiding / averaging)
+    const handleAddQuantitySubmit = async (e) => {
+        e.preventDefault();
+        if (!addModalTrade || !addForm.quantity || !addForm.price) return;
+        const addQty = Number(addForm.quantity);
+        const addPrice = Number(addForm.price);
+        if (isNaN(addQty) || addQty <= 0) {
+            confirmAction({ title: 'Invalid Quantity', message: 'Quantity must be greater than 0.', variant: 'danger', alertOnly: true });
+            return;
+        }
+        if (isNaN(addPrice) || addPrice <= 0) {
+            confirmAction({ title: 'Invalid Price', message: 'Purchase price must be greater than 0.', variant: 'danger', alertOnly: true });
+            return;
+        }
+
+        setAddSubmitting(true);
+        try {
+            const { data } = await api.post(`/trades/${addModalTrade.trade_id}/add-quantity`, {
+                quantity: addQty,
+                price: addPrice,
+                execution_date: addForm.execution_date,
+                notes: addForm.notes
+            });
+            if (data.success) {
+                setAddModalTrade(null);
+                await fetchTrades();
+                await fetchTradeLists();
+            }
+        } catch (err) {
+            confirmAction({
+                title: 'Add Position Failed',
+                message: err.response?.data?.message || 'Failed to add shares to trade.',
+                variant: 'danger',
+                alertOnly: true
+            });
+        } finally {
+            setAddSubmitting(false);
+        }
+    };
+
+    // Open Inline Edit Modal
+    const handleOpenEditModal = (trade) => {
+        setEditForm({
+            target: trade.target !== null && trade.target !== undefined ? trade.target : '',
+            stop_loss: trade.stop_loss !== null && trade.stop_loss !== undefined ? trade.stop_loss : '',
+            conviction_rating: trade.conviction_rating || 7,
+            setup_strategy: trade.setup_strategy || trade.strategy || '',
+            notes: trade.notes || trade.analysis_notes || ''
+        });
+        setEditModalTrade(trade);
+    };
+
+    // Edit Trade submission
+    const handleEditTradeSubmit = async (e) => {
+        e.preventDefault();
+        if (!editModalTrade) return;
+        setEditSubmitting(true);
+        try {
+            await api.patch(`/trades/${editModalTrade.trade_id}`, {
+                target: editForm.target !== '' ? Number(editForm.target) : null,
+                stop_loss: editForm.stop_loss !== '' ? Number(editForm.stop_loss) : null,
+                conviction_rating: Number(editForm.conviction_rating),
+                setup_strategy: editForm.setup_strategy,
+                notes: editForm.notes
+            });
+            setEditModalTrade(null);
+            await fetchTrades();
+        } catch (err) {
+            confirmAction({
+                title: 'Update Failed',
+                message: err.response?.data?.message || 'Failed to update trade parameters.',
+                variant: 'danger',
+                alertOnly: true
+            });
+        } finally {
+            setEditSubmitting(false);
+        }
+    };
+
+    // Open Order History & Tranche Ledger Modal
+    const handleOpenLedgerModal = async (trade) => {
+        setLedgerModalTrade(trade);
+        setLoadingLedger(true);
+        setLedgerTransactions([]);
+        try {
+            const { data } = await api.get(`/trades/${trade.trade_id}/transactions`);
+            if (data.success && data.data) {
+                setLedgerTransactions(data.data);
+            }
+        } catch (err) {
+            console.error('Failed to load transaction history:', err);
+        } finally {
+            setLoadingLedger(false);
+        }
+    };
+
     // Delete Trade (Soft Delete)
     const handleDelete = async (tradeId, stockName) => {
         confirmAction({
@@ -1632,14 +1769,32 @@ export default function TradesList() {
                                             ) : (
                                                 <>
                                                     {t.status === 'OPEN' && (
-                                                        <button
-                                                            className="table-btn-action btn-exit-trade"
-                                                            onClick={() => handleOpenExitModal(t)}
-                                                            style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
-                                                        >
-                                                            Exit
-                                                        </button>
+                                                        <>
+                                                            <button
+                                                                className="table-btn-action"
+                                                                style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.35rem 0.65rem', fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}
+                                                                onClick={() => handleOpenAddModal(t)}
+                                                                title="Add Quantity (Pyramiding / Averaging)"
+                                                            >
+                                                                <Plus size={13} /> Add
+                                                            </button>
+                                                            <button
+                                                                className="table-btn-action btn-exit-trade"
+                                                                onClick={() => handleOpenExitModal(t)}
+                                                                style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                                                            >
+                                                                Exit
+                                                            </button>
+                                                        </>
                                                     )}
+                                                    <button
+                                                        className="table-btn-action"
+                                                        style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.55rem', fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                                                        onClick={() => handleOpenLedgerModal(t)}
+                                                        title="View Order History & Tranche Ledger"
+                                                    >
+                                                        <History size={13} />
+                                                    </button>
                                                     {/* Three Dots Dropdown Menu */}
                                                     <div className="trade-dots-container" onClick={(e) => e.stopPropagation()}>
                                                         <button
@@ -1665,18 +1820,52 @@ export default function TradesList() {
                                                                 >
                                                                     <Eye size={15} /> View Trade Details
                                                                 </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="trade-dropdown-item"
+                                                                    style={{ color: '#38bdf8' }}
+                                                                    onClick={() => {
+                                                                        setOpenMenuTradeId(null);
+                                                                        handleOpenLedgerModal(t);
+                                                                    }}
+                                                                >
+                                                                    <History size={15} /> Order History & Tranches
+                                                                </button>
                                                                 {t.status === 'OPEN' && (
-                                                                    <button
-                                                                        type="button"
-                                                                        className="trade-dropdown-item item-exit"
-                                                                        onClick={() => {
-                                                                            setOpenMenuTradeId(null);
-                                                                            handleOpenExitModal(t);
-                                                                        }}
-                                                                    >
-                                                                        <TrendingUp size={15} /> Book Profits / Exit
-                                                                    </button>
+                                                                    <>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="trade-dropdown-item"
+                                                                            style={{ color: '#34d399' }}
+                                                                            onClick={() => {
+                                                                                setOpenMenuTradeId(null);
+                                                                                handleOpenAddModal(t);
+                                                                            }}
+                                                                        >
+                                                                            <Plus size={15} /> + Add Shares / Pyramiding
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="trade-dropdown-item item-exit"
+                                                                            onClick={() => {
+                                                                                setOpenMenuTradeId(null);
+                                                                                handleOpenExitModal(t);
+                                                                            }}
+                                                                        >
+                                                                            <TrendingUp size={15} /> Book Profits / Exit
+                                                                        </button>
+                                                                    </>
                                                                 )}
+                                                                <button
+                                                                    type="button"
+                                                                    className="trade-dropdown-item item-primary"
+                                                                    onClick={() => {
+                                                                        setOpenMenuTradeId(null);
+                                                                        handleOpenEditModal(t);
+                                                                    }}
+                                                                >
+                                                                    <Pencil size={15} /> Edit Trade (Quick In-Place)
+                                                                </button>
                                                                 <button
                                                                     type="button"
                                                                     className="trade-dropdown-item"
@@ -1957,17 +2146,35 @@ export default function TradesList() {
                                             )}
 
                                             <td data-label="Actions" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.5rem' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.45rem' }}>
                                                     {t.status === 'OPEN' && (
-                                                        <button
-                                                            className="table-btn-action btn-exit-trade"
-                                                            onClick={() => handleOpenExitModal(t)}
-                                                            style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
-                                                            title="Book Profits / Exit Position"
-                                                        >
-                                                            Exit
-                                                        </button>
+                                                        <>
+                                                            <button
+                                                                className="table-btn-action"
+                                                                style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.35rem 0.65rem', fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}
+                                                                onClick={() => handleOpenAddModal(t)}
+                                                                title="Add Quantity (Pyramiding / Averaging)"
+                                                            >
+                                                                <Plus size={13} /> Add
+                                                            </button>
+                                                            <button
+                                                                className="table-btn-action btn-exit-trade"
+                                                                onClick={() => handleOpenExitModal(t)}
+                                                                style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                                                                title="Book Profits / Exit Position"
+                                                            >
+                                                                Exit
+                                                            </button>
+                                                        </>
                                                     )}
+                                                    <button
+                                                        className="table-btn-action"
+                                                        style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.55rem', fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                                                        onClick={() => handleOpenLedgerModal(t)}
+                                                        title="View Order History & Tranche Ledger"
+                                                    >
+                                                        <History size={13} />
+                                                    </button>
                                                     {/* Three Dots Action Menu */}
                                                     <div className="trade-dots-container" onClick={(e) => e.stopPropagation()}>
                                                         <button
@@ -1993,18 +2200,52 @@ export default function TradesList() {
                                                                 >
                                                                     <Eye size={15} /> View Trade Details
                                                                 </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="trade-dropdown-item"
+                                                                    style={{ color: '#38bdf8' }}
+                                                                    onClick={() => {
+                                                                        setOpenMenuTradeId(null);
+                                                                        handleOpenLedgerModal(t);
+                                                                    }}
+                                                                >
+                                                                    <History size={15} /> Order History & Tranches
+                                                                </button>
                                                                 {t.status === 'OPEN' && (
-                                                                    <button
-                                                                        type="button"
-                                                                        className="trade-dropdown-item item-exit"
-                                                                        onClick={() => {
-                                                                            setOpenMenuTradeId(null);
-                                                                            handleOpenExitModal(t);
-                                                                        }}
-                                                                    >
-                                                                        <TrendingUp size={15} /> Book Profits / Exit
-                                                                    </button>
+                                                                    <>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="trade-dropdown-item"
+                                                                            style={{ color: '#34d399' }}
+                                                                            onClick={() => {
+                                                                                setOpenMenuTradeId(null);
+                                                                                handleOpenAddModal(t);
+                                                                            }}
+                                                                        >
+                                                                            <Plus size={15} /> + Add Shares / Pyramiding
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="trade-dropdown-item item-exit"
+                                                                            onClick={() => {
+                                                                                setOpenMenuTradeId(null);
+                                                                                handleOpenExitModal(t);
+                                                                            }}
+                                                                        >
+                                                                            <TrendingUp size={15} /> Book Profits / Exit
+                                                                        </button>
+                                                                    </>
                                                                 )}
+                                                                <button
+                                                                    type="button"
+                                                                    className="trade-dropdown-item item-primary"
+                                                                    onClick={() => {
+                                                                        setOpenMenuTradeId(null);
+                                                                        handleOpenEditModal(t);
+                                                                    }}
+                                                                >
+                                                                    <Pencil size={15} /> Edit Trade (Quick In-Place)
+                                                                </button>
                                                                 <button
                                                                     type="button"
                                                                     className="trade-dropdown-item"
@@ -2312,7 +2553,33 @@ export default function TradesList() {
                                 </div>
 
                                 <div className="form-field-group">
-                                    <label className="form-label">Exit Quantity *</label>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                                        <label className="form-label" style={{ margin: 0 }}>Exit Quantity *</label>
+                                        <div style={{ display: 'flex', gap: '0.25rem' }}>
+                                            {[25, 50, 75, 100].map(pct => (
+                                                <button
+                                                    key={pct}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const q = Math.max(1, Math.round((exitTradeModal.quantity * pct) / 100));
+                                                        setExitForm(prev => ({ ...prev, quantity: q }));
+                                                    }}
+                                                    style={{
+                                                        fontSize: '0.72rem',
+                                                        padding: '0.15rem 0.45rem',
+                                                        borderRadius: '4px',
+                                                        border: Number(exitForm.quantity) === Math.round((exitTradeModal.quantity * pct) / 100) ? '1px solid #ffd700' : '1px solid rgba(255,255,255,0.15)',
+                                                        background: Number(exitForm.quantity) === Math.round((exitTradeModal.quantity * pct) / 100) ? 'rgba(255, 215, 0, 0.15)' : 'rgba(255,255,255,0.05)',
+                                                        color: Number(exitForm.quantity) === Math.round((exitTradeModal.quantity * pct) / 100) ? '#ffd700' : '#cbd5e1',
+                                                        cursor: 'pointer',
+                                                        fontWeight: 600
+                                                    }}
+                                                >
+                                                    {pct === 100 ? '100%' : `${pct}%`}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
                                     <input
                                         type="number"
                                         className="form-input"
@@ -2365,6 +2632,34 @@ export default function TradesList() {
                                 </div>
                             </div>
 
+                            {/* Live Realized P&L Preview */}
+                            {Number(exitForm.exit_price) > 0 && Number(exitForm.quantity) > 0 && (() => {
+                                const isShort = exitTradeModal.mode === 'SHORT' || exitTradeModal.trade_type === 'SHORT';
+                                const exitP = Number(exitForm.exit_price);
+                                const entryP = Number(exitTradeModal.entry_price);
+                                const qty = Number(exitForm.quantity);
+                                const pnl = isShort ? (entryP - exitP) * qty : (exitP - entryP) * qty;
+                                const cost = entryP * qty;
+                                const roi = cost > 0 ? (pnl / cost) * 100 : 0;
+                                const isPos = pnl >= 0;
+                                const rem = exitTradeModal.quantity - qty;
+
+                                return (
+                                    <div style={{ padding: '0.65rem 0.85rem', background: isPos ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)', borderRadius: '8px', border: `1px solid ${isPos ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`, marginBottom: '0.85rem' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 700, color: isPos ? '#34d399' : '#f87171' }}>
+                                            <span>Realized P&L on Exited Shares:</span>
+                                            <span>{isPos ? '+' : ''}₹{pnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({isPos ? '+' : ''}{roi.toFixed(2)}%)</span>
+                                        </div>
+                                        {rem > 0 && (
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.35rem', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '0.35rem' }}>
+                                                <span>Remaining Open:</span>
+                                                <span style={{ color: '#38bdf8', fontWeight: 600 }}>{rem} shares @ Avg ₹{entryP.toFixed(2)}</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
+
                             {/* Exit Notes */}
                             <div className="form-field-group" style={{ marginBottom: '0.85rem' }}>
                                 <label className="form-label">
@@ -2393,10 +2688,356 @@ export default function TradesList() {
                                     disabled={exitSubmitting}
                                     style={{ padding: '0.65rem 1.25rem' }}
                                 >
-                                    {exitSubmitting ? 'Closing...' : 'Confirm Exit & Lock P&L'}
+                                    {exitSubmitting ? 'Closing...' : Number(exitForm.quantity) < exitTradeModal.quantity ? 'Lock In Partial Booking' : 'Confirm Exit & Lock P&L'}
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Add Quantity Modal (Partial Buying / Pyramiding / Averaging) ── */}
+            {addModalTrade && (() => {
+                const curQty = Number(addModalTrade.quantity) || 0;
+                const curPrice = Number(addModalTrade.entry_price) || 0;
+                const addQty = Number(addForm.quantity) || 0;
+                const addPrice = Number(addForm.price) || 0;
+                const newTotalQty = curQty + addQty;
+                const newAvgPrice = newTotalQty > 0 
+                    ? ((curQty * curPrice) + (addQty * addPrice)) / newTotalQty 
+                    : curPrice;
+                const addedExposure = addQty * addPrice;
+
+                return (
+                    <div className="paper-modal-overlay" onClick={() => setAddModalTrade(null)}>
+                        <div className="paper-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+                            <div className="modal-header">
+                                <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <Plus size={20} color="#34d399" /> Add Position / Pyramiding ({addModalTrade.stock_name})
+                                </h3>
+                                <button className="btn-close-pad" onClick={() => setAddModalTrade(null)}><X size={16} /></button>
+                            </div>
+
+                            <form onSubmit={handleAddQuantitySubmit}>
+                                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem', fontSize: '0.88rem' }}>
+                                        <span style={{ color: '#94a3b8' }}>Current Holding:</span>
+                                        <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>
+                                            {curQty} shares @ Avg ₹{curPrice.toFixed(2)}
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.4rem', marginTop: '0.3rem' }}>
+                                        <span style={{ color: '#94a3b8' }}>Current Quote (CMP):</span>
+                                        <span style={{ fontWeight: 700, color: '#38bdf8' }}>
+                                            ₹{(prices[addModalTrade.stock_name] || curPrice).toFixed(2)}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Add Quantity (Shares) *</label>
+                                        <input 
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            className="form-input" 
+                                            placeholder="e.g. 50"
+                                            value={addForm.quantity}
+                                            onChange={(e) => setAddForm(prev => ({ ...prev, quantity: e.target.value }))}
+                                            required
+                                            autoFocus
+                                        />
+                                    </div>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Purchase Price (₹) *</label>
+                                        <input 
+                                            type="number"
+                                            step="0.05"
+                                            min="0.05"
+                                            className="form-input" 
+                                            value={addForm.price}
+                                            onChange={(e) => setAddForm(prev => ({ ...prev, price: e.target.value }))}
+                                            required
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                    <label className="form-label">Execution Date</label>
+                                    <input 
+                                        type="date"
+                                        className="form-input" 
+                                        value={addForm.execution_date}
+                                        onChange={(e) => setAddForm(prev => ({ ...prev, execution_date: e.target.value }))}
+                                        required
+                                    />
+                                </div>
+
+                                <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                    <label className="form-label">Tranche Reason / Journal Note</label>
+                                    <input 
+                                        type="text"
+                                        className="form-input"
+                                        placeholder="e.g. Averaging down on support / Breakout pyramiding"
+                                        value={addForm.notes}
+                                        onChange={(e) => setAddForm(prev => ({ ...prev, notes: e.target.value }))}
+                                    />
+                                </div>
+
+                                {/* Live Impact Calculations */}
+                                {addQty > 0 && addPrice > 0 && (
+                                    <div style={{ padding: '0.85rem 1rem', background: 'rgba(56, 189, 248, 0.08)', borderRadius: '10px', border: '1px solid rgba(56, 189, 248, 0.25)', marginBottom: '1.25rem' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.35rem' }}>
+                                            <span style={{ color: '#94a3b8' }}>Added Capital Value:</span>
+                                            <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>₹{addedExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', fontWeight: 700, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '0.4rem', marginTop: '0.3rem' }}>
+                                            <span style={{ color: '#38bdf8' }}>New Resulting Avg Price:</span>
+                                            <span style={{ color: '#34d399', fontSize: '1rem' }}>₹{newAvgPrice.toFixed(2)} ({newTotalQty} Total Shares)</span>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="modal-footer">
+                                    <button type="button" className="btn-paper-action btn-secondary" onClick={() => setAddModalTrade(null)}>
+                                        Cancel
+                                    </button>
+                                    <button 
+                                        type="submit" 
+                                        className="btn-paper-action btn-new-trade" 
+                                        disabled={addSubmitting}
+                                    >
+                                        {addSubmitting ? 'Adding Shares...' : 'Confirm Add Position'}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* ── Inline Edit Trade Modal ── */}
+            {editModalTrade && (
+                <div className="paper-modal-overlay" onClick={() => setEditModalTrade(null)}>
+                    <div className="paper-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <Edit3 size={20} color="#38bdf8" /> Edit Trade ({editModalTrade.stock_name})
+                            </h3>
+                            <button className="btn-close-pad" onClick={() => setEditModalTrade(null)}><X size={16} /></button>
+                        </div>
+
+                        <form onSubmit={handleEditTradeSubmit}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                                <div className="form-field-group">
+                                    <label className="form-label">Profit Target ₹ (Optional)</label>
+                                    <input 
+                                        type="number"
+                                        step="0.05"
+                                        className="form-input" 
+                                        placeholder="e.g. 450"
+                                        value={editForm.target}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, target: e.target.value }))}
+                                    />
+                                </div>
+                                <div className="form-field-group">
+                                    <label className="form-label">Stop Loss ₹ (Optional)</label>
+                                    <input 
+                                        type="number"
+                                        step="0.05"
+                                        className="form-input" 
+                                        placeholder="e.g. 380"
+                                        value={editForm.stop_loss}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, stop_loss: e.target.value }))}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                <label className="form-label">Strategy / Setup Used</label>
+                                <input 
+                                    type="text"
+                                    className="form-input"
+                                    placeholder="e.g. Breakout Trading / EMA Bounce"
+                                    value={editForm.setup_strategy}
+                                    onChange={(e) => setEditForm(prev => ({ ...prev, setup_strategy: e.target.value }))}
+                                />
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                    <label className="form-label" style={{ margin: 0 }}>Conviction Rating: {editForm.conviction_rating}/10</label>
+                                    <span style={{ fontSize: '0.8rem', color: editForm.conviction_rating >= 8 ? '#34d399' : editForm.conviction_rating >= 5 ? '#f59e0b' : '#94a3b8' }}>
+                                        {editForm.conviction_rating >= 8 ? 'High Conviction' : editForm.conviction_rating >= 5 ? 'Moderate' : 'Experimental'}
+                                    </span>
+                                </div>
+                                <input 
+                                    type="range"
+                                    min="1"
+                                    max="10"
+                                    step="1"
+                                    className="form-range"
+                                    value={editForm.conviction_rating}
+                                    onChange={(e) => setEditForm(prev => ({ ...prev, conviction_rating: e.target.value }))}
+                                    style={{ width: '100%', accentColor: '#ffd700' }}
+                                />
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.5rem' }}>
+                                <label className="form-label">Thesis & Analysis Notes</label>
+                                <textarea 
+                                    rows="3"
+                                    className="form-textarea"
+                                    placeholder="Technical setup, volume catalyst, or fundamental trigger..."
+                                    value={editForm.notes}
+                                    onChange={(e) => setEditForm(prev => ({ ...prev, notes: e.target.value }))}
+                                ></textarea>
+                            </div>
+
+                            <div className="modal-footer">
+                                <button type="button" className="btn-paper-action btn-secondary" onClick={() => setEditModalTrade(null)}>
+                                    Cancel
+                                </button>
+                                <button type="submit" className="btn-paper-action btn-new-trade" disabled={editSubmitting}>
+                                    {editSubmitting ? 'Saving...' : 'Save Changes'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Order History & Tranche Ledger Modal ── */}
+            {ledgerModalTrade && (
+                <div className="paper-modal-overlay" onClick={() => setLedgerModalTrade(null)}>
+                    <div className="paper-modal-box" style={{ maxWidth: '780px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <div>
+                                <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <History size={20} color="#38bdf8" /> Order History & Tranches ({ledgerModalTrade.stock_name})
+                                </h3>
+                                <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '0.25rem 0 0' }}>
+                                    {formatTradeType(ledgerModalTrade.mode)} • {ledgerModalTrade.mode === 'SHORT' ? 'SHORT' : 'LONG'} • Status: <strong style={{ color: ledgerModalTrade.status === 'OPEN' ? '#34d399' : '#94a3b8' }}>{ledgerModalTrade.status}</strong>
+                                </p>
+                            </div>
+                            <button className="btn-close-pad" onClick={() => setLedgerModalTrade(null)}><X size={16} /></button>
+                        </div>
+
+                        {/* Top Tranche Summary Strip */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Current Remaining Qty</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                                    {ledgerModalTrade.quantity} shares
+                                </div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Weighted Avg Entry</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#ffd700' }}>
+                                    ₹{Number(ledgerModalTrade.entry_price).toFixed(2)}
+                                </div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Current CMP</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#38bdf8' }}>
+                                    ₹{(prices[ledgerModalTrade.stock_name] || Number(ledgerModalTrade.entry_price)).toFixed(2)}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Transactions Table */}
+                        <div style={{ maxHeight: '350px', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px' }}>
+                            {loadingLedger ? (
+                                <div style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>
+                                    Loading tranche executions...
+                                </div>
+                            ) : ledgerTransactions.length === 0 ? (
+                                <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8' }}>
+                                    <div style={{ marginBottom: '0.5rem', fontWeight: 600 }}>Initial Trade Record:</div>
+                                    <div>{ledgerModalTrade.quantity} shares @ ₹{Number(ledgerModalTrade.entry_price).toFixed(2)} executed on {fmtDate(ledgerModalTrade.trade_date || ledgerModalTrade.created_at)}</div>
+                                </div>
+                            ) : (
+                                <table className="paper-table" style={{ margin: 0 }}>
+                                    <thead>
+                                        <tr style={{ background: 'rgba(0,0,0,0.3)' }}>
+                                            <th>Date</th>
+                                            <th>Action Type</th>
+                                            <th>Tranche Qty</th>
+                                            <th>Executed Price</th>
+                                            <th>Tranche Value</th>
+                                            <th>Realized P&L</th>
+                                            <th>Notes / Rationale</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {ledgerTransactions.map((tx, idx) => {
+                                            const isAdd = tx.action_type === 'ADD_BUY' || tx.action_type === 'INITIAL_ENTRY';
+                                            const txVal = Number(tx.price) * Number(tx.quantity);
+                                            const hasPnl = tx.realized_pnl !== null && tx.realized_pnl !== undefined;
+                                            const pnlVal = hasPnl ? Number(tx.realized_pnl) : 0;
+
+                                            return (
+                                                <tr key={tx.transaction_id || idx}>
+                                                    <td style={{ fontSize: '0.82rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                                                        {tx.execution_date ? fmtDate(tx.execution_date) : '—'}
+                                                    </td>
+                                                    <td>
+                                                        {tx.action_type === 'INITIAL_ENTRY' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                                                                Initial Entry
+                                                            </span>
+                                                        )}
+                                                        {tx.action_type === 'ADD_BUY' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', border: '1px solid rgba(52, 211, 153, 0.3)' }}>
+                                                                + Added Qty
+                                                            </span>
+                                                        )}
+                                                        {tx.action_type === 'PARTIAL_EXIT' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+                                                                ✂ Partial Booking
+                                                            </span>
+                                                        )}
+                                                        {tx.action_type === 'FULL_EXIT' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.3)' }}>
+                                                                Full Exit
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td style={{ fontWeight: 700, color: isAdd ? '#34d399' : '#f87171' }}>
+                                                        {isAdd ? '+' : '-'}{tx.quantity} shares
+                                                    </td>
+                                                    <td style={{ fontWeight: 600 }}>
+                                                        ₹{Number(tx.price).toFixed(2)}
+                                                    </td>
+                                                    <td style={{ color: '#cbd5e1' }}>
+                                                        ₹{txVal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                    </td>
+                                                    <td>
+                                                        {hasPnl ? (
+                                                            <span style={{ fontWeight: 700, color: pnlVal >= 0 ? '#34d399' : '#f87171' }}>
+                                                                {pnlVal >= 0 ? '+' : ''}₹{pnlVal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                            </span>
+                                                        ) : (
+                                                            <span style={{ color: '#64748b' }}>—</span>
+                                                        )}
+                                                    </td>
+                                                    <td style={{ fontSize: '0.82rem', color: '#94a3b8', maxWidth: '200px' }}>
+                                                        {tx.notes || '—'}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            )}
+                        </div>
+
+                        <div className="modal-footer" style={{ marginTop: '1.25rem' }}>
+                            <button type="button" className="btn-paper-action btn-secondary" onClick={() => setLedgerModalTrade(null)}>
+                                Close Ledger
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}
@@ -2593,10 +3234,49 @@ export default function TradesList() {
                             </form>
                         </div>
 
-                        {/* Modal Actions Footer: Clean UI with NO edit button, but Book Profits/Exit if open */}
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                        {/* Modal Actions Footer: Clean UI with Add, Edit, Ledger, and Exit actions */}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.75rem', marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                            <button
+                                type="button"
+                                className="btn-paper-action"
+                                style={{ padding: '0.65rem 1.15rem', fontSize: '0.88rem', background: 'rgba(56, 189, 248, 0.12)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.35)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                onClick={() => {
+                                    const t = viewTradeModal;
+                                    setViewTradeModal(null);
+                                    handleOpenLedgerModal(t);
+                                }}
+                                title="View Order History & Tranche Ledger"
+                            >
+                                <History size={16} /> Tranches Ledger
+                            </button>
                             {viewTradeModal.status === 'OPEN' && (
                                 <>
+                                    <button
+                                        type="button"
+                                        className="btn-paper-action"
+                                        style={{ padding: '0.65rem 1rem', fontSize: '0.88rem', background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', border: '1px solid rgba(52, 211, 153, 0.35)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                        onClick={() => {
+                                            const t = viewTradeModal;
+                                            setViewTradeModal(null);
+                                            handleOpenAddModal(t);
+                                        }}
+                                        title="Add Quantity (Pyramiding / Averaging)"
+                                    >
+                                        <Plus size={16} /> Add Shares
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-paper-action"
+                                        style={{ padding: '0.65rem 1rem', fontSize: '0.88rem', background: 'rgba(255, 255, 255, 0.05)', color: '#e2e8f0', border: '1px solid rgba(255, 255, 255, 0.15)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                        onClick={() => {
+                                            const t = viewTradeModal;
+                                            setViewTradeModal(null);
+                                            handleOpenEditModal(t);
+                                        }}
+                                        title="Edit Trade Parameters"
+                                    >
+                                        <Edit3 size={16} /> Edit Trade
+                                    </button>
                                     <button
                                         type="button"
                                         className="btn-paper-action"

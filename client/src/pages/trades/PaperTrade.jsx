@@ -3,7 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
 import { useConfirm } from '../../context/ConfirmContext';
 import { KpiSkeleton, CardSkeleton, TableSkeleton } from '../../components/common/Skeleton';
-import { Dices, Briefcase, Coins, Rocket, Landmark, TrendingUp, Zap, Target, Shield, Flame, Scale, Microscope, ScrollText, Globe, Plus, RefreshCw, X, Trash2 } from 'lucide-react';
+import { 
+    Coins, Rocket, Landmark, TrendingUp, TrendingDown, Zap, Target, 
+    Shield, Scale, ScrollText, Globe, Plus, X, Trash2, Edit3, 
+    History, CheckCircle2, ChevronRight, Sliders, ArrowUpRight, ArrowDownRight, Layers
+} from 'lucide-react';
 import './PaperTrade.css';
 
 const STRATEGY_OPTIONS = [
@@ -39,19 +43,47 @@ export default function PaperTrade() {
 
     // UI Toggle state
     const [showFundsModal, setShowFundsModal] = useState(false);
-    const [exitTradeModal, setExitTradeModal] = useState(null);
     const [submitting, setSubmitting] = useState(false);
 
     // Fund Management form
     const [fundForm, setFundForm] = useState({ amount: 500000, action: 'ADD' });
     const [fundMessage, setFundMessage] = useState('');
 
-    // Exit Trade form
+    // Exit Trade modal state (Partial & Full Exits)
+    const [exitTradeModal, setExitTradeModal] = useState(null);
     const [exitForm, setExitForm] = useState({
         exit_price: '',
+        quantity: '',
         exit_reason: 'Profit Target Reached / Thesis Played Out',
-        exit_date: new Date().toISOString().split('T')[0]
+        exit_date: new Date().toISOString().split('T')[0],
+        exit_notes: ''
     });
+
+    // Add Quantity (Partial Buying / Averaging) modal state
+    const [addModalTrade, setAddModalTrade] = useState(null);
+    const [addForm, setAddForm] = useState({
+        quantity: '',
+        price: '',
+        execution_date: new Date().toISOString().split('T')[0],
+        notes: ''
+    });
+    const [addSubmitting, setAddSubmitting] = useState(false);
+
+    // Edit Trade modal state
+    const [editModalTrade, setEditModalTrade] = useState(null);
+    const [editForm, setEditForm] = useState({
+        target: '',
+        stop_loss: '',
+        strategy: '',
+        conviction_level: 7,
+        notes: ''
+    });
+    const [editSubmitting, setEditSubmitting] = useState(false);
+
+    // Ledger / Order History modal state
+    const [ledgerModalTrade, setLedgerModalTrade] = useState(null);
+    const [ledgerTransactions, setLedgerTransactions] = useState([]);
+    const [loadingLedger, setLoadingLedger] = useState(false);
 
     // Fetch account summary and trades
     const fetchData = useCallback(async () => {
@@ -111,7 +143,7 @@ export default function PaperTrade() {
         return () => clearInterval(intervalId);
     }, [trades]);
 
-    // Compute live unrealized metrics with institutional leverage accounting
+    // Compute live unrealized metrics with leverage accounting
     const liveMetrics = useMemo(() => {
         let totalUnrealizedPnl = 0;
         let activeInvestedMargin = 0;
@@ -131,7 +163,6 @@ export default function PaperTrade() {
 
             const currentPrice = prices[t.stock_name];
             if (currentPrice !== undefined && !isNaN(currentPrice)) {
-                // Short sell P&L is (Entry - Current) * Qty, Buy side is (Current - Entry) * Qty
                 const isShort = t.trade_mode === 'SELL';
                 const pnl = isShort
                     ? (Number(t.entry_price) - currentPrice) * Number(t.quantity)
@@ -178,7 +209,7 @@ export default function PaperTrade() {
                 setTimeout(() => {
                     setShowFundsModal(false);
                     setFundMessage('');
-                }, 1500);
+                }, 1200);
             }
         } catch (err) {
             setFundMessage(err.response?.data?.message || 'Error managing funds');
@@ -187,22 +218,149 @@ export default function PaperTrade() {
         }
     };
 
+    // Open Exit Modal
+    const handleOpenExitModal = (trade) => {
+        const defaultExitPrice = prices[trade.stock_name] 
+            ? prices[trade.stock_name].toFixed(2) 
+            : Number(trade.entry_price).toFixed(2);
+        setExitForm({
+            exit_price: defaultExitPrice,
+            quantity: trade.quantity,
+            exit_reason: 'Profit Target Reached / Thesis Played Out',
+            exit_date: new Date().toISOString().split('T')[0],
+            exit_notes: ''
+        });
+        setExitTradeModal(trade);
+    };
 
-    // Exit Trade submission
+    // Exit Trade submission (supports partial & full exits)
     const handleExitSubmit = async (e) => {
         e.preventDefault();
-        if (!exitForm.exit_price) return;
+        if (!exitTradeModal || !exitForm.exit_price) return;
+        const exitQty = exitForm.quantity ? Number(exitForm.quantity) : exitTradeModal.quantity;
+        if (isNaN(exitQty) || exitQty <= 0 || exitQty > exitTradeModal.quantity) {
+            confirm({ title: 'Invalid Exit Quantity', message: `Please enter a quantity between 1 and ${exitTradeModal.quantity} shares.`, variant: 'danger', alertOnly: true });
+            return;
+        }
+
         setSubmitting(true);
         try {
-            const { data } = await api.patch(`/paper-trades/${exitTradeModal.trade_id}/exit`, exitForm);
+            const { data } = await api.patch(`/paper-trades/${exitTradeModal.trade_id}/exit`, {
+                exit_price: Number(exitForm.exit_price),
+                quantity: exitQty,
+                exit_reason: exitForm.exit_reason,
+                exit_date: exitForm.exit_date,
+                exit_notes: exitForm.exit_notes
+            });
             if (data.success) {
                 setExitTradeModal(null);
                 fetchData();
             }
         } catch (err) {
-            confirm({ title: 'Error', message: err.response?.data?.message || 'Failed to close paper trade', variant: 'danger', alertOnly: true });
+            confirm({ title: 'Exit Failed', message: err.response?.data?.message || 'Failed to close paper trade', variant: 'danger', alertOnly: true });
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    // Open Add Quantity Modal
+    const handleOpenAddModal = (trade) => {
+        const defaultPrice = prices[trade.stock_name] 
+            ? prices[trade.stock_name].toFixed(2) 
+            : Number(trade.entry_price).toFixed(2);
+        setAddForm({
+            quantity: '',
+            price: defaultPrice,
+            execution_date: new Date().toISOString().split('T')[0],
+            notes: ''
+        });
+        setAddModalTrade(trade);
+    };
+
+    // Add Quantity submission (pyramiding / averaging)
+    const handleAddQuantitySubmit = async (e) => {
+        e.preventDefault();
+        if (!addModalTrade || !addForm.quantity || !addForm.price) return;
+        const addQty = Number(addForm.quantity);
+        const addPrice = Number(addForm.price);
+        if (isNaN(addQty) || addQty <= 0) {
+            confirm({ title: 'Invalid Quantity', message: 'Quantity to add must be greater than 0.', variant: 'danger', alertOnly: true });
+            return;
+        }
+        if (isNaN(addPrice) || addPrice <= 0) {
+            confirm({ title: 'Invalid Price', message: 'Purchase price must be greater than 0.', variant: 'danger', alertOnly: true });
+            return;
+        }
+
+        setAddSubmitting(true);
+        try {
+            const { data } = await api.post(`/paper-trades/${addModalTrade.trade_id}/add-quantity`, {
+                quantity: addQty,
+                price: addPrice,
+                execution_date: addForm.execution_date,
+                notes: addForm.notes
+            });
+            if (data.success) {
+                setAddModalTrade(null);
+                fetchData();
+            }
+        } catch (err) {
+            confirm({ title: 'Add Position Failed', message: err.response?.data?.message || 'Failed to add quantity to paper trade', variant: 'danger', alertOnly: true });
+        } finally {
+            setAddSubmitting(false);
+        }
+    };
+
+    // Open Edit Trade Modal
+    const handleOpenEditModal = (trade) => {
+        setEditForm({
+            target: trade.target !== null && trade.target !== undefined ? trade.target : '',
+            stop_loss: trade.stop_loss !== null && trade.stop_loss !== undefined ? trade.stop_loss : '',
+            strategy: trade.strategy || STRATEGY_OPTIONS[0],
+            conviction_level: trade.conviction_level || 7,
+            notes: trade.notes || ''
+        });
+        setEditModalTrade(trade);
+    };
+
+    // Edit Trade submission
+    const handleEditTradeSubmit = async (e) => {
+        e.preventDefault();
+        if (!editModalTrade) return;
+        setEditSubmitting(true);
+        try {
+            const { data } = await api.patch(`/paper-trades/${editModalTrade.trade_id}`, {
+                target: editForm.target !== '' ? Number(editForm.target) : null,
+                stop_loss: editForm.stop_loss !== '' ? Number(editForm.stop_loss) : null,
+                strategy: editForm.strategy,
+                conviction_level: Number(editForm.conviction_level),
+                notes: editForm.notes
+            });
+            if (data.success) {
+                setEditModalTrade(null);
+                fetchData();
+            }
+        } catch (err) {
+            confirm({ title: 'Update Failed', message: err.response?.data?.message || 'Failed to update trade parameters', variant: 'danger', alertOnly: true });
+        } finally {
+            setEditSubmitting(false);
+        }
+    };
+
+    // Open Ledger / Tranche History Modal
+    const handleOpenLedgerModal = async (trade) => {
+        setLedgerModalTrade(trade);
+        setLoadingLedger(true);
+        setLedgerTransactions([]);
+        try {
+            const { data } = await api.get(`/paper-trades/${trade.trade_id}/transactions`);
+            if (data.success && data.data) {
+                setLedgerTransactions(data.data);
+            }
+        } catch (err) {
+            console.error('Failed to load transaction ledger:', err);
+        } finally {
+            setLoadingLedger(false);
         }
     };
 
@@ -249,12 +407,6 @@ export default function PaperTrade() {
         return `₹${Number(val).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
     };
 
-    const formatPct = (pnl, cost) => {
-        if (!cost || cost <= 0 || isNaN(pnl)) return '0.00%';
-        const pct = (pnl / cost) * 100;
-        return `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-    };
-
     return (
         <div className="page paper-trade-container">
             {/* Hero & Title Banner */}
@@ -264,7 +416,7 @@ export default function PaperTrade() {
                         Paper Trading & Conviction Portfolio
                     </h1>
                     <p className="page__subtitle" style={{ lineHeight: '1.6', maxWidth: '800px' }}>
-                        Test high-conviction trade ideas, fine-tune strategies without capital risk, and manage your practice portfolio with institutional leverage and real-time margin accounting.
+                        Test high-conviction trade ideas, fine-tune strategies without capital risk, and manage your practice portfolio with real-time margin accounting.
                     </p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -332,13 +484,13 @@ export default function PaperTrade() {
                     <div className="kpi-card">
                         <div>
                             <div className="kpi-header">
-                                <span className="kpi-label">Deployed Margin (Your Cash)</span>
+                                <span className="kpi-label">Deployed Capital (Open)</span>
                                 <span className="kpi-icon"><TrendingUp size={24} /></span>
                             </div>
                             <div className="kpi-value">{formatCurrency(liveMetrics.activeInvested)}</div>
                         </div>
                         <div className="kpi-subtext" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
-                            <span>{summary.open_trades_count} Open Positions</span>
+                            <span>{summary.open_trades_count} Active Open Positions</span>
                             {liveMetrics.totalExposureValue > liveMetrics.activeInvested && (
                                 <span style={{ color: '#38bdf8', fontWeight: 600 }}>
                                     Exposure: {formatCurrency(liveMetrics.totalExposureValue)}
@@ -361,7 +513,7 @@ export default function PaperTrade() {
                                 <span>{liveMetrics.unrealizedPnl >= 0 ? '+' : ''}{formatCurrency(liveMetrics.unrealizedPnl)}</span>
                                 {liveMetrics.activeInvested > 0 && (
                                     <span style={{ fontSize: '1.15rem', fontWeight: 700, background: liveMetrics.unrealizedPnl >= 0 ? 'rgba(52,211,153,0.15)' : 'rgba(248,113,113,0.15)', padding: '0.15rem 0.6rem', borderRadius: '8px', border: `1px solid ${liveMetrics.unrealizedPnl >= 0 ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}` }}>
-                                        {liveMetrics.unrealizedPnl >= 0 ? '+' : ''}{liveMetrics.unrealizedPnlPct.toFixed(2)}% ROI
+                                        {liveMetrics.unrealizedPnl >= 0 ? '+' : ''}{liveMetrics.unrealizedPnlPct.toFixed(2)}%
                                     </span>
                                 )}
                             </div>
@@ -474,13 +626,13 @@ export default function PaperTrade() {
                         <h4>No {activeTab === 'INVESTMENT' ? 'Long-Term Investments' : activeTab === 'CLOSED' ? 'Closed Practice Trades' : 'Active Practice Trades'} Yet</h4>
                         <p>
                             {activeTab === 'INVESTMENT' 
-                                ? 'Build your simulated dream conviction portfolio without taking capital risk. Click "+ Open Buy Position" above and choose "Long-Term Conviction Investment".'
+                                ? 'Build your simulated dream conviction portfolio without taking capital risk. Click "+ Open Position" above and choose "Long-Term Conviction".'
                                 : activeTab === 'CLOSED'
                                 ? 'When you exit or lock in profits on your practice trades, they will be preserved here in your professional simulated trading log.'
                                 : 'Take advantage of simulated capital! Practice breakout setups, test your market timing, and watch your unrealized profit & loss live.'}
                         </p>
                         {activeTab !== 'CLOSED' && (
-                            <button className="btn-paper-action btn-new-trade" onClick={() => setShowOrderPad(true)}>
+                            <button className="btn-paper-action btn-new-trade" onClick={() => navigate('/paper-trade/open')}>
                                 + Place First Simulated Order
                             </button>
                         )}
@@ -494,23 +646,32 @@ export default function PaperTrade() {
                                 const totalVal = Number(t.entry_price) * Number(t.quantity);
                                 const lev = Number(t.leverage) || 1;
                                 const marginUsed = t.margin_used !== null ? Number(t.margin_used) : Number((totalVal / lev).toFixed(2));
-                                const brokerFund = t.broker_funding !== null ? Number(t.broker_funding) : Math.max(0, totalVal - marginUsed);
                                 const cmp = prices[t.stock_name] ?? Number(t.entry_price);
-                                const pnl = (cmp - Number(t.entry_price)) * Number(t.quantity);
+                                const isShort = t.trade_mode === 'SELL';
+                                const pnl = isShort 
+                                    ? (Number(t.entry_price) - cmp) * Number(t.quantity)
+                                    : (cmp - Number(t.entry_price)) * Number(t.quantity);
                                 const roiPct = marginUsed > 0 ? (pnl / marginUsed) * 100 : 0;
                                 const isPos = pnl >= 0;
 
                                 return (
-                                    <div key={t.trade_id} className="portfolio-asset-card">
+                                    <div key={t.trade_id} className="asset-card">
                                         <div>
                                             <div className="asset-card-top">
                                                 <div className="symbol-badge-cell">
-                                                    <span className="symbol-ticker">{t.stock_name}</span>
+                                                    <span 
+                                                        className="symbol-ticker clickable-symbol" 
+                                                        onClick={() => handleOpenLedgerModal(t)}
+                                                        title="Click to view full order history & tranche ledger"
+                                                        style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                                                    >
+                                                        {t.stock_name} <History size={13} style={{ opacity: 0.7 }} />
+                                                    </span>
                                                     <span 
                                                         className="symbol-type-tag tag-investment"
                                                         style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                                                         onClick={() => handleCategorySwitch(t)}
-                                                        title="Click to switch to Active Trading (Intraday/Swing)"
+                                                        title="Click to switch to Active Trading (Swing)"
                                                     >
                                                         <Shield size={14} /> Long-Term Conviction ⇄
                                                     </span>
@@ -550,30 +711,43 @@ export default function PaperTrade() {
                                             )}
                                         </div>
 
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '1rem', marginTop: 'auto' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '1rem', marginTop: 'auto', flexWrap: 'wrap', gap: '0.5rem' }}>
                                             <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
                                                 Added: {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                                             </span>
-                                            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
                                                 <button 
                                                     className="table-btn-action"
-                                                    style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.6rem', cursor: 'pointer' }}
-                                                    onClick={() => handleCategorySwitch(t)}
-                                                    title="Convert to Active Trading (Swing)"
+                                                    style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.35rem 0.65rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}
+                                                    onClick={() => handleOpenAddModal(t)}
+                                                    title="Add more shares (averaging / pyramiding)"
                                                 >
-                                                    Convert to Swing
+                                                    <Plus size={13} /> Add
                                                 </button>
                                                 <button 
                                                     className="table-btn-action btn-exit-trade"
-                                                    onClick={() => {
-                                                        setExitForm(prev => ({ ...prev, exit_price: prices[t.stock_name]?.toFixed(2) || Number(t.entry_price).toFixed(2) }));
-                                                        setExitTradeModal(t);
-                                                    }}
+                                                    onClick={() => handleOpenExitModal(t)}
                                                 >
-                                                    Book Profits / Exit
+                                                    Book / Exit
+                                                </button>
+                                                <button 
+                                                    className="table-btn-action"
+                                                    style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#e2e8f0', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                    onClick={() => handleOpenEditModal(t)}
+                                                    title="Edit target, SL, conviction, strategy"
+                                                >
+                                                    <Edit3 size={13} /> Edit
+                                                </button>
+                                                <button 
+                                                    className="table-btn-action"
+                                                    style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                    onClick={() => handleOpenLedgerModal(t)}
+                                                    title="View Tranche History & Details"
+                                                >
+                                                    <History size={13} /> Ledger
                                                 </button>
                                                 <button className="btn-delete-icon" onClick={() => handleDeleteTrade(t)} title="Delete Record">
-                                                    <Trash2 size={16} />
+                                                    <Trash2 size={15} />
                                                 </button>
                                             </div>
                                         </div>
@@ -590,7 +764,7 @@ export default function PaperTrade() {
                                         <th>Stock Symbol</th>
                                         <th>Product & Leverage</th>
                                         <th>Stock Price (CMP / Adj)</th>
-                                        <th>Qty & Capital Breakdown</th>
+                                        <th>Qty & Capital</th>
                                         {activeTab === 'CLOSED' ? (
                                             <>
                                                 <th>Exit Price</th>
@@ -613,6 +787,7 @@ export default function PaperTrade() {
                                     {filteredTrades.map(t => {
                                         const totalVal = Number(t.entry_price) * Number(t.quantity);
                                         const lev = Number(t.leverage) || 1;
+                                        const isLeveragedProduct = t.trade_type === 'INTRADAY' || t.trade_type === 'MTF' || lev > 1;
                                         const marginUsed = t.margin_used !== null ? Number(t.margin_used) : Number((totalVal / lev).toFixed(2));
                                         const brokerFund = t.broker_funding !== null ? Number(t.broker_funding) : Math.max(0, totalVal - marginUsed);
                                         const adjustedPrice = lev > 1 ? Number((Number(t.entry_price) / lev).toFixed(2)) : Number(t.entry_price);
@@ -633,20 +808,27 @@ export default function PaperTrade() {
                                         return (
                                             <tr key={t.trade_id}>
                                                 <td data-label="Stock Symbol">
-                                                    <div className="symbol-badge-cell">
-                                                        <span className="symbol-ticker">{t.stock_name}</span>
-                                                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                                                            {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                                                        <span 
+                                                            className="symbol-ticker clickable-symbol" 
+                                                            onClick={() => handleOpenLedgerModal(t)}
+                                                            title="Click to view execution ledger & tranche history"
+                                                            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
+                                                        >
+                                                            {t.stock_name} <History size={12} style={{ opacity: 0.65 }} />
+                                                        </span>
+                                                        <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                                                            {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                                                         </span>
                                                     </div>
                                                 </td>
 
                                                 <td data-label="Product & Leverage">
-                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                                    <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
                                                         {isShort ? (
                                                             <span style={{
-                                                                fontSize: '0.72rem', fontWeight: 800, padding: '0.2rem 0.5rem', borderRadius: '6px',
-                                                                background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.35)',
+                                                                fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.45rem', borderRadius: '6px',
+                                                                background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.35)',
                                                                 display: 'inline-flex', alignItems: 'center', gap: '3px'
                                                             }}>
                                                                 <TrendingDown size={12} /> SHORT SELL
@@ -703,7 +885,7 @@ export default function PaperTrade() {
                                                     <div style={{ fontWeight: 700, color: 'var(--color-text)' }}>
                                                         ₹{Number(t.entry_price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                                                     </div>
-                                                    {lev > 1 && (
+                                                    {isLeveragedProduct && lev > 1 && (
                                                         <div style={{ fontSize: '0.74rem', color: '#ffd700', fontWeight: 600 }}>
                                                             Eff: ₹{adjustedPrice.toFixed(2)}/sh ({lev}x)
                                                         </div>
@@ -712,7 +894,7 @@ export default function PaperTrade() {
 
                                                 <td data-label="Qty & Capital">
                                                     <div style={{ fontWeight: 700, color: 'var(--color-text)' }}>{t.quantity} qty</div>
-                                                    {lev > 1 ? (
+                                                    {isLeveragedProduct && lev > 1 ? (
                                                         <div>
                                                             <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#ffd700' }}>
                                                                 Margin: {formatCurrency(marginUsed)}
@@ -771,36 +953,49 @@ export default function PaperTrade() {
                                                         </td>
                                                         <td data-label="Strategy / Conviction">
                                                             <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--color-text)' }}>{t.strategy || 'Conviction'}</div>
-                                                            <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>{t.conviction_level || 'Normal'} Conviction</div>
+                                                            <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>{t.conviction_level ? `${t.conviction_level}/10 Conviction` : 'Conviction'}</div>
                                                         </td>
                                                     </>
                                                 )}
 
                                                 <td data-label="Actions" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.5rem' }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.45rem', flexWrap: 'nowrap' }}>
                                                         {t.status === 'OPEN' && (
                                                             <>
                                                                 <button 
                                                                     className="table-btn-action"
-                                                                    style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.6rem', cursor: 'pointer' }}
-                                                                    onClick={() => handleCategorySwitch(t)}
-                                                                    title={`Convert position to ${t.holding_type === 'INVESTMENT' ? 'Active Swing Trading' : 'Long-Term Conviction'}`}
+                                                                    style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.32rem 0.55rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}
+                                                                    onClick={() => handleOpenAddModal(t)}
+                                                                    title="Add Quantity (Pyramiding / Averaging)"
                                                                 >
-                                                                    {t.holding_type === 'INVESTMENT' ? 'Move to Swing' : 'Move to Long-Term'}
+                                                                    <Plus size={13} /> Add
                                                                 </button>
                                                                 <button 
                                                                     className="table-btn-action btn-exit-trade"
-                                                                    onClick={() => {
-                                                                        setExitForm(prev => ({ ...prev, exit_price: prices[t.stock_name]?.toFixed(2) || Number(t.entry_price).toFixed(2) }));
-                                                                        setExitTradeModal(t);
-                                                                    }}
+                                                                    onClick={() => handleOpenExitModal(t)}
                                                                 >
-                                                                    Book Profits / Exit
+                                                                    Book / Exit
+                                                                </button>
+                                                                <button 
+                                                                    className="table-btn-action"
+                                                                    style={{ background: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#cbd5e1', padding: '0.32rem 0.5rem', cursor: 'pointer' }}
+                                                                    onClick={() => handleOpenEditModal(t)}
+                                                                    title="Edit Trade Parameters"
+                                                                >
+                                                                    <Edit3 size={13} />
                                                                 </button>
                                                             </>
                                                         )}
+                                                        <button 
+                                                            className="table-btn-action"
+                                                            style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.32rem 0.5rem', cursor: 'pointer' }}
+                                                            onClick={() => handleOpenLedgerModal(t)}
+                                                            title="View Order History & Tranche Ledger"
+                                                        >
+                                                            <History size={13} />
+                                                        </button>
                                                         <button className="btn-delete-icon" onClick={() => handleDeleteTrade(t)} title="Delete Record">
-                                                            <Trash2 size={16} />
+                                                            <Trash2 size={15} />
                                                         </button>
                                                     </div>
                                                 </td>
@@ -819,7 +1014,9 @@ export default function PaperTrade() {
                 <div className="paper-modal-overlay" onClick={() => setShowFundsModal(false)}>
                     <div className="paper-modal-box" onClick={(e) => e.stopPropagation()}>
                         <div className="modal-header">
-                            <h3><span><Coins size={18} /></span> Manage Virtual Wallet & Funds</h3>
+                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <Coins size={20} /> Manage Virtual Wallet & Funds
+                            </h3>
                             <button className="btn-close-pad" onClick={() => setShowFundsModal(false)}><X size={16} /></button>
                         </div>
 
@@ -884,24 +1081,180 @@ export default function PaperTrade() {
                 </div>
             )}
 
-            {/* Exit Trade Modal */}
+            {/* Add Quantity Modal (Partial Buying / Averaging / Pyramiding) */}
+            {addModalTrade && (() => {
+                const curQty = Number(addModalTrade.quantity) || 0;
+                const curPrice = Number(addModalTrade.entry_price) || 0;
+                const addQty = Number(addForm.quantity) || 0;
+                const addPrice = Number(addForm.price) || 0;
+                const lev = Number(addModalTrade.leverage) || 1;
+                const isShort = addModalTrade.trade_mode === 'SELL';
+                const isLeveragedProduct = addModalTrade.trade_type === 'INTRADAY' || addModalTrade.trade_type === 'MTF' || lev > 1;
+
+                const newTotalQty = curQty + addQty;
+                const newAvgPrice = newTotalQty > 0 
+                    ? ((curQty * curPrice) + (addQty * addPrice)) / newTotalQty 
+                    : curPrice;
+
+                const addedExposure = addQty * addPrice;
+                const addedMarginReq = isLeveragedProduct && lev > 0 ? (addedExposure / lev) : addedExposure;
+                const hasSufficientCash = Number(summary.available_cash) >= addedMarginReq;
+
+                return (
+                    <div className="paper-modal-overlay" onClick={() => setAddModalTrade(null)}>
+                        <div className="paper-modal-box" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
+                            <div className="modal-header">
+                                <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <Plus size={20} color="#34d399" /> Add Position / Pyramiding ({addModalTrade.stock_name})
+                                </h3>
+                                <button className="btn-close-pad" onClick={() => setAddModalTrade(null)}><X size={16} /></button>
+                            </div>
+
+                            <form onSubmit={handleAddQuantitySubmit}>
+                                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem', fontSize: '0.88rem' }}>
+                                        <span style={{ color: '#94a3b8' }}>Position:</span>
+                                        <span style={{ fontWeight: 700, color: isShort ? '#f87171' : '#34d399' }}>
+                                            {addModalTrade.trade_type || 'SWING'} • {isShort ? 'SHORT SELL' : 'BUY'} ({lev}x)
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem', fontSize: '0.88rem' }}>
+                                        <span style={{ color: '#94a3b8' }}>Current Holding:</span>
+                                        <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>
+                                            {curQty} shares @ Avg ₹{curPrice.toFixed(2)}
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.4rem', marginTop: '0.3rem' }}>
+                                        <span style={{ color: '#94a3b8' }}>Available Virtual Cash:</span>
+                                        <span style={{ fontWeight: 700, color: '#34d399' }}>{formatCurrency(summary.available_cash)}</span>
+                                    </div>
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Add Quantity (Shares) *</label>
+                                        <input 
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            className="form-input" 
+                                            placeholder="e.g. 50"
+                                            value={addForm.quantity}
+                                            onChange={(e) => setAddForm(prev => ({ ...prev, quantity: e.target.value }))}
+                                            required
+                                            autoFocus
+                                        />
+                                    </div>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Purchase Price (₹) *</label>
+                                        <input 
+                                            type="number"
+                                            step="0.05"
+                                            min="0.05"
+                                            className="form-input" 
+                                            value={addForm.price}
+                                            onChange={(e) => setAddForm(prev => ({ ...prev, price: e.target.value }))}
+                                            required
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                    <label className="form-label">Execution Date</label>
+                                    <input 
+                                        type="date"
+                                        className="form-input" 
+                                        value={addForm.execution_date}
+                                        onChange={(e) => setAddForm(prev => ({ ...prev, execution_date: e.target.value }))}
+                                        required
+                                    />
+                                </div>
+
+                                <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                    <label className="form-label">Tranche Reason / Journal Note</label>
+                                    <input 
+                                        type="text"
+                                        className="form-input"
+                                        placeholder="e.g. Averaging down on support / Breakout pyramiding"
+                                        value={addForm.notes}
+                                        onChange={(e) => setAddForm(prev => ({ ...prev, notes: e.target.value }))}
+                                    />
+                                </div>
+
+                                {/* Live Impact Calculations */}
+                                {addQty > 0 && addPrice > 0 && (
+                                    <div style={{ padding: '0.85rem 1rem', background: 'rgba(56, 189, 248, 0.08)', borderRadius: '10px', border: '1px solid rgba(56, 189, 248, 0.25)', marginBottom: '1.25rem' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.35rem' }}>
+                                            <span style={{ color: '#94a3b8' }}>Added Exposure:</span>
+                                            <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>{formatCurrency(addedExposure)}</span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.35rem' }}>
+                                            <span style={{ color: '#94a3b8' }}>Virtual Cash Needed:</span>
+                                            <span style={{ fontWeight: 700, color: hasSufficientCash ? '#ffd700' : '#ef4444' }}>
+                                                {formatCurrency(addedMarginReq)} {!hasSufficientCash && '(Insufficient Cash!)'}
+                                            </span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', fontWeight: 700, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '0.4rem', marginTop: '0.3rem' }}>
+                                            <span style={{ color: '#38bdf8' }}>New Resulting Avg Price:</span>
+                                            <span style={{ color: '#34d399', fontSize: '1rem' }}>₹{newAvgPrice.toFixed(2)} ({newTotalQty} Total Shares)</span>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="modal-footer">
+                                    <button type="button" className="btn-paper-action btn-secondary" onClick={() => setAddModalTrade(null)}>
+                                        Cancel
+                                    </button>
+                                    <button 
+                                        type="submit" 
+                                        className="btn-paper-action btn-new-trade" 
+                                        disabled={addSubmitting || (addQty > 0 && !hasSufficientCash)}
+                                    >
+                                        {addSubmitting ? 'Adding Shares...' : 'Confirm Add Position'}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Exit Trade Modal (Enhanced with Quick % Buttons & Partial Exit) */}
             {exitTradeModal && (() => {
-                const exitTotalCost = Number(exitTradeModal.entry_price) * Number(exitTradeModal.quantity);
+                const totalHoldingQty = Number(exitTradeModal.quantity);
+                const exitTotalCost = Number(exitTradeModal.entry_price) * totalHoldingQty;
                 const exitLev = Number(exitTradeModal.leverage) || 1;
                 const isShort = exitTradeModal.trade_mode === 'SELL';
+                const isLeveragedProduct = exitTradeModal.trade_type === 'INTRADAY' || exitTradeModal.trade_type === 'MTF' || exitLev > 1;
+
                 const exitMarginUsed = exitTradeModal.margin_used !== null ? Number(exitTradeModal.margin_used) : Number((exitTotalCost / exitLev).toFixed(2));
                 const exitBrokerFund = exitTradeModal.broker_funding !== null ? Number(exitTradeModal.broker_funding) : Math.max(0, exitTotalCost - exitMarginUsed);
+
+                const currentExitQty = exitForm.quantity ? Number(exitForm.quantity) : totalHoldingQty;
                 const estExitP = Number(exitForm.exit_price) || 0;
+
+                const isPartial = currentExitQty < totalHoldingQty;
+                const remainingQty = Math.max(0, totalHoldingQty - currentExitQty);
+
+                // Proportional margin freed
+                const marginFreed = totalHoldingQty > 0 ? (exitMarginUsed * (currentExitQty / totalHoldingQty)) : 0;
+
+                // Realized PnL on exited shares
                 const estPnl = estExitP > 0 
-                    ? (isShort ? (Number(exitTradeModal.entry_price) - estExitP) * Number(exitTradeModal.quantity) : (estExitP - Number(exitTradeModal.entry_price)) * Number(exitTradeModal.quantity))
+                    ? (isShort ? (Number(exitTradeModal.entry_price) - estExitP) * currentExitQty : (estExitP - Number(exitTradeModal.entry_price)) * currentExitQty)
                     : 0;
-                const estRoi = exitMarginUsed > 0 ? (estPnl / exitMarginUsed) * 100 : 0;
-                const returnedCash = Math.max(0, exitMarginUsed + estPnl);
+                const estRoi = marginFreed > 0 ? (estPnl / marginFreed) * 100 : 0;
+                const returnedCash = Math.max(0, marginFreed + estPnl);
                 const isProfit = estPnl >= 0;
+
+                const setExitPercentage = (pct) => {
+                    const calculatedQty = Math.max(1, Math.round((totalHoldingQty * pct) / 100));
+                    setExitForm(prev => ({ ...prev, quantity: calculatedQty }));
+                };
 
                 return (
                     <div className="paper-modal-overlay" onClick={() => setExitTradeModal(null)}>
-                        <div className="paper-modal-box" onClick={(e) => e.stopPropagation()}>
+                        <div className="paper-modal-box" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
                             <div className="modal-header">
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                     <TrendingUp size={20} /> Settle & Exit Position ({exitTradeModal.stock_name})
@@ -910,38 +1263,66 @@ export default function PaperTrade() {
                             </div>
 
                             <form onSubmit={handleExitSubmit}>
-                                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1.1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
+                                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem', fontSize: '0.88rem' }}>
                                         <span style={{ color: '#94a3b8' }}>Product & Direction:</span>
                                         <span style={{ fontWeight: 700, color: isShort ? '#f87171' : 'var(--color-gold)' }}>
                                             {exitTradeModal.trade_type || 'SWING'} • {isShort ? 'SHORT SELL' : 'BUY'} ({exitLev}x Multiplier)
                                         </span>
                                     </div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
-                                        <span style={{ color: '#94a3b8' }}>Entry Price & Qty:</span>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem', fontSize: '0.88rem' }}>
+                                        <span style={{ color: '#94a3b8' }}>Entry Price & Total Shares:</span>
                                         <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>
-                                            ₹{Number(exitTradeModal.entry_price).toFixed(2)} × {exitTradeModal.quantity} shares
+                                            ₹{Number(exitTradeModal.entry_price).toFixed(2)} × {totalHoldingQty} shares
                                         </span>
                                     </div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
-                                        <span style={{ color: '#94a3b8' }}>Your Margin Invested:</span>
-                                        <span style={{ fontWeight: 700, color: '#ffd700' }}>
-                                            {formatCurrency(exitMarginUsed)}
-                                        </span>
-                                    </div>
-                                    {exitLev > 1 && (
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
-                                            <span style={{ color: '#94a3b8' }}>Broker Funded:</span>
-                                            <span style={{ color: '#38bdf8', fontWeight: 600 }}>
-                                                {formatCurrency(exitBrokerFund)} (Settles automatically)
-                                            </span>
-                                        </div>
-                                    )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.45rem', marginTop: '0.2rem' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.4rem', marginTop: '0.2rem' }}>
                                         <span style={{ color: '#94a3b8' }}>Live Quote (CMP):</span>
                                         <span style={{ fontWeight: 700, color: '#38bdf8' }}>
                                             ₹{(prices[exitTradeModal.stock_name] || Number(exitTradeModal.entry_price)).toFixed(2)}
                                         </span>
+                                    </div>
+                                </div>
+
+                                {/* Partial Exit Quantity Selector */}
+                                <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                        <label className="form-label" style={{ margin: 0 }}>Exit Quantity (Shares) *</label>
+                                        <div style={{ display: 'flex', gap: '0.35rem' }}>
+                                            {[25, 50, 75, 100].map(pct => (
+                                                <button
+                                                    key={pct}
+                                                    type="button"
+                                                    onClick={() => setExitPercentage(pct)}
+                                                    style={{
+                                                        fontSize: '0.75rem',
+                                                        padding: '0.2rem 0.5rem',
+                                                        borderRadius: '6px',
+                                                        border: currentExitQty === Math.round((totalHoldingQty * pct) / 100) ? '1px solid #ffd700' : '1px solid rgba(255,255,255,0.15)',
+                                                        background: currentExitQty === Math.round((totalHoldingQty * pct) / 100) ? 'rgba(255, 215, 0, 0.15)' : 'rgba(255,255,255,0.05)',
+                                                        color: currentExitQty === Math.round((totalHoldingQty * pct) / 100) ? '#ffd700' : '#cbd5e1',
+                                                        cursor: 'pointer',
+                                                        fontWeight: 600
+                                                    }}
+                                                >
+                                                    {pct === 100 ? '100% (All)' : `${pct}%`}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <input 
+                                        type="number"
+                                        min="1"
+                                        max={totalHoldingQty}
+                                        step="1"
+                                        className="form-input" 
+                                        value={exitForm.quantity}
+                                        onChange={(e) => setExitForm(prev => ({ ...prev, quantity: e.target.value }))}
+                                        required
+                                    />
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.3rem' }}>
+                                        <span>Exiting: <strong style={{ color: '#f8fafc' }}>{currentExitQty}</strong> shares</span>
+                                        <span>Remaining After Exit: <strong style={{ color: remainingQty > 0 ? '#38bdf8' : '#94a3b8' }}>{remainingQty}</strong> shares</span>
                                     </div>
                                 </div>
 
@@ -959,7 +1340,7 @@ export default function PaperTrade() {
                                     {estExitP > 0 && (
                                         <div style={{ marginTop: '0.5rem', padding: '0.65rem 0.85rem', background: isProfit ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)', borderRadius: '8px', border: `1px solid ${isProfit ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}` }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 700, color: isProfit ? '#34d399' : '#f87171' }}>
-                                                <span>Realized P&L:</span>
+                                                <span>Realized P&L ({isPartial ? 'Partial Booking' : 'Full Exit'}):</span>
                                                 <span>{isProfit ? '+' : ''}{formatCurrency(estPnl)} ({isProfit ? '+' : ''}{estRoi.toFixed(2)}% ROI)</span>
                                             </div>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-text)', marginTop: '0.35rem', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '0.35rem' }}>
@@ -981,14 +1362,31 @@ export default function PaperTrade() {
                                     />
                                 </div>
 
+                                <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                    <label className="form-label">Exit Reason / Setup Reflection</label>
+                                    <select 
+                                        className="form-select"
+                                        value={exitForm.exit_reason}
+                                        onChange={(e) => setExitForm(prev => ({ ...prev, exit_reason: e.target.value }))}
+                                    >
+                                        <option value="Profit Target Reached / Thesis Played Out">Profit Target Reached / Thesis Played Out</option>
+                                        <option value="Target 1 Hit (Partial)">Target 1 Hit (Partial Booking)</option>
+                                        <option value="Partial Profit Booking">Partial Profit Booking / De-risking</option>
+                                        <option value="Target 2 Hit">Target 2 Hit</option>
+                                        <option value="Trailing Stop Hit">Trailing Stop Hit</option>
+                                        <option value="Stop Loss Triggered">Stop Loss Triggered</option>
+                                        <option value="Manual Exit / Thesis Invalidated">Manual Exit / Thesis Invalidated</option>
+                                    </select>
+                                </div>
+
                                 <div className="form-field-group" style={{ marginBottom: '1.5rem' }}>
-                                    <label className="form-label">Exit Reason / Trade Reflection</label>
+                                    <label className="form-label">Notes & Comments (Optional)</label>
                                     <textarea 
                                         rows="2"
                                         className="form-textarea"
-                                        placeholder="Target reached, stop loss trigger, swing target met, or thesis invalidated..."
-                                        value={exitForm.exit_reason}
-                                        onChange={(e) => setExitForm(prev => ({ ...prev, exit_reason: e.target.value }))}
+                                        placeholder="Tranche notes, market condition, or emotional state..."
+                                        value={exitForm.exit_notes}
+                                        onChange={(e) => setExitForm(prev => ({ ...prev, exit_notes: e.target.value }))}
                                     ></textarea>
                                 </div>
 
@@ -997,7 +1395,7 @@ export default function PaperTrade() {
                                         Cancel
                                     </button>
                                     <button type="submit" className="btn-paper-action btn-exit-trade" style={{ background: '#f59e0b', color: '#0f172a', fontWeight: 700 }} disabled={submitting}>
-                                        {submitting ? 'Closing Trade...' : 'Lock In Profits & Settle'}
+                                        {submitting ? 'Closing Trade...' : isPartial ? 'Lock In Partial Booking' : 'Lock In Profits & Settle'}
                                     </button>
                                 </div>
                             </form>
@@ -1005,6 +1403,240 @@ export default function PaperTrade() {
                     </div>
                 );
             })()}
+
+            {/* Edit Trade Modal */}
+            {editModalTrade && (
+                <div className="paper-modal-overlay" onClick={() => setEditModalTrade(null)}>
+                    <div className="paper-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <Edit3 size={20} color="#38bdf8" /> Edit Trade ({editModalTrade.stock_name})
+                            </h3>
+                            <button className="btn-close-pad" onClick={() => setEditModalTrade(null)}><X size={16} /></button>
+                        </div>
+
+                        <form onSubmit={handleEditTradeSubmit}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                                <div className="form-field-group">
+                                    <label className="form-label">Profit Target ₹ (Optional)</label>
+                                    <input 
+                                        type="number"
+                                        step="0.05"
+                                        className="form-input" 
+                                        placeholder="e.g. 450"
+                                        value={editForm.target}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, target: e.target.value }))}
+                                    />
+                                </div>
+                                <div className="form-field-group">
+                                    <label className="form-label">Stop Loss ₹ (Optional)</label>
+                                    <input 
+                                        type="number"
+                                        step="0.05"
+                                        className="form-input" 
+                                        placeholder="e.g. 380"
+                                        value={editForm.stop_loss}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, stop_loss: e.target.value }))}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                <label className="form-label">Strategy / Setup Used</label>
+                                <select 
+                                    className="form-select"
+                                    value={editForm.strategy}
+                                    onChange={(e) => setEditForm(prev => ({ ...prev, strategy: e.target.value }))}
+                                >
+                                    {STRATEGY_OPTIONS.map(s => (
+                                        <option key={s} value={s}>{s}</option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                    <label className="form-label" style={{ margin: 0 }}>Conviction Level: {editForm.conviction_level}/10</label>
+                                    <span style={{ fontSize: '0.8rem', color: editForm.conviction_level >= 8 ? '#34d399' : editForm.conviction_level >= 5 ? '#f59e0b' : '#94a3b8' }}>
+                                        {editForm.conviction_level >= 8 ? 'High Conviction' : editForm.conviction_level >= 5 ? 'Moderate Setup' : 'Experimental'}
+                                    </span>
+                                </div>
+                                <input 
+                                    type="range"
+                                    min="1"
+                                    max="10"
+                                    step="1"
+                                    className="form-range"
+                                    value={editForm.conviction_level}
+                                    onChange={(e) => setEditForm(prev => ({ ...prev, conviction_level: e.target.value }))}
+                                    style={{ width: '100%', accentColor: '#ffd700' }}
+                                />
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.5rem' }}>
+                                <label className="form-label">Pre-Trade Thesis & Notes</label>
+                                <textarea 
+                                    rows="3"
+                                    className="form-textarea"
+                                    placeholder="Technical triggers, volume profile, or quarterly catalysts..."
+                                    value={editForm.notes}
+                                    onChange={(e) => setEditForm(prev => ({ ...prev, notes: e.target.value }))}
+                                ></textarea>
+                            </div>
+
+                            <div className="modal-footer">
+                                <button type="button" className="btn-paper-action btn-secondary" onClick={() => setEditModalTrade(null)}>
+                                    Cancel
+                                </button>
+                                <button type="submit" className="btn-paper-action btn-new-trade" disabled={editSubmitting}>
+                                    {editSubmitting ? 'Saving...' : 'Save Changes'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Order History & Execution Ledger Modal */}
+            {ledgerModalTrade && (
+                <div className="paper-modal-overlay" onClick={() => setLedgerModalTrade(null)}>
+                    <div className="paper-modal-box" style={{ maxWidth: '780px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <div>
+                                <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <History size={20} color="#38bdf8" /> Order History & Tranches ({ledgerModalTrade.stock_name})
+                                </h3>
+                                <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '0.25rem 0 0' }}>
+                                    {ledgerModalTrade.trade_type || 'SWING'} • {ledgerModalTrade.trade_mode === 'SELL' ? 'SHORT SELL' : 'BUY'} ({ledgerModalTrade.leverage || 1}x) • Status: <strong style={{ color: ledgerModalTrade.status === 'OPEN' ? '#34d399' : '#94a3b8' }}>{ledgerModalTrade.status}</strong>
+                                </p>
+                            </div>
+                            <button className="btn-close-pad" onClick={() => setLedgerModalTrade(null)}><X size={16} /></button>
+                        </div>
+
+                        {/* Top Tranche Summary Strip */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Current Remaining Qty</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                                    {ledgerModalTrade.quantity} shares
+                                </div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Weighted Avg Entry</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#ffd700' }}>
+                                    ₹{Number(ledgerModalTrade.entry_price).toFixed(2)}
+                                </div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Current CMP</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#38bdf8' }}>
+                                    ₹{(prices[ledgerModalTrade.stock_name] || Number(ledgerModalTrade.entry_price)).toFixed(2)}
+                                </div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Realized P&L Booked</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: Number(ledgerModalTrade.realized_pnl) >= 0 ? '#34d399' : '#f87171' }}>
+                                    {Number(ledgerModalTrade.realized_pnl) >= 0 ? '+' : ''}{formatCurrency(ledgerModalTrade.realized_pnl || 0)}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Transactions Table */}
+                        <div style={{ maxHeight: '350px', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px' }}>
+                            {loadingLedger ? (
+                                <div style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>
+                                    Loading tranche executions...
+                                </div>
+                            ) : ledgerTransactions.length === 0 ? (
+                                <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8' }}>
+                                    <div style={{ marginBottom: '0.5rem', fontWeight: 600 }}>Initial Trade Record:</div>
+                                    <div>{ledgerModalTrade.quantity} shares @ ₹{Number(ledgerModalTrade.entry_price).toFixed(2)} executed on {new Date(ledgerModalTrade.trade_date || ledgerModalTrade.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
+                                </div>
+                            ) : (
+                                <table className="paper-table" style={{ margin: 0 }}>
+                                    <thead>
+                                        <tr style={{ background: 'rgba(0,0,0,0.3)' }}>
+                                            <th>Date</th>
+                                            <th>Action Type</th>
+                                            <th>Tranche Qty</th>
+                                            <th>Executed Price</th>
+                                            <th>Tranche Value</th>
+                                            <th>Realized P&L</th>
+                                            <th>Notes / Rationale</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {ledgerTransactions.map((tx, idx) => {
+                                            const isAdd = tx.action_type === 'ADD_BUY' || tx.action_type === 'INITIAL_ENTRY';
+                                            const isExit = tx.action_type === 'PARTIAL_EXIT' || tx.action_type === 'FULL_EXIT';
+                                            const txVal = Number(tx.price) * Number(tx.quantity);
+                                            const hasPnl = tx.realized_pnl !== null && tx.realized_pnl !== undefined;
+                                            const pnlVal = hasPnl ? Number(tx.realized_pnl) : 0;
+
+                                            return (
+                                                <tr key={tx.transaction_id || idx}>
+                                                    <td style={{ fontSize: '0.82rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                                                        {tx.execution_date ? new Date(tx.execution_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                                                    </td>
+                                                    <td>
+                                                        {tx.action_type === 'INITIAL_ENTRY' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                                                                Initial Entry
+                                                            </span>
+                                                        )}
+                                                        {tx.action_type === 'ADD_BUY' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', border: '1px solid rgba(52, 211, 153, 0.3)' }}>
+                                                                + Added Qty
+                                                            </span>
+                                                        )}
+                                                        {tx.action_type === 'PARTIAL_EXIT' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+                                                                ✂ Partial Booking
+                                                            </span>
+                                                        )}
+                                                        {tx.action_type === 'FULL_EXIT' && (
+                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.3)' }}>
+                                                                Full Exit
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td style={{ fontWeight: 700, color: isAdd ? '#34d399' : '#f87171' }}>
+                                                        {isAdd ? '+' : '-'}{tx.quantity} shares
+                                                    </td>
+                                                    <td style={{ fontWeight: 600 }}>
+                                                        ₹{Number(tx.price).toFixed(2)}
+                                                    </td>
+                                                    <td style={{ color: '#cbd5e1' }}>
+                                                        {formatCurrency(txVal)}
+                                                    </td>
+                                                    <td>
+                                                        {hasPnl ? (
+                                                            <span style={{ fontWeight: 700, color: pnlVal >= 0 ? '#34d399' : '#f87171' }}>
+                                                                {pnlVal >= 0 ? '+' : ''}{formatCurrency(pnlVal)}
+                                                            </span>
+                                                        ) : (
+                                                            <span style={{ color: '#64748b' }}>—</span>
+                                                        )}
+                                                    </td>
+                                                    <td style={{ fontSize: '0.82rem', color: '#94a3b8', maxWidth: '200px' }}>
+                                                        {tx.notes || '—'}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            )}
+                        </div>
+
+                        <div className="modal-footer" style={{ marginTop: '1.25rem' }}>
+                            <button type="button" className="btn-paper-action btn-secondary" onClick={() => setLedgerModalTrade(null)}>
+                                Close Ledger
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

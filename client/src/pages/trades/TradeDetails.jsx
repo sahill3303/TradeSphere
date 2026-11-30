@@ -748,9 +748,38 @@ export default function TradeDetails() {
                             <Input id="exit_price" label="Exit Price ₹ *" type="number" step="any"
                                 value={exitForm.exit_price} onChange={handleExitChange}
                                 placeholder="0.00" required />
-                            <Input id="quantity" label="Exit Quantity *" type="number"
-                                value={exitForm.quantity} onChange={handleExitChange}
-                                placeholder={`Full position (${trade.quantity} qty) by default`} required />
+                            <div className="form-group">
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                                    <label className="form-label" style={{ margin: 0 }}>Exit Quantity *</label>
+                                    <div style={{ display: 'flex', gap: '4px' }}>
+                                        {[25, 50, 75, 100].map(pct => (
+                                            <button
+                                                key={pct}
+                                                type="button"
+                                                onClick={() => {
+                                                    const q = Math.max(1, Math.round((trade.quantity * pct) / 100));
+                                                    setExitForm(prev => ({ ...prev, quantity: q }));
+                                                }}
+                                                style={{
+                                                    fontSize: '0.72rem',
+                                                    padding: '0.15rem 0.45rem',
+                                                    borderRadius: '4px',
+                                                    border: Number(exitForm.quantity) === Math.round((trade.quantity * pct) / 100) ? '1px solid #ffd700' : '1px solid rgba(255,255,255,0.15)',
+                                                    background: Number(exitForm.quantity) === Math.round((trade.quantity * pct) / 100) ? 'rgba(255, 215, 0, 0.15)' : 'rgba(255,255,255,0.05)',
+                                                    color: Number(exitForm.quantity) === Math.round((trade.quantity * pct) / 100) ? '#ffd700' : '#cbd5e1',
+                                                    cursor: 'pointer',
+                                                    fontWeight: 600
+                                                }}
+                                            >
+                                                {pct === 100 ? '100%' : `${pct}%`}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <Input id="quantity" type="number"
+                                    value={exitForm.quantity} onChange={handleExitChange}
+                                    placeholder={`Full position (${trade.quantity} qty) by default`} required />
+                            </div>
                             <Input id="exit_date" label="Exit Date *" type="date" min="2000-01-01" max="2099-12-31"
                                 value={trade.mode === 'INTRADAY' && trade.trade_date ? new Date(trade.trade_date).toISOString().split('T')[0] : exitForm.exit_date}
                                 onChange={handleExitChange} required

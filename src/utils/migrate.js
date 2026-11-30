@@ -250,6 +250,46 @@ export const runMigrations = async () => {
         }
         console.log('✅ Analysis notes multi-tenant isolation verified.');
 
+        // 8. Verify Trade Transactions / Tranches Tables for Partial Buying & Selling
+        await db.query(`
+            CREATE TABLE IF NOT EXISTS trade_transactions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                trade_id INT NOT NULL,
+                admin_id INT NOT NULL,
+                type VARCHAR(20) NOT NULL,
+                quantity INT NOT NULL,
+                price DECIMAL(15,2) NOT NULL,
+                pnl DECIMAL(15,2) DEFAULT NULL,
+                transaction_date DATE NOT NULL,
+                notes TEXT DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX (trade_id),
+                INDEX (admin_id),
+                FOREIGN KEY (trade_id) REFERENCES trades(trade_id) ON DELETE CASCADE,
+                FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+            )
+        `);
+
+        await db.query(`
+            CREATE TABLE IF NOT EXISTS paper_trade_transactions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                trade_id INT NOT NULL,
+                admin_id INT NOT NULL,
+                type VARCHAR(20) NOT NULL,
+                quantity INT NOT NULL,
+                price DECIMAL(15,2) NOT NULL,
+                pnl DECIMAL(15,2) DEFAULT NULL,
+                transaction_date DATE NOT NULL,
+                notes TEXT DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX (trade_id),
+                INDEX (admin_id),
+                FOREIGN KEY (trade_id) REFERENCES paper_trades(trade_id) ON DELETE CASCADE,
+                FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+            )
+        `);
+        console.log('✅ Trade transactions & paper trade transactions tables verified.');
+
         console.log('✅ Database migrations and seed completed.');
     } catch (err) {
         console.error('❌ Migration failed:', err);

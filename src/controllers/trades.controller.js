@@ -70,6 +70,26 @@ export const openTrade = async (req, res) => {
             await db.query(`INSERT INTO trade_clients (trade_id, client_id) VALUES ?`, [values]);
         }
 
+        // Record initial execution transaction in trade_transactions
+        try {
+            await db.query(
+                `INSERT INTO trade_transactions (
+                    trade_id, admin_id, type, quantity, price, transaction_date, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    trade_id,
+                    adminId,
+                    trade_type === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
+                    quantity,
+                    entry_price,
+                    trade_date || new Date().toISOString().split('T')[0],
+                    entry_notes || 'Initial Position Execution'
+                ]
+            );
+        } catch (trxErr) {
+            console.error('Failed to record initial trade transaction:', trxErr);
+        }
+
         res.status(201).json({
             message: "Trade opened successfully",
             trade_id
@@ -300,6 +320,18 @@ export const exitTrade = async (req, res) => {
                 [trade_id, openPartialNote]
             );
 
+            // Record transaction in trade_transactions
+            try {
+                await db.query(
+                    `INSERT INTO trade_transactions (
+                        trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes
+                    ) VALUES (?, ?, 'PARTIAL_EXIT', ?, ?, ?, ?, ?)`,
+                    [trade_id, req.user.id, finalQuantity, exit_price, pnl, actualExitDate, effectiveExitReason || 'Partial Exit Booked']
+                );
+            } catch (tErr) {
+                console.error('Failed to record partial exit transaction:', tErr);
+            }
+
             return res.json({
                 message: `Partially exited ${finalQuantity} qty. ${remainingQuantity} qty remaining.`,
                 is_partial: true,
@@ -340,6 +372,18 @@ export const exitTrade = async (req, res) => {
             ]
         );
 
+        // Record full exit in trade_transactions
+        try {
+            await db.query(
+                `INSERT INTO trade_transactions (
+                    trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes
+                ) VALUES (?, ?, 'FULL_EXIT', ?, ?, ?, ?, ?)`,
+                [trade_id, req.user.id, finalQuantity, exit_price, pnl, actualExitDate, exit_reason || 'Position Exited']
+            );
+        } catch (tErr) {
+            console.error('Failed to record full exit transaction:', tErr);
+        }
+
         res.json({
             message: "Trade closed successfully",
             is_partial: false,
@@ -353,6 +397,138 @@ export const exitTrade = async (req, res) => {
             message: "Exit trade error",
             error: error.message
         });
+    }
+};
+
+// 🔹 ADD QUANTITY TO OPEN TRADE (PARTIAL BUYING / PYRAMIDING)
+export const addTradeQuantity = async (req, res) => {
+    try {
+        const adminId = req.user.id;
+        const { trade_id } = req.params;
+        const { quantity, price, trade_date, notes } = req.body;
+
+        const addQty = Number(quantity);
+        const addPrice = Number(price);
+
+        if (!addQty || isNaN(addQty) || addQty <= 0) {
+            return res.status(400).json({ success: false, message: 'Valid addition quantity is required' });
+        }
+        if (!addPrice || isNaN(addPrice) || addPrice <= 0) {
+            return res.status(400).json({ success: false, message: 'Valid purchase price is required' });
+        }
+
+        const [[trade]] = await db.query(
+            `SELECT * FROM trades WHERE trade_id = ? AND admin_id = ? AND is_deleted = FALSE`,
+            [trade_id, adminId]
+        );
+
+        if (!trade) {
+            return res.status(404).json({ success: false, message: 'Trade not found' });
+        }
+        if (trade.status !== 'OPEN') {
+            return res.status(400).json({ success: false, message: 'Cannot add shares to a closed position' });
+        }
+
+        const currentQty = Number(trade.quantity);
+        const currentPrice = Number(trade.entry_price);
+        const newTotalQty = currentQty + addQty;
+        const newWeightedAvg = Number((((currentQty * currentPrice) + (addQty * addPrice)) / newTotalQty).toFixed(2));
+
+        // Update trade quantity & entry price
+        await db.query(
+            `UPDATE trades SET quantity = ?, entry_price = ? WHERE trade_id = ? AND admin_id = ?`,
+            [newTotalQty, newWeightedAvg, trade_id, adminId]
+        );
+
+        const trxDate = trade_date || new Date().toISOString().split('T')[0];
+
+        // Insert into trade_transactions
+        await db.query(
+            `INSERT INTO trade_transactions (
+                trade_id, admin_id, type, quantity, price, transaction_date, notes
+            ) VALUES (?, ?, 'ADD_BUY', ?, ?, ?, ?)`,
+            [trade_id, adminId, addQty, addPrice, trxDate, notes || `Added ${addQty} shares @ ₹${addPrice.toFixed(2)}`]
+        );
+
+        // Add audit note to trade_notes
+        await db.query(
+            `INSERT INTO trade_notes (trade_id, note_text) VALUES (?, ?)`,
+            [
+                trade_id,
+                `⚡ Added ${addQty} shares @ ₹${addPrice.toFixed(2)} on ${trxDate}. Position enlarged from ${currentQty} to ${newTotalQty} shares. New weighted average entry price: ₹${newWeightedAvg.toFixed(2)}.${notes ? ` Notes: "${notes}"` : ''}`
+            ]
+        );
+
+        res.json({
+            success: true,
+            message: `Added ${addQty} shares @ ₹${addPrice.toFixed(2)}. New average price: ₹${newWeightedAvg.toFixed(2)} across ${newTotalQty} shares.`,
+            new_quantity: newTotalQty,
+            new_entry_price: newWeightedAvg
+        });
+    } catch (error) {
+        console.error('addTradeQuantity error:', error);
+        res.status(500).json({ success: false, message: 'Failed to add quantity to trade', error: error.message });
+    }
+};
+
+// 🔹 GET TRADE TRANSACTION TRANCHES / LEDGER
+export const getTradeTransactions = async (req, res) => {
+    try {
+        const adminId = req.user.id;
+        const { trade_id } = req.params;
+
+        const [[trade]] = await db.query(
+            `SELECT * FROM trades WHERE trade_id = ? AND admin_id = ?`,
+            [trade_id, adminId]
+        );
+
+        if (!trade) {
+            return res.status(404).json({ success: false, message: 'Trade not found' });
+        }
+
+        const [rows] = await db.query(
+            `SELECT * FROM trade_transactions WHERE trade_id = ? ORDER BY transaction_date ASC, id ASC`,
+            [trade_id]
+        );
+
+        let transactions = rows;
+        if (transactions.length === 0) {
+            transactions = [{
+                id: 0,
+                trade_id: trade.trade_id,
+                admin_id: trade.admin_id,
+                type: trade.trade_type === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
+                quantity: trade.quantity,
+                price: trade.entry_price,
+                pnl: null,
+                transaction_date: trade.trade_date || trade.created_at,
+                notes: 'Initial position entry',
+                created_at: trade.created_at
+            }];
+            if (trade.status === 'CLOSED') {
+                transactions.push({
+                    id: -1,
+                    trade_id: trade.trade_id,
+                    admin_id: trade.admin_id,
+                    type: 'FULL_EXIT',
+                    quantity: trade.quantity,
+                    price: trade.exit_price,
+                    pnl: trade.total_pnl,
+                    transaction_date: trade.exit_date || trade.closed_at,
+                    notes: trade.exit_reason || 'Exit',
+                    created_at: trade.closed_at
+                });
+            }
+        }
+
+        res.json({
+            success: true,
+            trade,
+            transactions
+        });
+    } catch (error) {
+        console.error('getTradeTransactions error:', error);
+        res.status(500).json({ success: false, message: 'Failed to fetch trade ledger', error: error.message });
     }
 };
 

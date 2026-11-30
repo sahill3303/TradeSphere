@@ -19,7 +19,9 @@ import {
     removeTradeFromAllLists,
     moveToPortfolio,
     moveToTrades,
-    applyCorporateAction
+    applyCorporateAction,
+    addTradeQuantity,
+    getTradeTransactions
 } from '../controllers/trades.controller.js';
 
 const router = express.Router();
@@ -38,6 +40,10 @@ router.delete('/trades/:trade_id/list', removeTradeFromAllLists);
 
 // 🔹 OPEN TRADE
 router.post('/', openTrade);
+
+// 🔹 ADD QUANTITY (PARTIAL BUYING) & GET TRANSACTIONS (LEDGER)
+router.post('/:trade_id/add-quantity', addTradeQuantity);
+router.get('/:trade_id/transactions', getTradeTransactions);
 
 // 🔹 ADD NOTE TO TRADE
 router.post('/:trade_id/notes', addTradeNote);

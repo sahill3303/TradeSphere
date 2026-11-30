@@ -206,10 +206,32 @@ export const openPaperTrade = async (req, res) => {
             ]
         );
 
+        const tradeId = result.insertId;
+
+        // Record initial execution transaction
+        try {
+            await db.query(
+                `INSERT INTO paper_trade_transactions (
+                    trade_id, admin_id, type, quantity, price, transaction_date, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    tradeId,
+                    adminId,
+                    cleanTradeMode === 'SELL' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
+                    qty,
+                    price,
+                    trade_date || new Date().toISOString().split('T')[0],
+                    notes || 'Initial Position Execution'
+                ]
+            );
+        } catch (trxErr) {
+            console.error('Failed to record initial paper transaction:', trxErr);
+        }
+
         res.status(201).json({
             success: true,
             message: `${cleanTradeType} ${cleanTradeMode === 'SELL' ? 'SHORT SELL' : 'BUY'} position opened with ${lev}x leverage (Margin Invested: ₹${marginUsed.toLocaleString('en-IN')}, Broker Funded: ₹${brokerFunding.toLocaleString('en-IN')})`,
-            trade_id: result.insertId,
+            trade_id: tradeId,
             trade_mode: cleanTradeMode,
             margin_used: marginUsed,
             broker_funding: brokerFunding,
@@ -222,12 +244,12 @@ export const openPaperTrade = async (req, res) => {
     }
 };
 
-// 🔹 EXIT PAPER TRADE
+// 🔹 EXIT PAPER TRADE (FULL OR PARTIAL BOOKING)
 export const exitPaperTrade = async (req, res) => {
     try {
         const adminId = req.user.id;
         const { id } = req.params;
-        const { exit_price, exit_date, exit_reason } = req.body;
+        const { exit_price, exit_date, exit_reason, quantity: exitQuantity } = req.body;
 
         if (!exit_price) {
             return res.status(400).json({ success: false, message: 'Exit price is required' });
@@ -251,49 +273,301 @@ export const exitPaperTrade = async (req, res) => {
         }
 
         const price = Number(trade.entry_price);
-        const qty = Number(trade.quantity);
-        const marginUsed = trade.margin_used !== null ? Number(trade.margin_used) : Number((price * qty).toFixed(2));
-        
-        // P&L calculation:
-        // BUY: (Exit Price - Entry Price) * Quantity
-        // SELL (Short): (Entry Price - Exit Price) * Quantity
-        const isShortSell = trade.trade_mode === 'SELL';
-        const realizedPnl = isShortSell
-            ? Number(((price - exitP) * qty).toFixed(2))
-            : Number(((exitP - price) * qty).toFixed(2));
+        const currentQty = Number(trade.quantity);
+        const finalExitQty = exitQuantity ? Number(exitQuantity) : currentQty;
 
-        // In leveraged trading, the broker loan is settled and the trader receives:
-        // Cash Returned = Margin Used + Realized P&L (floored at 0 if loss wiped out margin)
-        const returnedCash = Math.max(0, Number((marginUsed + realizedPnl).toFixed(2)));
+        if (isNaN(finalExitQty) || finalExitQty <= 0 || finalExitQty > currentQty) {
+            return res.status(400).json({ success: false, message: `Exit quantity must be between 1 and ${currentQty}` });
+        }
+
+        const isShortSell = trade.trade_mode === 'SELL';
+        const isPartial = finalExitQty < currentQty;
+        const closeDate = exit_date || new Date().toISOString().split('T')[0];
+
+        // Realized P&L on the exited portion
+        const realizedPnl = isShortSell
+            ? Number(((price - exitP) * finalExitQty).toFixed(2))
+            : Number(((exitP - price) * finalExitQty).toFixed(2));
+
+        // Margin and funding proportions
+        const totalMarginUsed = trade.margin_used !== null ? Number(trade.margin_used) : Number(((price * currentQty) / (trade.leverage || 1)).toFixed(2));
+        const totalBrokerFund = trade.broker_funding !== null ? Number(trade.broker_funding) : Math.max(0, (price * currentQty) - totalMarginUsed);
+
+        const marginFreed = Number(((totalMarginUsed / currentQty) * finalExitQty).toFixed(2));
+        const brokerFreed = Number(((totalBrokerFund / currentQty) * finalExitQty).toFixed(2));
+
+        // Cash Returned to virtual account = marginFreed + realizedPnl
+        const returnedCash = Math.max(0, Number((marginFreed + realizedPnl).toFixed(2)));
 
         // Add funds back to account
         const account = await ensureAccount(adminId);
         const updatedBalance = Number((Number(account.virtual_balance) + returnedCash).toFixed(2));
         await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [updatedBalance, adminId]);
 
-        // Mark trade closed
-        const closeDate = exit_date || new Date().toISOString().split('T')[0];
+        if (isPartial) {
+            const remainingQty = currentQty - finalExitQty;
+            const remainingMargin = Math.max(0, Number((totalMarginUsed - marginFreed).toFixed(2)));
+            const remainingBroker = Math.max(0, Number((totalBrokerFund - brokerFreed).toFixed(2)));
+
+            // Keep trade OPEN with updated quantity and margin
+            await db.query(
+                `UPDATE paper_trades SET 
+                    quantity = ?, 
+                    margin_used = ?, 
+                    broker_funding = ? 
+                 WHERE trade_id = ? AND admin_id = ?`,
+                [remainingQty, remainingMargin, remainingBroker, id, adminId]
+            );
+
+            // Record transaction in paper_trade_transactions
+            await db.query(
+                `INSERT INTO paper_trade_transactions (
+                    trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes
+                ) VALUES (?, ?, 'PARTIAL_EXIT', ?, ?, ?, ?, ?)`,
+                [id, adminId, finalExitQty, exitP, realizedPnl, closeDate, exit_reason || 'Partial Profit Booking']
+            );
+
+            return res.json({
+                success: true,
+                is_partial: true,
+                message: `Booked ${finalExitQty} shares. ${remainingQty} shares remaining in position. Realized P&L: ₹${realizedPnl.toLocaleString('en-IN')}`,
+                realized_pnl: realizedPnl,
+                returned_cash: returnedCash,
+                remaining_quantity: remainingQty
+            });
+        } else {
+            // Full exit: mark trade CLOSED
+            await db.query(
+                `UPDATE paper_trades SET 
+                    status = 'CLOSED', 
+                    exit_price = ?, 
+                    exit_date = ?, 
+                    exit_reason = ?, 
+                    realized_pnl = ?, 
+                    closed_at = NOW() 
+                 WHERE trade_id = ? AND admin_id = ?`,
+                [exitP, closeDate, exit_reason || 'Manual Exit', realizedPnl, id, adminId]
+            );
+
+            // Record transaction in paper_trade_transactions
+            await db.query(
+                `INSERT INTO paper_trade_transactions (
+                    trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes
+                ) VALUES (?, ?, 'FULL_EXIT', ?, ?, ?, ?, ?)`,
+                [id, adminId, finalExitQty, exitP, realizedPnl, closeDate, exit_reason || 'Full Exit']
+            );
+
+            return res.json({
+                success: true,
+                is_partial: false,
+                message: `Trade closed. Realized P&L: ₹${realizedPnl.toLocaleString('en-IN')}`,
+                realized_pnl: realizedPnl,
+                returned_cash: returnedCash
+            });
+        }
+    } catch (error) {
+        console.error('exitPaperTrade error:', error);
+        res.status(500).json({ success: false, message: 'Failed to exit trade', error: error.message });
+    }
+};
+
+// 🔹 ADD QUANTITY TO OPEN PAPER TRADE (PARTIAL BUYING / PYRAMIDING)
+export const addPaperTradeQuantity = async (req, res) => {
+    try {
+        const adminId = req.user.id;
+        const { id } = req.params;
+        const { quantity, price, trade_date, notes } = req.body;
+
+        const addQty = Number(quantity);
+        const addPrice = Number(price);
+        if (!addQty || isNaN(addQty) || addQty <= 0) {
+            return res.status(400).json({ success: false, message: 'Valid addition quantity is required' });
+        }
+        if (!addPrice || isNaN(addPrice) || addPrice <= 0) {
+            return res.status(400).json({ success: false, message: 'Valid purchase price is required' });
+        }
+
+        const [[trade]] = await db.query(
+            `SELECT * FROM paper_trades WHERE trade_id = ? AND admin_id = ?`,
+            [id, adminId]
+        );
+
+        if (!trade) {
+            return res.status(404).json({ success: false, message: 'Paper trade not found' });
+        }
+        if (trade.status !== 'OPEN') {
+            return res.status(400).json({ success: false, message: 'Cannot add to a closed trade' });
+        }
+
+        const currentQty = Number(trade.quantity);
+        const currentPrice = Number(trade.entry_price);
+        const lev = Number(trade.leverage) || 1;
+
+        // Weighted Average Price calculation:
+        // (currentQty * currentPrice + addQty * addPrice) / (currentQty + addQty)
+        const newTotalQty = currentQty + addQty;
+        const newWeightedAvgPrice = Number((((currentQty * currentPrice) + (addQty * addPrice)) / newTotalQty).toFixed(2));
+
+        // Margin required for added quantity
+        const addedExposure = addQty * addPrice;
+        const addedMargin = Number((addedExposure / lev).toFixed(2));
+        const addedBrokerFund = Number(Math.max(0, addedExposure - addedMargin).toFixed(2));
+
+        // Check virtual cash balance
+        const account = await ensureAccount(adminId);
+        if (Number(account.virtual_balance) < addedMargin) {
+            return res.status(400).json({
+                success: false,
+                message: `Insufficient virtual cash. Required margin: ₹${addedMargin.toLocaleString('en-IN')}, Available: ₹${Number(account.virtual_balance).toLocaleString('en-IN')}`
+            });
+        }
+
+        // Deduct added margin from account
+        const updatedBalance = Number((Number(account.virtual_balance) - addedMargin).toFixed(2));
+        await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [updatedBalance, adminId]);
+
+        // New total margin and funding
+        const newTotalMargin = Number(((Number(trade.margin_used) || 0) + addedMargin).toFixed(2));
+        const newTotalBroker = Number(((Number(trade.broker_funding) || 0) + addedBrokerFund).toFixed(2));
+
+        // Update trade
         await db.query(
             `UPDATE paper_trades SET 
-                status = 'CLOSED', 
-                exit_price = ?, 
-                exit_date = ?, 
-                exit_reason = ?, 
-                realized_pnl = ?, 
-                closed_at = NOW() 
+                quantity = ?, 
+                entry_price = ?, 
+                margin_used = ?, 
+                broker_funding = ? 
              WHERE trade_id = ? AND admin_id = ?`,
-            [exitP, closeDate, exit_reason || 'Manual Exit', realizedPnl, id, adminId]
+            [newTotalQty, newWeightedAvgPrice, newTotalMargin, newTotalBroker, id, adminId]
+        );
+
+        const trxDate = trade_date || new Date().toISOString().split('T')[0];
+
+        // Insert into paper_trade_transactions
+        await db.query(
+            `INSERT INTO paper_trade_transactions (
+                trade_id, admin_id, type, quantity, price, transaction_date, notes
+            ) VALUES (?, ?, 'ADD_BUY', ?, ?, ?, ?)`,
+            [id, adminId, addQty, addPrice, trxDate, notes || `Added ${addQty} shares @ ₹${addPrice.toFixed(2)}`]
         );
 
         res.json({
             success: true,
-            message: `Trade closed. Realized P&L: ₹${realizedPnl.toLocaleString('en-IN')}`,
-            realized_pnl: realizedPnl,
-            returned_cash: returnedCash
+            message: `Successfully added ${addQty} shares @ ₹${addPrice.toFixed(2)}. New average price: ₹${newWeightedAvgPrice.toFixed(2)} across ${newTotalQty} shares.`,
+            new_quantity: newTotalQty,
+            new_entry_price: newWeightedAvgPrice,
+            new_margin_used: newTotalMargin
         });
     } catch (error) {
-        console.error('exitPaperTrade error:', error);
-        res.status(500).json({ success: false, message: 'Failed to exit trade', error: error.message });
+        console.error('addPaperTradeQuantity error:', error);
+        res.status(500).json({ success: false, message: 'Failed to add quantity to paper trade', error: error.message });
+    }
+};
+
+// 🔹 GET PAPER TRADE TRANSACTION TRANCHES / LEDGER
+export const getPaperTradeTransactions = async (req, res) => {
+    try {
+        const adminId = req.user.id;
+        const { id } = req.params;
+
+        const [[trade]] = await db.query(
+            `SELECT * FROM paper_trades WHERE trade_id = ? AND admin_id = ?`,
+            [id, adminId]
+        );
+
+        if (!trade) {
+            return res.status(404).json({ success: false, message: 'Trade not found' });
+        }
+
+        const [rows] = await db.query(
+            `SELECT * FROM paper_trade_transactions WHERE trade_id = ? ORDER BY transaction_date ASC, id ASC`,
+            [id]
+        );
+
+        // If no transactions recorded yet (e.g. legacy trade), synthesize initial record
+        let transactions = rows;
+        if (transactions.length === 0) {
+            transactions = [{
+                id: 0,
+                trade_id: trade.trade_id,
+                admin_id: trade.admin_id,
+                type: trade.trade_mode === 'SELL' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
+                quantity: trade.quantity,
+                price: trade.entry_price,
+                pnl: null,
+                transaction_date: trade.trade_date || trade.created_at,
+                notes: 'Initial position entry',
+                created_at: trade.created_at
+            }];
+            if (trade.status === 'CLOSED') {
+                transactions.push({
+                    id: -1,
+                    trade_id: trade.trade_id,
+                    admin_id: trade.admin_id,
+                    type: 'FULL_EXIT',
+                    quantity: trade.quantity,
+                    price: trade.exit_price,
+                    pnl: trade.realized_pnl,
+                    transaction_date: trade.exit_date || trade.closed_at,
+                    notes: trade.exit_reason || 'Exit',
+                    created_at: trade.closed_at
+                });
+            }
+        }
+
+        res.json({
+            success: true,
+            trade,
+            transactions
+        });
+    } catch (error) {
+        console.error('getPaperTradeTransactions error:', error);
+        res.status(500).json({ success: false, message: 'Failed to fetch trade ledger', error: error.message });
+    }
+};
+
+// 🔹 UPDATE PAPER TRADE PARAMETERS (EDIT TARGET, SL, NOTES, CONVICTION, STRATEGY)
+export const updatePaperTrade = async (req, res) => {
+    try {
+        const adminId = req.user.id;
+        const { id } = req.params;
+        const { target, stop_loss, strategy, conviction_level, notes } = req.body;
+
+        const [[trade]] = await db.query(
+            `SELECT * FROM paper_trades WHERE trade_id = ? AND admin_id = ?`,
+            [id, adminId]
+        );
+
+        if (!trade) {
+            return res.status(404).json({ success: false, message: 'Trade not found' });
+        }
+
+        await db.query(
+            `UPDATE paper_trades SET 
+                target = COALESCE(?, target),
+                stop_loss = COALESCE(?, stop_loss),
+                strategy = COALESCE(?, strategy),
+                conviction_level = COALESCE(?, conviction_level),
+                notes = COALESCE(?, notes)
+             WHERE trade_id = ? AND admin_id = ?`,
+            [
+                target !== undefined ? (target ? Number(target) : null) : null,
+                stop_loss !== undefined ? (stop_loss ? Number(stop_loss) : null) : null,
+                strategy !== undefined ? strategy : null,
+                conviction_level !== undefined ? conviction_level : null,
+                notes !== undefined ? notes : null,
+                id,
+                adminId
+            ]
+        );
+
+        res.json({
+            success: true,
+            message: 'Paper trade updated successfully'
+        });
+    } catch (error) {
+        console.error('updatePaperTrade error:', error);
+        res.status(500).json({ success: false, message: 'Failed to update paper trade', error: error.message });
     }
 };
 

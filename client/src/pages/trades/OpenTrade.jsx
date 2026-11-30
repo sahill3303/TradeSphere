@@ -13,7 +13,7 @@ import './PaperTrade.css';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const NIFTY_MOODS = ['BULLISH', 'BEARISH', 'SIDEWAYS', 'VOLATILE', 'NEUTRAL'];
-const STRATEGIES = ['BREAKOUT', 'REVERSAL', 'TREND_FOLLOW', 'SCALP', 'SWING', 'NEWS_PLAY', 'VALUE_INVESTING', 'GROWTH', 'OTHER'];
+const DEFAULT_STRATEGIES = ['BREAKOUT', 'REVERSAL', 'TREND_FOLLOW', 'SCALP', 'SWING', 'NEWS_PLAY', 'VALUE_INVESTING', 'GROWTH', 'OTHER'];
 
 const TRADE_TYPES = [
     {
@@ -142,6 +142,41 @@ export default function OpenTrade() {
     const [submitError, setSubmitError] = useState('');
     const [availableClients, setAvailableClients] = useState([]);
     const [liveQuotePrice, setLiveQuotePrice] = useState(null);
+
+    // Dynamic Strategies Management (Add / Remove)
+    const [strategies, setStrategies] = useState(() => {
+        try {
+            const saved = localStorage.getItem('tradesphere_regular_strategies');
+            return saved ? JSON.parse(saved) : DEFAULT_STRATEGIES;
+        } catch (_) {
+            return DEFAULT_STRATEGIES;
+        }
+    });
+    const [newStrategyInput, setNewStrategyInput] = useState('');
+    const [showAddStrategy, setShowAddStrategy] = useState(false);
+
+    const handleAddStrategy = (e) => {
+        e?.preventDefault();
+        const clean = newStrategyInput.trim().toUpperCase().replace(/\s+/g, '_');
+        if (clean && !strategies.includes(clean)) {
+            const updated = [...strategies, clean];
+            setStrategies(updated);
+            localStorage.setItem('tradesphere_regular_strategies', JSON.stringify(updated));
+            setForm(prev => ({ ...prev, strategy: clean }));
+            setNewStrategyInput('');
+            setShowAddStrategy(false);
+        }
+    };
+
+    const handleRemoveStrategy = (e, stratToRemove) => {
+        e.stopPropagation();
+        const updated = strategies.filter(s => s !== stratToRemove);
+        setStrategies(updated);
+        localStorage.setItem('tradesphere_regular_strategies', JSON.stringify(updated));
+        if (form.strategy === stratToRemove) {
+            setForm(prev => ({ ...prev, strategy: '' }));
+        }
+    };
 
     // Stock search autocomplete
     const [stockSuggestions, setStockSuggestions] = useState([]);
@@ -433,9 +468,6 @@ export default function OpenTrade() {
                                 <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
                                     Select Product & Trade Horizon <span className="required-mark">*</span>
                                 </label>
-                                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
-                                    Institutional Margin Modes
-                                </span>
                             </div>
 
                             <div className="trade-type-grid">
@@ -664,105 +696,105 @@ export default function OpenTrade() {
                                 />
                             </div>
 
-                            {/* ── Finance Background Designer: Margin & Capital Architecture ── */}
-                            <div className="finance-breakdown-card" style={{ marginTop: '1rem' }}>
-                                <div className="finance-breakdown-card__header">
-                                    <h4 className="finance-breakdown-card__title">
-                                        <Scale size={16} /> Capital & Margin Architecture
-                                    </h4>
-                                    <span className="finance-breakdown-card__tag">
-                                        {form.trade_type} • {leverage}x Buying Power
-                                    </span>
-                                </div>
-
-                                {/* Adjusted Share Price Hero Banner */}
-                                <div className="adjusted-price-banner">
-                                    <div className="adjusted-price-banner__left">
-                                        <span className="adjusted-price-banner__label">
-                                            {isLeveraged ? 'Effective Margin Price / Share' : 'Cash Delivery Price / Share'}
-                                        </span>
-                                        <span className="adjusted-price-banner__sub">
-                                            {isLeveraged 
-                                                ? `Stock CMP is ₹${entryPrice > 0 ? entryPrice.toFixed(2) : '0.00'}. With ${leverage}x leverage, effective capital is ₹${adjustedSharePrice.toFixed(2)} per share!`
-                                                : 'Standard 1x Delivery — 100% equity funding required.'}
+                            {/* ── Finance Background Designer: Margin & Capital Architecture (Only for INTRADAY & MTF) ── */}
+                            {isLeveraged && (
+                                <div className="finance-breakdown-card" style={{ marginTop: '1rem' }}>
+                                    <div className="finance-breakdown-card__header">
+                                        <h4 className="finance-breakdown-card__title">
+                                            <Scale size={16} /> Capital & Margin Architecture
+                                        </h4>
+                                        <span className="finance-breakdown-card__tag">
+                                            {form.trade_type} • {leverage}x Buying Power
                                         </span>
                                     </div>
-                                    <div className="adjusted-price-banner__price">
-                                        ₹{adjustedSharePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                        <span className="adjusted-price-banner__unit">/ share</span>
-                                    </div>
-                                </div>
 
-                                {/* Capital Allocation Split Bar */}
-                                <div>
-                                    <div className="capital-split-bar">
-                                        <div 
-                                            className="capital-split-bar__user" 
-                                            style={{ width: `${userPct}%` }} 
-                                            title={`Your Capital: ₹${marginRequired.toFixed(2)} (${userPct}%)`}
-                                        />
-                                        <div 
-                                            className="capital-split-bar__broker" 
-                                            style={{ width: `${brokerPct}%` }} 
-                                            title={`Broker Funding: ₹${brokerFunding.toFixed(2)} (${brokerPct}%)`}
-                                        />
-                                    </div>
-
-                                    <div className="capital-split-legend">
-                                        <div className="capital-split-legend__item">
-                                            <span className="capital-split-legend__dot capital-split-legend__dot--user" />
-                                            <span>
-                                                <strong>Your Capital (Margin):</strong> ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({userPct}%)
+                                    {/* Adjusted Share Price Hero Banner */}
+                                    <div className="adjusted-price-banner">
+                                        <div className="adjusted-price-banner__left">
+                                            <span className="adjusted-price-banner__label">
+                                                Effective Margin Price / Share
+                                            </span>
+                                            <span className="adjusted-price-banner__sub">
+                                                Stock CMP is ₹{entryPrice > 0 ? entryPrice.toFixed(2) : '0.00'}. With {leverage}x leverage, effective capital is ₹${adjustedSharePrice.toFixed(2)} per share!
                                             </span>
                                         </div>
-                                        <div className="capital-split-legend__item">
-                                            <span className="capital-split-legend__dot capital-split-legend__dot--broker" />
-                                            <span>
-                                                <strong>Broker Margin Given:</strong> ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({brokerPct}%)
-                                            </span>
+                                        <div className="adjusted-price-banner__price">
+                                            ₹{adjustedSharePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            <span className="adjusted-price-banner__unit">/ share</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Capital Allocation Split Bar */}
+                                    <div>
+                                        <div className="capital-split-bar">
+                                            <div 
+                                                className="capital-split-bar__user" 
+                                                style={{ width: `${userPct}%` }} 
+                                                title={`Your Capital: ₹${marginRequired.toFixed(2)} (${userPct}%)`}
+                                            />
+                                            <div 
+                                                className="capital-split-bar__broker" 
+                                                style={{ width: `${brokerPct}%` }} 
+                                                title={`Broker Funding: ₹${brokerFunding.toFixed(2)} (${brokerPct}%)`}
+                                            />
+                                        </div>
+
+                                        <div className="capital-split-legend">
+                                            <div className="capital-split-legend__item">
+                                                <span className="capital-split-legend__dot capital-split-legend__dot--user" />
+                                                <span>
+                                                    <strong>Your Capital (Margin):</strong> ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({userPct}%)
+                                                </span>
+                                            </div>
+                                            <div className="capital-split-legend__item">
+                                                <span className="capital-split-legend__dot capital-split-legend__dot--broker" />
+                                                <span>
+                                                    <strong>Broker Margin Given:</strong> ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({brokerPct}%)
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Financial Summary Cells */}
+                                    <div className="finance-metrics-grid">
+                                        <div className="finance-metric-cell">
+                                            <div className="finance-metric-cell__label">Total Order Value</div>
+                                            <div className="finance-metric-cell__val">
+                                                ₹{totalExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                            </div>
+                                            <div className="finance-metric-cell__sub">Total Buying Exposure</div>
+                                        </div>
+
+                                        <div className="finance-metric-cell" style={{ borderLeft: '3px solid #f59e0b' }}>
+                                            <div className="finance-metric-cell__label">Your Cash Invested</div>
+                                            <div className="finance-metric-cell__val" style={{ color: '#ffd700' }}>
+                                                ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                            </div>
+                                            <div className="finance-metric-cell__sub">Margin requirement</div>
+                                        </div>
+
+                                        <div className="finance-metric-cell" style={{ borderLeft: '3px solid #38bdf8' }}>
+                                            <div className="finance-metric-cell__label">Broker Funding</div>
+                                            <div className="finance-metric-cell__val" style={{ color: '#38bdf8' }}>
+                                                ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                            </div>
+                                            <div className="finance-metric-cell__sub">Funded via {form.trade_type}</div>
+                                        </div>
+
+                                        <div className="finance-metric-cell" style={{ borderLeft: '3px solid #10b981' }}>
+                                            <div className="finance-metric-cell__label">Account Allocation</div>
+                                            <div className="finance-metric-cell__val" style={{ color: '#34d399', fontSize: '0.88rem' }}>
+                                                {form.client_ids.length} Account(s) Selected
+                                            </div>
+                                            <div className="finance-metric-cell__sub">
+                                                {form.client_ids.length > 0 
+                                                    ? `₹${(marginRequired / form.client_ids.length).toLocaleString('en-IN', { maximumFractionDigits: 0 })} / client` 
+                                                    : 'Select clients below'}
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
-
-                                {/* Financial Summary Cells */}
-                                <div className="finance-metrics-grid">
-                                    <div className="finance-metric-cell">
-                                        <div className="finance-metric-cell__label">Total Order Value</div>
-                                        <div className="finance-metric-cell__val">
-                                            ₹{totalExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                        </div>
-                                        <div className="finance-metric-cell__sub">Total Buying Exposure</div>
-                                    </div>
-
-                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #f59e0b' }}>
-                                        <div className="finance-metric-cell__label">Your Cash Invested</div>
-                                        <div className="finance-metric-cell__val" style={{ color: '#ffd700' }}>
-                                            ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                        </div>
-                                        <div className="finance-metric-cell__sub">Margin requirement</div>
-                                    </div>
-
-                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #38bdf8' }}>
-                                        <div className="finance-metric-cell__label">Broker Funding</div>
-                                        <div className="finance-metric-cell__val" style={{ color: '#38bdf8' }}>
-                                            ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                        </div>
-                                        <div className="finance-metric-cell__sub">Funded via {form.trade_type}</div>
-                                    </div>
-
-                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #10b981' }}>
-                                        <div className="finance-metric-cell__label">Account Allocation</div>
-                                        <div className="finance-metric-cell__val" style={{ color: '#34d399', fontSize: '0.88rem' }}>
-                                            {form.client_ids.length} Account(s) Selected
-                                        </div>
-                                        <div className="finance-metric-cell__sub">
-                                            {form.client_ids.length > 0 
-                                                ? `₹${(marginRequired / form.client_ids.length).toLocaleString('en-IN', { maximumFractionDigits: 0 })} / client` 
-                                                : 'Select clients below'}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                            )}
                         </Card>
 
                         {/* SECTION 3: Client Allocation */}
@@ -848,11 +880,11 @@ export default function OpenTrade() {
                                 </span>
                             </div>
 
-                            {/* Strategy Pills (OPTIONAL) */}
+                            {/* Strategy Pills (OPTIONAL & DYNAMIC) */}
                             <div className="form-group">
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-xs)' }}>
                                     <label className="form-label" style={{ marginBottom: 0 }}>
-                                        Strategy <span className="optional-badge">Optional</span>
+                                        Strategy / Setup <span className="optional-badge">Optional</span> <span style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)' }}>(Click to select, add or remove)</span>
                                     </label>
                                     {form.strategy && (
                                         <button
@@ -870,20 +902,108 @@ export default function OpenTrade() {
                                         </button>
                                     )}
                                 </div>
-                                <div className="strategy-pills-grid">
-                                    {STRATEGIES.map(s => {
+                                <div className="strategy-pills-grid" style={{ alignItems: 'center' }}>
+                                    {strategies.map(s => {
                                         const isSelected = form.strategy === s;
                                         return (
-                                            <button
+                                            <div
                                                 key={s}
-                                                type="button"
                                                 className={`strategy-pill ${isSelected ? 'strategy-pill--selected' : ''}`}
                                                 onClick={() => setForm(prev => ({ ...prev, strategy: isSelected ? '' : s }))}
+                                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
                                             >
-                                                {s.replace(/_/g, ' ')}
-                                            </button>
+                                                <span>{s.replace(/_/g, ' ')}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => handleRemoveStrategy(e, s)}
+                                                    title="Remove setup"
+                                                    style={{
+                                                        background: 'none',
+                                                        border: 'none',
+                                                        padding: 0,
+                                                        cursor: 'pointer',
+                                                        color: 'inherit',
+                                                        opacity: 0.65,
+                                                        fontSize: '0.9rem',
+                                                        lineHeight: 1
+                                                    }}
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
                                         );
                                     })}
+
+                                    {showAddStrategy ? (
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                            <input
+                                                type="text"
+                                                value={newStrategyInput}
+                                                onChange={(e) => setNewStrategyInput(e.target.value)}
+                                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddStrategy(); } }}
+                                                placeholder="New strategy..."
+                                                style={{
+                                                    padding: '0.3rem 0.6rem',
+                                                    borderRadius: '6px',
+                                                    border: '1px solid var(--color-primary)',
+                                                    background: 'var(--color-surface)',
+                                                    color: 'var(--color-text)',
+                                                    fontSize: '0.8rem',
+                                                    width: '130px'
+                                                }}
+                                                autoFocus
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={handleAddStrategy}
+                                                style={{
+                                                    padding: '0.3rem 0.6rem',
+                                                    borderRadius: '6px',
+                                                    border: 'none',
+                                                    background: 'var(--color-primary)',
+                                                    color: '#000',
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: 700,
+                                                    cursor: 'pointer'
+                                                }}
+                                            >
+                                                Add
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => { setShowAddStrategy(false); setNewStrategyInput(''); }}
+                                                style={{
+                                                    background: 'none',
+                                                    border: 'none',
+                                                    color: 'var(--color-text-dim)',
+                                                    fontSize: '0.85rem',
+                                                    cursor: 'pointer'
+                                                }}
+                                            >
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAddStrategy(true)}
+                                            style={{
+                                                padding: '0.35rem 0.75rem',
+                                                borderRadius: '8px',
+                                                border: '1px dashed var(--color-border)',
+                                                background: 'transparent',
+                                                color: 'var(--color-primary)',
+                                                fontWeight: 600,
+                                                fontSize: '0.8rem',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px'
+                                            }}
+                                        >
+                                            + Add Strategy
+                                        </button>
+                                    )}
                                 </div>
                             </div>
 
@@ -1049,30 +1169,43 @@ export default function OpenTrade() {
                                     border: '1px solid var(--color-border)',
                                     fontSize: '0.82rem'
                                 }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <span style={{ color: 'var(--color-text-muted)' }}>Effective Price / Share:</span>
-                                        <strong style={{ color: '#ffd700' }}>
-                                            ₹{adjustedSharePrice.toFixed(2)}
-                                        </strong>
-                                    </div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.35rem' }}>
-                                        <span style={{ color: 'var(--color-text-muted)' }}>Total Position Value:</span>
-                                        <strong style={{ color: 'var(--color-text)' }}>
+                                    {isLeveraged && (
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <span style={{ color: 'var(--color-text-muted)' }}>Effective Price / Share:</span>
+                                            <strong style={{ color: '#ffd700' }}>
+                                                ₹{adjustedSharePrice.toFixed(2)}
+                                            </strong>
+                                        </div>
+                                    )}
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: isLeveraged ? '1px solid rgba(255,255,255,0.06)' : undefined, paddingTop: isLeveraged ? '0.35rem' : undefined }}>
+                                        <span style={{ color: 'var(--color-text-muted)' }}>
+                                            {isLeveraged ? 'Total Position Value:' : 'Total Capital Required:'}
+                                        </span>
+                                        <strong style={{ color: isLeveraged ? 'var(--color-text)' : '#ffd700', fontSize: isLeveraged ? undefined : '0.92rem' }}>
                                             ₹{totalExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                                         </strong>
                                     </div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <span style={{ color: '#ffd700', fontWeight: 600 }}>Your Required Margin:</span>
-                                        <strong style={{ color: '#ffd700', fontSize: '0.92rem' }}>
-                                            ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                        </strong>
-                                    </div>
-                                    {brokerFunding > 0 && (
+                                    {isLeveraged ? (
+                                        <>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                <span style={{ color: '#ffd700', fontWeight: 600 }}>Your Required Margin:</span>
+                                                <strong style={{ color: '#ffd700', fontSize: '0.92rem' }}>
+                                                    ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                </strong>
+                                            </div>
+                                            {brokerFunding > 0 && (
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ color: '#38bdf8' }}>Broker Funded:</span>
+                                                    <span style={{ color: '#38bdf8', fontWeight: 600 }}>
+                                                        ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </>
+                                    ) : (
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                            <span style={{ color: '#38bdf8' }}>Broker Funded:</span>
-                                            <span style={{ color: '#38bdf8', fontWeight: 600 }}>
-                                                ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                            </span>
+                                            <span style={{ color: 'var(--color-text-dim)' }}>Execution Mode:</span>
+                                            <span style={{ color: 'var(--color-text)' }}>100% Cash Delivery</span>
                                         </div>
                                     )}
                                 </div>
