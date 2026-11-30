@@ -1,7 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import api from '../../api/axios';
 import { useNavigate } from 'react-router-dom';
-import { Rocket } from 'lucide-react';
+import { 
+    Rocket, Shield, Zap, TrendingUp, TrendingDown, Target, 
+    AlertCircle, ArrowLeft, Coins, Scale, CheckCircle2, Info, Lock
+} from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -17,6 +20,36 @@ const STRATEGY_OPTIONS = [
     'Experimental / Thesis Testing'
 ];
 
+const TRADE_TYPES = [
+    {
+        key: 'INTRADAY',
+        name: 'INTRADAY',
+        badge: 'Up to 5x',
+        desc: 'Day trade with leverage. Auto square-off today.'
+    },
+    {
+        key: 'SWING',
+        name: 'SWING',
+        badge: '1x Delivery',
+        desc: 'Cash CNC trade. Hold for days to weeks.'
+    },
+    {
+        key: 'MTF',
+        name: 'MTF (Pay Later)',
+        badge: 'Up to 4x',
+        desc: 'Margin Trading Facility. Pay 25-33% margin.'
+    },
+    {
+        key: 'LONG TERM',
+        name: 'LONG TERM',
+        badge: '1x Cash',
+        desc: 'Conviction core equity investment portfolio.'
+    }
+];
+
+const INTRADAY_LEVERAGE_OPTS = [1, 2, 3, 4, 5];
+const MTF_LEVERAGE_OPTS = [2, 3, 4];
+
 function today() { return new Date().toISOString().split('T')[0]; }
 
 export default function OpenPaperTrade() {
@@ -25,6 +58,13 @@ export default function OpenPaperTrade() {
     const [submitError, setSubmitError] = useState('');
     const [errors, setErrors] = useState({});
     
+    // Account Balance info
+    const [accountBalance, setAccountBalance] = useState({
+        available_cash: 0,
+        total_added_capital: 0,
+        invested_capital: 0
+    });
+
     // Autocomplete state
     const [stockSuggestions, setStockSuggestions] = useState([]);
     const [isSearchingStock, setIsSearchingStock] = useState(false);
@@ -35,16 +75,37 @@ export default function OpenPaperTrade() {
 
     const [orderForm, setOrderForm] = useState({
         stock_name: '',
+        trade_type: 'INTRADAY', // 'INTRADAY' | 'SWING' | 'MTF' | 'LONG TERM'
         holding_type: 'TRADING', // 'TRADING' | 'INVESTMENT'
+        leverage: '5', // Default 5x for intraday
         entry_price: '',
         quantity: '100',
         target: '',
         stop_loss: '',
         strategy: STRATEGY_OPTIONS[0],
-        conviction_level: '5',
+        conviction_level: '7',
         notes: '',
         trade_date: today()
     });
+
+    // Fetch account balance on load
+    useEffect(() => {
+        const fetchAccountSummary = async () => {
+            try {
+                const { data } = await api.get('/paper-trades/summary');
+                if (data.success && data.data) {
+                    setAccountBalance({
+                        available_cash: Number(data.data.available_cash) || 0,
+                        total_added_capital: Number(data.data.total_added_capital) || 0,
+                        invested_capital: Number(data.data.invested_capital) || 0
+                    });
+                }
+            } catch (e) {
+                console.error('Failed to load paper balance:', e);
+            }
+        };
+        fetchAccountSummary();
+    }, []);
 
     // Close suggestions when clicking outside
     useEffect(() => {
@@ -65,6 +126,34 @@ export default function OpenPaperTrade() {
         setOrderForm(prev => ({ ...prev, [id]: value }));
         if (errors[id]) setErrors(prev => ({ ...prev, [id]: '' }));
     }
+
+    // Trade Type Selector Handler
+    const handleTradeTypeSelect = (typeKey) => {
+        let newLeverage = '1';
+        let newHolding = 'TRADING';
+
+        if (typeKey === 'INTRADAY') {
+            newLeverage = '5'; // Standard default for Intraday MIS
+            newHolding = 'TRADING';
+        } else if (typeKey === 'MTF') {
+            newLeverage = '3'; // Standard default for MTF Margin
+            newHolding = 'TRADING';
+        } else if (typeKey === 'LONG TERM') {
+            newLeverage = '1';
+            newHolding = 'INVESTMENT';
+        } else {
+            // SWING
+            newLeverage = '1';
+            newHolding = 'TRADING';
+        }
+
+        setOrderForm(prev => ({
+            ...prev,
+            trade_type: typeKey,
+            holding_type: newHolding,
+            leverage: newLeverage
+        }));
+    };
 
     // Symbol autocompletion handler
     const handleStockInput = async (e) => {
@@ -109,7 +198,7 @@ export default function OpenPaperTrade() {
         setShowSuggestions(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
-        // Try to fetch latest quote to auto-populate entry price
+        // Auto fetch current price
         try {
             const { data } = await api.get(`/watchlist/prices?symbols=${cleanSym}`);
             if (data.success && data.data && data.data[cleanSym]) {
@@ -118,25 +207,94 @@ export default function OpenPaperTrade() {
                     setOrderForm(prev => ({ ...prev, stock_name: cleanSym, entry_price: Number(liveP).toFixed(2) }));
                 }
             }
-        } catch (e) {
-            // ignore auto quote fail
-        }
+        } catch (_) {}
     };
 
+    // ── Financial Calculations ──────────────────────────────────────────────────
+    const entryPrice = parseFloat(orderForm.entry_price) || 0;
+    const qty = parseFloat(orderForm.quantity) || 0;
+    const target = parseFloat(orderForm.target) || 0;
+    const stopLoss = parseFloat(orderForm.stop_loss) || 0;
+
+    const isLeveraged = orderForm.trade_type === 'INTRADAY' || orderForm.trade_type === 'MTF';
+    const leverage = isLeveraged ? Math.max(1, parseFloat(orderForm.leverage) || 1) : 1;
+
+    // 1. Total Position Value (Exposure / Buying Power used)
+    const totalExposure = entryPrice * qty;
+
+    // 2. Adjusted Margin Price per Share (User request: e.g. stock is 400 and 4x leverage -> adjusted price is 100)
+    const adjustedSharePrice = leverage > 0 ? (entryPrice / leverage) : entryPrice;
+
+    // 3. Margin Required from User's Account (Your Capital Invested)
+    const marginRequired = leverage > 0 ? (totalExposure / leverage) : totalExposure;
+
+    // 4. Broker Margin Funded (Broker's Pay Later contribution)
+    const brokerFunding = Math.max(0, totalExposure - marginRequired);
+
+    // 5. Ratio Split (%)
+    const userPct = totalExposure > 0 ? ((marginRequired / totalExposure) * 100).toFixed(1) : '100.0';
+    const brokerPct = totalExposure > 0 ? ((brokerFunding / totalExposure) * 100).toFixed(1) : '0.0';
+
+    // 6. Margin balance sufficiency
+    const hasEnoughMargin = accountBalance.available_cash >= marginRequired;
+    const remainingCashAfterTrade = accountBalance.available_cash - marginRequired;
+
+    // 7. P&L & Leveraged ROI Analysis
+    const maxProfitVal = entryPrice && target ? (target - entryPrice) * qty : 0;
+    const maxLossVal = entryPrice && stopLoss ? (entryPrice - stopLoss) * qty : 0;
+
+    const targetStockMovePct = entryPrice && target ? (((target - entryPrice) / entryPrice) * 100).toFixed(2) : null;
+    const slStockMovePct = entryPrice && stopLoss ? (((entryPrice - stopLoss) / entryPrice) * 100).toFixed(2) : null;
+
+    // Leveraged return on invested margin capital
+    const leveragedProfitRoiPct = marginRequired > 0 && maxProfitVal !== 0 
+        ? ((maxProfitVal / marginRequired) * 100).toFixed(2) : null;
+    const leveragedLossRoiPct = marginRequired > 0 && maxLossVal !== 0 
+        ? ((maxLossVal / marginRequired) * 100).toFixed(2) : null;
+
+    const rr = maxLossVal > 0 && maxProfitVal > 0 
+        ? (maxProfitVal / maxLossVal).toFixed(2) : null;
+
+    // ── Submit Order ────────────────────────────────────────────────────────────
     const handleOrderSubmit = async (e) => {
         e.preventDefault();
         setSubmitError('');
         const errs = {};
-        if (!orderForm.stock_name.trim()) errs.stock_name = 'Symbol is required.';
+        if (!orderForm.stock_name.trim()) errs.stock_name = 'Stock Symbol is required.';
         if (!orderForm.entry_price || isNaN(orderForm.entry_price) || +orderForm.entry_price <= 0) errs.entry_price = 'Invalid entry price.';
         if (!orderForm.quantity || isNaN(orderForm.quantity) || +orderForm.quantity <= 0) errs.quantity = 'Invalid quantity.';
-        if (Object.keys(errs).length > 0) { setErrors(errs); return; }
+        
+        if (isLeveraged) {
+            if (!orderForm.leverage || isNaN(orderForm.leverage) || +orderForm.leverage < 1) {
+                errs.leverage = 'Valid leverage multiplier required.';
+            }
+        }
+
+        if (Object.keys(errs).length > 0) { 
+            setErrors(errs); 
+            return; 
+        }
+
+        if (!hasEnoughMargin && marginRequired > 0) {
+            setSubmitError(`Insufficient virtual cash margin. You need ₹${marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })} but only have ₹${accountBalance.available_cash.toLocaleString('en-IN', { maximumFractionDigits: 2 })} available.`);
+            return;
+        }
 
         setSubmitting(true);
         try {
             const { data } = await api.post('/paper-trades', {
-                ...orderForm,
-                conviction_level: Number(orderForm.conviction_level) >= 8 ? 'High' : (Number(orderForm.conviction_level) <= 3 ? 'Low' : 'Medium')
+                stock_name: orderForm.stock_name.trim().toUpperCase(),
+                trade_type: orderForm.trade_type,
+                holding_type: orderForm.trade_type === 'LONG TERM' ? 'INVESTMENT' : 'TRADING',
+                leverage: isLeveraged ? Number(orderForm.leverage) : 1,
+                entry_price: Number(orderForm.entry_price),
+                quantity: Number(orderForm.quantity),
+                target: orderForm.target ? Number(orderForm.target) : null,
+                stop_loss: orderForm.stop_loss ? Number(orderForm.stop_loss) : null,
+                strategy: orderForm.strategy,
+                conviction_level: Number(orderForm.conviction_level) >= 8 ? 'High' : (Number(orderForm.conviction_level) <= 3 ? 'Low' : 'Medium'),
+                notes: orderForm.notes.trim(),
+                trade_date: orderForm.trade_date
             });
             if (data.success) {
                 navigate('/paper-trade');
@@ -148,46 +306,99 @@ export default function OpenPaperTrade() {
         }
     };
 
-    // Derived risk/reward preview
-    const entryPrice = parseFloat(orderForm.entry_price) || 0;
-    const target = parseFloat(orderForm.target) || 0;
-    const stopLoss = parseFloat(orderForm.stop_loss) || 0;
-    const qty = parseFloat(orderForm.quantity) || 0;
-    
-    // Simulate buy side only for paper trade
-    const maxProfitVal = (target - entryPrice) * qty;
-    const maxLossVal = (entryPrice - stopLoss) * qty;
-
-    const maxProfit = entryPrice && target && maxProfitVal > 0 ? maxProfitVal.toFixed(2) : null;
-    const maxLoss = entryPrice && stopLoss && maxLossVal > 0 ? maxLossVal.toFixed(2) : null;
-    const rr = maxLoss && maxProfit && maxLoss > 0
-        ? (Math.abs(maxProfit) / Math.abs(maxLoss)).toFixed(2) : null;
-
     return (
-        <div className="page">
-            <div className="page__header">
-                <Button variant="secondary" onClick={() => navigate('/paper-trade')}>← Back</Button>
-                <h2 className="page__title">Execute Simulated Buy Position</h2>
+        <div className="page paper-trade-container">
+            {/* Header */}
+            <div className="page__header" style={{ alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <Button variant="secondary" onClick={() => navigate('/paper-trade')}>
+                        <ArrowLeft size={16} style={{ marginRight: '6px' }} /> Back to Dashboard
+                    </Button>
+                    <div>
+                        <h2 className="page__title" style={{ margin: 0, fontSize: '1.45rem' }}>
+                            Execute Simulated Buy Position
+                        </h2>
+                        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>
+                            Simulate institutional trading with leverage, margin accounting, and risk management
+                        </p>
+                    </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <div style={{
+                        padding: '0.45rem 0.85rem',
+                        borderRadius: '8px',
+                        background: 'rgba(212, 175, 55, 0.12)',
+                        border: '1px solid rgba(212, 175, 55, 0.3)',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        color: '#ffd700',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.4rem'
+                    }}>
+                        <Coins size={15} />
+                        Available Cash: ₹{accountBalance.available_cash.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                    </div>
+                </div>
             </div>
 
-            {submitError && <div className="alert alert--error">{submitError}</div>}
+            {submitError && (
+                <div className="alert alert--error" style={{ marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                    <span>{submitError}</span>
+                </div>
+            )}
 
             <form onSubmit={handleOrderSubmit} noValidate>
                 <div className="trade-form-layout">
 
-                    {/* ── Left column ───────────────────────────────────────── */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
+                    {/* ── Left Column: Controls & Setup ──────────────────────── */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
 
-                        {/* Trade Setup */}
+                        {/* Trade Product Type Selection */}
                         <Card>
-                            <h3 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: 'var(--space-md)', paddingBottom: 'var(--space-sm)', borderBottom: '1px solid var(--color-border)' }}>
-                                Simulated Trade Setup
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                                <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
+                                    Select Product & Trade Horizon <span className="required-mark">*</span>
+                                </label>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
+                                    Fintech Institutional Margin Modes
+                                </span>
+                            </div>
+
+                            <div className="trade-type-grid">
+                                {TRADE_TYPES.map(t => (
+                                    <div
+                                        key={t.key}
+                                        className={`trade-type-card-btn ${orderForm.trade_type === t.key ? 'active' : ''}`}
+                                        onClick={() => handleTradeTypeSelect(t.key)}
+                                    >
+                                        <div className="type-title">
+                                            {t.key === 'INTRADAY' && <Zap size={14} color="#f59e0b" />}
+                                            {t.key === 'SWING' && <TrendingUp size={14} color="#10b981" />}
+                                            {t.key === 'MTF' && <Scale size={14} color="#38bdf8" />}
+                                            {t.key === 'LONG TERM' && <Shield size={14} color="#a855f7" />}
+                                            <span>{t.name}</span>
+                                        </div>
+                                        <span className="type-badge">{t.badge}</span>
+                                        <div className="type-desc">{t.desc}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </Card>
+
+                        {/* Instrument & Price Setup */}
+                        <Card>
+                            <h3 style={{ fontSize: '0.92rem', fontWeight: 700, marginBottom: '0.85rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                <Target size={16} color="var(--color-gold)" /> Order Specification
                             </h3>
+
                             <div className="form-grid">
                                 {/* Stock Symbol with Autocomplete */}
                                 <div className="form-group stock-autocomplete-wrapper" style={{ position: 'relative' }}>
                                     <label htmlFor="stock_name" className="form-label">
-                                        Stock Symbol <span className="required-mark"> *</span>
+                                        Stock Symbol <span className="required-mark">*</span>
                                     </label>
                                     <div style={{ position: 'relative' }}>
                                         <input
@@ -197,14 +408,12 @@ export default function OpenPaperTrade() {
                                             value={orderForm.stock_name}
                                             onChange={handleStockInput}
                                             onFocus={() => stockSuggestions.length > 0 && setShowSuggestions(true)}
-                                            placeholder="Search company or symbol..."
+                                            placeholder="Search e.g. TATASTEEL, RELIANCE..."
                                             autoComplete="off"
                                             className={`form-input${errors.stock_name ? ' form-input--error' : ''}`}
-                                            style={{ paddingRight: isSearchingStock ? '2.5rem' : undefined }}
+                                            style={{ paddingRight: isSearchingStock ? '2.5rem' : undefined, textTransform: 'uppercase' }}
                                         />
-                                        {isSearchingStock && (
-                                            <div className="stock-search-spinner" />
-                                        )}
+                                        {isSearchingStock && <div className="stock-search-spinner" />}
                                     </div>
                                     {errors.stock_name && <p className="form-error">{errors.stock_name}</p>}
 
@@ -225,175 +434,409 @@ export default function OpenPaperTrade() {
                                         </div>
                                     )}
                                 </div>
+
+                                {/* Leverage Multiplier */}
                                 <div className="form-group">
-                                    <label className="form-label">Portfolio Category</label>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-sm)' }}>
-                                        {['TRADING', 'INVESTMENT'].map(opt => (
-                                            <label key={opt} style={{
-                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                gap: '0.4rem', padding: '0.55rem',
-                                                borderRadius: 'var(--radius-sm)',
-                                                border: `2px solid ${orderForm.holding_type === opt ? 'var(--color-primary)' : 'var(--color-border)'}`,
-                                                background: orderForm.holding_type === opt ? 'var(--color-primary-soft)' : 'transparent',
-                                                cursor: 'pointer', fontWeight: 600,
-                                                color: orderForm.holding_type === opt ? 'var(--color-primary)' : 'var(--color-text-muted)',
-                                                fontSize: 'var(--font-size-sm)', transition: 'all var(--transition)',
-                                            }}>
-                                                <input type="radio" id="holding_type" name="holding_type" value={opt}
-                                                    checked={orderForm.holding_type === opt}
-                                                    onChange={handleChange}
-                                                    style={{ display: 'none' }} />
-                                                {opt === 'TRADING' ? 'Active Trading' : 'Long-Term'}
-                                            </label>
-                                        ))}
+                                    <label className="form-label">
+                                        Leverage Multiplier {isLeveraged && <span className="required-mark">*</span>}
+                                    </label>
+                                    {orderForm.trade_type === 'INTRADAY' ? (
+                                        <div className="leverage-pills-container">
+                                            {INTRADAY_LEVERAGE_OPTS.map(l => (
+                                                <button
+                                                    key={l}
+                                                    type="button"
+                                                    className={`leverage-pill-btn ${orderForm.leverage === String(l) ? 'active' : ''}`}
+                                                    onClick={() => setOrderForm(prev => ({ ...prev, leverage: String(l) }))}
+                                                >
+                                                    {l}x
+                                                </button>
+                                            ))}
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="5"
+                                                step="1"
+                                                value={orderForm.leverage}
+                                                onChange={(e) => setOrderForm(prev => ({ ...prev, leverage: e.target.value }))}
+                                                placeholder="Custom"
+                                                style={{ width: '75px', padding: '0.35rem 0.5rem', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', fontSize: '0.82rem' }}
+                                            />
+                                        </div>
+                                    ) : orderForm.trade_type === 'MTF' ? (
+                                        <div className="leverage-pills-container">
+                                            {MTF_LEVERAGE_OPTS.map(l => (
+                                                <button
+                                                    key={l}
+                                                    type="button"
+                                                    className={`leverage-pill-btn ${orderForm.leverage === String(l) ? 'active' : ''}`}
+                                                    onClick={() => setOrderForm(prev => ({ ...prev, leverage: String(l) }))}
+                                                >
+                                                    {l}x
+                                                </button>
+                                            ))}
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="4"
+                                                step="0.5"
+                                                value={orderForm.leverage}
+                                                onChange={(e) => setOrderForm(prev => ({ ...prev, leverage: e.target.value }))}
+                                                placeholder="Custom"
+                                                style={{ width: '75px', padding: '0.35rem 0.5rem', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', fontSize: '0.82rem' }}
+                                            />
+                                        </div>
+                                    ) : (
+                                        <div className="leverage-locked-box">
+                                            <Lock size={13} />
+                                            <span>1x (100% Cash Delivery — No Leverage)</span>
+                                        </div>
+                                    )}
+                                    {errors.leverage && <p className="form-error">{errors.leverage}</p>}
+                                </div>
+                            </div>
+
+                            <div className="form-grid" style={{ marginTop: '0.75rem' }}>
+                                <Input
+                                    id="entry_price"
+                                    label="Stock Price (CMP / Entry ₹)"
+                                    type="number"
+                                    step="0.05"
+                                    value={orderForm.entry_price}
+                                    onChange={handleChange}
+                                    placeholder="e.g. 400.00"
+                                    error={errors.entry_price}
+                                    required
+                                />
+                                <Input
+                                    id="quantity"
+                                    label="Number of Shares (Qty)"
+                                    type="number"
+                                    min="1"
+                                    value={orderForm.quantity}
+                                    onChange={handleChange}
+                                    placeholder="100"
+                                    error={errors.quantity}
+                                    required
+                                />
+                                <Input
+                                    id="target"
+                                    label="Profit Target ₹ (Optional)"
+                                    type="number"
+                                    step="0.05"
+                                    value={orderForm.target}
+                                    onChange={handleChange}
+                                    placeholder="e.g. 420.00"
+                                />
+                                <Input
+                                    id="stop_loss"
+                                    label="Stop Loss ₹ (Optional)"
+                                    type="number"
+                                    step="0.05"
+                                    value={orderForm.stop_loss}
+                                    onChange={handleChange}
+                                    placeholder="e.g. 390.00"
+                                />
+                            </div>
+
+                            {/* ── Finance Background Designer: Margin & Capital Breakdown ── */}
+                            <div className="finance-breakdown-card">
+                                <div className="finance-breakdown-card__header">
+                                    <h4 className="finance-breakdown-card__title">
+                                        <Scale size={16} /> Capital & Margin Architecture
+                                    </h4>
+                                    <span className="finance-breakdown-card__tag">
+                                        {orderForm.trade_type} • {leverage}x Buying Power
+                                    </span>
+                                </div>
+
+                                {/* Adjusted Share Price Hero Banner */}
+                                <div className="adjusted-price-banner">
+                                    <div className="adjusted-price-banner__left">
+                                        <span className="adjusted-price-banner__label">
+                                            {isLeveraged ? 'Effective Margin Price / Share' : 'Cash Delivery Price / Share'}
+                                        </span>
+                                        <span className="adjusted-price-banner__sub">
+                                            {isLeveraged 
+                                                ? `Stock CMP is ₹${entryPrice > 0 ? entryPrice.toFixed(2) : '0.00'}. With ${leverage}x leverage, you only put up ₹${adjustedSharePrice.toFixed(2)} per share!`
+                                                : 'Standard 1x Delivery — 100% equity funding required.'}
+                                        </span>
+                                    </div>
+                                    <div className="adjusted-price-banner__price">
+                                        ₹{adjustedSharePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        <span className="adjusted-price-banner__unit">/ share</span>
+                                    </div>
+                                </div>
+
+                                {/* Capital Allocation Split Bar */}
+                                <div>
+                                    <div className="capital-split-bar">
+                                        <div 
+                                            className="capital-split-bar__user" 
+                                            style={{ width: `${userPct}%` }} 
+                                            title={`Your Capital: ₹${marginRequired.toFixed(2)} (${userPct}%)`}
+                                        />
+                                        <div 
+                                            className="capital-split-bar__broker" 
+                                            style={{ width: `${brokerPct}%` }} 
+                                            title={`Broker Funding: ₹${brokerFunding.toFixed(2)} (${brokerPct}%)`}
+                                        />
+                                    </div>
+
+                                    <div className="capital-split-legend">
+                                        <div className="capital-split-legend__item">
+                                            <span className="capital-split-legend__dot capital-split-legend__dot--user" />
+                                            <span>
+                                                <strong>Your Capital (Margin):</strong> ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({userPct}%)
+                                            </span>
+                                        </div>
+                                        <div className="capital-split-legend__item">
+                                            <span className="capital-split-legend__dot capital-split-legend__dot--broker" />
+                                            <span>
+                                                <strong>Broker Margin Given:</strong> ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({brokerPct}%)
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Financial Summary Cells */}
+                                <div className="finance-metrics-grid">
+                                    <div className="finance-metric-cell">
+                                        <div className="finance-metric-cell__label">Total Order Value</div>
+                                        <div className="finance-metric-cell__val">
+                                            ₹{totalExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </div>
+                                        <div className="finance-metric-cell__sub">Total Buying Exposure</div>
+                                    </div>
+
+                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #f59e0b' }}>
+                                        <div className="finance-metric-cell__label">Your Cash Invested</div>
+                                        <div className="finance-metric-cell__val" style={{ color: '#ffd700' }}>
+                                            ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </div>
+                                        <div className="finance-metric-cell__sub">Deducted from virtual balance</div>
+                                    </div>
+
+                                    <div className="finance-metric-cell" style={{ borderLeft: '3px solid #38bdf8' }}>
+                                        <div className="finance-metric-cell__label">Broker Funding</div>
+                                        <div className="finance-metric-cell__val" style={{ color: '#38bdf8' }}>
+                                            ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </div>
+                                        <div className="finance-metric-cell__sub">Funded via {orderForm.trade_type}</div>
+                                    </div>
+
+                                    <div className="finance-metric-cell" style={{ borderLeft: `3px solid ${hasEnoughMargin ? '#10b981' : '#ef4444'}` }}>
+                                        <div className="finance-metric-cell__label">Cash Margin Status</div>
+                                        <div className="finance-metric-cell__val" style={{ color: hasEnoughMargin ? '#34d399' : '#f87171', fontSize: '0.85rem' }}>
+                                            {hasEnoughMargin ? '✓ Margin Approved' : '✕ Insufficient Funds'}
+                                        </div>
+                                        <div className="finance-metric-cell__sub">
+                                            {hasEnoughMargin 
+                                                ? `Remaining: ₹${remainingCashAfterTrade.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+                                                : `Short by: ₹${(marginRequired - accountBalance.available_cash).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </Card>
 
-                        {/* Price Details */}
+                        {/* Strategy, Thesis & Conviction */}
                         <Card>
-                            <h3 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: 'var(--space-md)', paddingBottom: 'var(--space-sm)', borderBottom: '1px solid var(--color-border)' }}>
-                                Price Details
-                            </h3>
-                            <div className="form-grid">
-                                <Input id="entry_price" label="Entry Price ₹" type="number"
-                                    value={orderForm.entry_price} onChange={handleChange}
-                                    placeholder="0.00" error={errors.entry_price} required />
-                                <Input id="quantity" label="Quantity" type="number"
-                                    value={orderForm.quantity} onChange={handleChange}
-                                    placeholder="0" error={errors.quantity} required />
-                                <Input id="target" label="Target ₹" type="number"
-                                    value={orderForm.target} onChange={handleChange} placeholder="Optional exit target" />
-                                <Input id="stop_loss" label="Stop Loss ₹" type="number"
-                                    value={orderForm.stop_loss} onChange={handleChange} placeholder="Optional protective stop" />
-                                <Input id="trade_date" label="Execution Date" type="date"
-                                    value={orderForm.trade_date} onChange={handleChange} required />
-                            </div>
-                        </Card>
-
-                        {/* Strategy & Conviction */}
-                        <Card>
-                            <h3 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: 'var(--space-md)', paddingBottom: 'var(--space-sm)', borderBottom: '1px solid var(--color-border)' }}>
-                                Strategy & Thesis
+                            <h3 style={{ fontSize: '0.92rem', fontWeight: 700, marginBottom: '0.85rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
+                                Strategy & Conviction Thesis
                             </h3>
 
                             <div className="form-group">
-                                <label htmlFor="strategy" className="form-label">
-                                    Strategy / Setup Used
-                                </label>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-sm)' }}>
+                                <label className="form-label">Strategy / Setup Used</label>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                                     {STRATEGY_OPTIONS.map(s => (
-                                        <button key={s} type="button"
+                                        <button 
+                                            key={s} 
+                                            type="button"
                                             onClick={() => setOrderForm(prev => ({ ...prev, strategy: s }))}
                                             style={{
-                                                padding: '0.3rem 0.75rem',
-                                                borderRadius: 'var(--radius-sm)',
+                                                padding: '0.35rem 0.75rem',
+                                                borderRadius: '8px',
                                                 border: `1.5px solid ${orderForm.strategy === s ? 'var(--color-primary)' : 'var(--color-border)'}`,
                                                 background: orderForm.strategy === s ? 'var(--color-primary-soft)' : 'transparent',
-                                                color: orderForm.strategy === s ? 'var(--color-primary)' : 'var(--color-text-muted)',
-                                                fontWeight: 500, fontSize: 'var(--font-size-sm)',
-                                                cursor: 'pointer', transition: 'all var(--transition)',
-                                            }}>{s}</button>
+                                                color: orderForm.strategy === s ? 'var(--color-primary)' : 'var(--color-text-dim)',
+                                                fontWeight: 600, 
+                                                fontSize: '0.8rem',
+                                                cursor: 'pointer',
+                                                transition: 'all 0.15s ease'
+                                            }}
+                                        >
+                                            {s}
+                                        </button>
                                     ))}
                                 </div>
                             </div>
 
-                            {/* Conviction slider */}
-                            <div className="form-group" style={{ marginTop: 'var(--space-md)' }}>
-                                <label htmlFor="conviction_level" className="form-label">
-                                    Conviction Level — <strong style={{ color: 'var(--color-primary)' }}>{orderForm.conviction_level}/10</strong>
-                                </label>
-                                <input id="conviction_level" type="range" min="1" max="10" step="1"
-                                    value={orderForm.conviction_level} onChange={handleChange}
-                                    style={{ width: '100%', accentColor: 'var(--color-primary)' }} />
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                                    <span>1 — Experimental</span><span>10 — High Conviction</span>
+                            <div className="form-grid" style={{ marginTop: '0.75rem' }}>
+                                <div className="form-group">
+                                    <label htmlFor="conviction_level" className="form-label">
+                                        Conviction Level — <strong style={{ color: 'var(--color-primary)' }}>{orderForm.conviction_level}/10</strong>
+                                    </label>
+                                    <input 
+                                        id="conviction_level" 
+                                        type="range" 
+                                        min="1" 
+                                        max="10" 
+                                        step="1"
+                                        value={orderForm.conviction_level} 
+                                        onChange={handleChange}
+                                        style={{ width: '100%', accentColor: 'var(--color-primary)' }} 
+                                    />
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
+                                        <span>1 — Experimental</span>
+                                        <span>5 — Moderate</span>
+                                        <span>10 — High Conviction</span>
+                                    </div>
                                 </div>
+
+                                <Input
+                                    id="trade_date"
+                                    label="Execution Date"
+                                    type="date"
+                                    value={orderForm.trade_date}
+                                    onChange={handleChange}
+                                    required
+                                />
                             </div>
 
-                            {/* Notes */}
-                            <div className="form-group" style={{ marginTop: 'var(--space-md)' }}>
+                            <div className="form-group" style={{ marginTop: '0.75rem' }}>
                                 <label htmlFor="notes" className="form-label">
-                                    Pre-Trade Thesis & Notes (Why this stock now?)
+                                    Pre-Trade Thesis & Trigger (Why this trade now?)
                                 </label>
-                                <textarea id="notes" className="form-input"
-                                    value={orderForm.notes} onChange={handleChange}
-                                    placeholder="Write down your conviction, technical triggers, support/resistance levels, or fundamental news..."
-                                    rows={3} />
+                                <textarea 
+                                    id="notes" 
+                                    className="form-input"
+                                    value={orderForm.notes} 
+                                    onChange={handleChange}
+                                    placeholder="Write your technical setup, breakout pattern, risk catalyst, or quarterly earnings trigger..."
+                                    rows={2} 
+                                />
                             </div>
                         </Card>
                     </div>
 
-                    {/* ── Right column — Live Preview ───────────────────────── */}
+                    {/* ── Right Column: Live Institutional Preview ─────────────── */}
                     <div className="trade-form-preview">
                         <Card>
-                            <h3 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: 'var(--space-md)', paddingBottom: 'var(--space-sm)', borderBottom: '1px solid var(--color-border)' }}>
-                                Paper Trade Preview
+                            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.85rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                <Rocket size={16} color="var(--color-gold)" /> Order Execution Preview
                             </h3>
-                            <dl className="detail-list">
-                                <dt>Symbol</dt>
-                                <dd style={{ fontWeight: 700 }}>{orderForm.stock_name.toUpperCase() || '—'}</dd>
 
-                                <dt>Category</dt>
-                                <dd><span className="badge badge--yellow">{orderForm.holding_type}</span></dd>
+                            <dl className="detail-list" style={{ gap: '0.5rem', fontSize: '0.85rem' }}>
+                                <dt>Stock Symbol</dt>
+                                <dd style={{ fontWeight: 800, color: '#ffffff' }}>
+                                    {orderForm.stock_name ? orderForm.stock_name.toUpperCase() : '—'}
+                                </dd>
 
-                                <dt>Entry</dt>
-                                <dd>{entryPrice ? `₹${entryPrice.toLocaleString()}` : '—'}</dd>
+                                <dt>Product Type</dt>
+                                <dd>
+                                    <span className="badge badge--yellow" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                                        {orderForm.trade_type} {isLeveraged ? `(${leverage}x)` : ''}
+                                    </span>
+                                </dd>
 
-                                <dt>Qty</dt>
-                                <dd>{qty || '—'}</dd>
+                                <dt>Stock Price (CMP)</dt>
+                                <dd>₹{entryPrice ? entryPrice.toFixed(2) : '0.00'}</dd>
 
-                                <dt>Target</dt>
-                                <dd style={{ color: 'var(--color-success)' }}>{target ? `₹${target.toLocaleString()}` : '—'}</dd>
+                                <dt>Quantity</dt>
+                                <dd>{qty || '0'} shares</dd>
 
-                                <dt>Stop Loss</dt>
-                                <dd style={{ color: 'var(--color-danger)' }}>{stopLoss ? `₹${stopLoss.toLocaleString()}` : '—'}</dd>
+                                <dt>Effective Price / Sh</dt>
+                                <dd style={{ fontWeight: 700, color: '#ffd700' }}>
+                                    ₹{adjustedSharePrice ? adjustedSharePrice.toFixed(2) : '0.00'}
+                                </dd>
 
-                                <dt>Date</dt>
-                                <dd>{orderForm.trade_date || '—'}</dd>
+                                <dt style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.4rem' }}>Total Position Value</dt>
+                                <dd style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.4rem', fontWeight: 700 }}>
+                                    ₹{totalExposure.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </dd>
+
+                                <dt style={{ color: '#ffd700', fontWeight: 600 }}>Your Margin Required</dt>
+                                <dd style={{ color: '#ffd700', fontWeight: 800, fontSize: '0.95rem' }}>
+                                    ₹{marginRequired.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </dd>
+
+                                <dt style={{ color: '#38bdf8' }}>Broker Funded</dt>
+                                <dd style={{ color: '#38bdf8', fontWeight: 600 }}>
+                                    ₹{brokerFunding.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </dd>
                             </dl>
 
-                            {(maxProfit || maxLoss) && (
-                                <div style={{ marginTop: 'var(--space-md)', paddingTop: 'var(--space-md)', borderTop: '1px solid var(--color-border)' }}>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-sm)', marginBottom: 'var(--space-sm)' }}>
-                                        {maxProfit && (
-                                            <div style={{ background: 'var(--color-success-soft)', borderRadius: 'var(--radius-sm)', padding: 'var(--space-sm)', textAlign: 'center' }}>
-                                                <div style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>Max Profit</div>
-                                                <div style={{ fontWeight: 700, color: 'var(--color-success)', fontSize: '0.9rem' }}>₹{maxProfit}</div>
+                            {/* Leveraged P&L & Target / Stop Loss Impact */}
+                            {(maxProfitVal > 0 || maxLossVal > 0) && (
+                                <div style={{ marginTop: '0.85rem', paddingTop: '0.85rem', borderTop: '1px solid var(--color-border)' }}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                                        {maxProfitVal > 0 && (
+                                            <div style={{ background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', padding: '0.6rem', textAlign: 'center' }}>
+                                                <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Max Target Profit</div>
+                                                <div style={{ fontWeight: 800, color: '#34d399', fontSize: '0.92rem' }}>
+                                                    +₹{maxProfitVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                                </div>
+                                                {leveragedProfitRoiPct && (
+                                                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#34d399' }}>
+                                                        +{leveragedProfitRoiPct}% on margin
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
-                                        {maxLoss && (
-                                            <div style={{ background: 'var(--color-danger-soft)', borderRadius: 'var(--radius-sm)', padding: 'var(--space-sm)', textAlign: 'center' }}>
-                                                <div style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>Max Loss</div>
-                                                <div style={{ fontWeight: 700, color: 'var(--color-danger)', fontSize: '0.9rem' }}>₹{maxLoss}</div>
+                                        {maxLossVal > 0 && (
+                                            <div style={{ background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '8px', padding: '0.6rem', textAlign: 'center' }}>
+                                                <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Max Protective Risk</div>
+                                                <div style={{ fontWeight: 800, color: '#f87171', fontSize: '0.92rem' }}>
+                                                    -₹{maxLossVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                                </div>
+                                                {leveragedLossRoiPct && (
+                                                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#f87171' }}>
+                                                        -{leveragedLossRoiPct}% on margin
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                     </div>
                                     {rr && (
-                                        <div style={{ textAlign: 'center', fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)' }}>
-                                            Risk:Reward = <strong style={{ color: 'var(--color-primary)' }}>1 : {rr}</strong>
+                                        <div style={{ textAlign: 'center', fontSize: '0.8rem', color: 'var(--color-text-dim)', padding: '0.35rem', background: 'rgba(255,255,255,0.03)', borderRadius: '6px' }}>
+                                            Risk : Reward = <strong style={{ color: 'var(--color-gold)' }}>1 : {rr}</strong>
                                         </div>
                                     )}
                                 </div>
                             )}
 
-                            <div style={{ marginTop: 'var(--space-md)' }}>
-                                <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)', marginBottom: 'var(--space-xs)' }}>
-                                    Conviction: {orderForm.conviction_level}/10
+                            {/* Conviction Bar */}
+                            <div style={{ marginTop: '0.85rem' }}>
+                                <div style={{ fontSize: '0.78rem', color: 'var(--color-text-dim)', marginBottom: '0.25rem', display: 'flex', justifyContent: 'space-between' }}>
+                                    <span>Conviction Rating</span>
+                                    <strong>{orderForm.conviction_level}/10</strong>
                                 </div>
-                                <div style={{ height: 8, borderRadius: 4, background: 'var(--color-border)', overflow: 'hidden' }}>
-                                    <div style={{ height: '100%', width: `${(Number(orderForm.conviction_level) / 10) * 100}%`, background: 'var(--color-primary)', borderRadius: 4, transition: 'width 0.3s ease' }} />
+                                <div style={{ height: 6, borderRadius: 3, background: 'var(--color-border)', overflow: 'hidden' }}>
+                                    <div style={{ height: '100%', width: `${(Number(orderForm.conviction_level) / 10) * 100}%`, background: 'var(--color-primary)', borderRadius: 3, transition: 'width 0.3s ease' }} />
                                 </div>
                             </div>
                         </Card>
 
-                        <Button type="submit" variant="primary" disabled={submitting}
-                            style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem' }}>
-                            {submitting ? 'Placing Order…' : <><Rocket size={16} style={{marginRight:'6px'}}/> Execute Simulated Order</>}
+                        {/* Order Placement Action Buttons */}
+                        <Button 
+                            type="submit" 
+                            variant="primary" 
+                            disabled={submitting || (!hasEnoughMargin && marginRequired > 0)}
+                            style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem', fontWeight: 700 }}
+                        >
+                            {submitting 
+                                ? 'Executing Order…' 
+                                : <><Rocket size={16} style={{ marginRight: '6px' }} /> Execute {orderForm.trade_type} Order</>}
                         </Button>
-                        <Button type="button" variant="secondary" onClick={() => navigate('/paper-trade')} disabled={submitting}
-                            style={{ width: '100%' }}>
+
+                        <Button 
+                            type="button" 
+                            variant="secondary" 
+                            onClick={() => navigate('/paper-trade')} 
+                            disabled={submitting}
+                            style={{ width: '100%' }}
+                        >
                             Cancel
                         </Button>
                     </div>

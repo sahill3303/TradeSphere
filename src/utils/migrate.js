@@ -90,6 +90,10 @@ export const runMigrations = async () => {
                 admin_id INT NOT NULL,
                 stock_name VARCHAR(255) NOT NULL,
                 holding_type VARCHAR(50) DEFAULT 'TRADING',
+                trade_type VARCHAR(50) DEFAULT 'SWING',
+                leverage DECIMAL(5,2) DEFAULT 1.00,
+                margin_used DECIMAL(15,2) DEFAULT NULL,
+                broker_funding DECIMAL(15,2) DEFAULT NULL,
                 entry_price DECIMAL(15,2) NOT NULL,
                 quantity INT NOT NULL,
                 target DECIMAL(15,2) DEFAULT NULL,
@@ -110,6 +114,32 @@ export const runMigrations = async () => {
                 FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
             )
         `);
+
+        // Check if paper_trades needs new columns: trade_type, leverage, margin_used, broker_funding
+        try {
+            const [ptCols] = await db.query(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'paper_trades'`
+            );
+            const ptColNames = ptCols.map(c => c.COLUMN_NAME.toLowerCase());
+            if (!ptColNames.includes('trade_type')) {
+                console.log('Migrating: Adding trade_type column to paper_trades...');
+                await db.query(`ALTER TABLE paper_trades ADD COLUMN trade_type VARCHAR(50) DEFAULT 'SWING'`);
+            }
+            if (!ptColNames.includes('leverage')) {
+                console.log('Migrating: Adding leverage column to paper_trades...');
+                await db.query(`ALTER TABLE paper_trades ADD COLUMN leverage DECIMAL(5,2) DEFAULT 1.00`);
+            }
+            if (!ptColNames.includes('margin_used')) {
+                console.log('Migrating: Adding margin_used column to paper_trades...');
+                await db.query(`ALTER TABLE paper_trades ADD COLUMN margin_used DECIMAL(15,2) DEFAULT NULL`);
+            }
+            if (!ptColNames.includes('broker_funding')) {
+                console.log('Migrating: Adding broker_funding column to paper_trades...');
+                await db.query(`ALTER TABLE paper_trades ADD COLUMN broker_funding DECIMAL(15,2) DEFAULT NULL`);
+            }
+        } catch (e) {
+            console.error('paper_trades column migration notice:', e.message);
+        }
         console.log('✅ Paper Trading tables verified.');
 
         // 4. Clean up any orphaned watchlist symbols (symbols with no matching category)

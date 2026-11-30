@@ -20,9 +20,13 @@ export const getAccountSummary = async (req, res) => {
         const adminId = req.user.id;
         const account = await ensureAccount(adminId);
 
-        // Compute invested capital in OPEN trades
+        // Compute invested capital, total position exposure, and broker funding in OPEN trades
         const [[openSummary]] = await db.query(
-            `SELECT COUNT(*) as count, IFNULL(SUM(entry_price * quantity), 0) as invested 
+            `SELECT 
+                COUNT(*) as count, 
+                IFNULL(SUM(IFNULL(margin_used, entry_price * quantity)), 0) as invested,
+                IFNULL(SUM(entry_price * quantity), 0) as total_exposure,
+                IFNULL(SUM(IFNULL(broker_funding, 0)), 0) as total_broker_funding
              FROM paper_trades WHERE admin_id = ? AND status = 'OPEN'`,
             [adminId]
         );
@@ -40,6 +44,8 @@ export const getAccountSummary = async (req, res) => {
                 available_cash: Number(account.virtual_balance),
                 total_added_capital: Number(account.total_added_capital),
                 invested_capital: Number(openSummary.invested),
+                total_exposure: Number(openSummary.total_exposure),
+                total_broker_funding: Number(openSummary.total_broker_funding),
                 open_trades_count: Number(openSummary.count),
                 closed_trades_count: Number(closedSummary.count),
                 realized_pnl: Number(closedSummary.totalRealizedPnl),
@@ -108,6 +114,8 @@ export const openPaperTrade = async (req, res) => {
         const {
             stock_name,
             holding_type, // 'TRADING' or 'INVESTMENT'
+            trade_type = 'SWING', // 'INTRADAY', 'SWING', 'MTF', 'LONG TERM'
+            leverage = 1,
             entry_price,
             quantity,
             target,
@@ -128,31 +136,52 @@ export const openPaperTrade = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Entry Price and Quantity must be greater than zero' });
         }
 
-        const totalCost = Number((price * qty).toFixed(2));
+        // Standardize Trade Type & Holding Type
+        const cleanTradeType = ['INTRADAY', 'SWING', 'MTF', 'LONG TERM'].includes(trade_type) ? trade_type : 'SWING';
+        const finalHoldingType = cleanTradeType === 'LONG TERM' ? 'INVESTMENT' : (holding_type || 'TRADING');
+
+        // Leverage handling:
+        // SWING and LONG TERM are cash delivery (1x)
+        // INTRADAY can have up to 5x (or user chosen >= 1)
+        // MTF can have up to 4x (or user chosen >= 1)
+        let lev = 1;
+        if (cleanTradeType === 'INTRADAY' || cleanTradeType === 'MTF') {
+            lev = Math.max(1, Number(leverage) || 1);
+        }
+
+        const totalCost = Number((price * qty).toFixed(2)); // Total Position Exposure
+        const marginUsed = Number((totalCost / lev).toFixed(2)); // Capital required from user's wallet
+        const brokerFunding = Number((totalCost - marginUsed).toFixed(2)); // Capital funded by broker
+
         const account = await ensureAccount(adminId);
 
-        if (Number(account.virtual_balance) < totalCost) {
+        if (Number(account.virtual_balance) < marginUsed) {
             return res.status(400).json({
                 success: false,
-                message: `Insufficient virtual cash balance (Available: ₹${Number(account.virtual_balance).toLocaleString('en-IN')}, Required: ₹${totalCost.toLocaleString('en-IN')}). Please add funds using the '+ Add Funds' button.`
+                message: `Insufficient virtual cash margin (Available: ₹${Number(account.virtual_balance).toLocaleString('en-IN')}, Required Margin: ₹${marginUsed.toLocaleString('en-IN')} for ${cleanTradeType} ${lev}x). Please add funds or reduce quantity.`
             });
         }
 
-        // Deduct from balance
-        const newBalance = Number(account.virtual_balance) - totalCost;
+        // Deduct only margin_used from virtual cash
+        const newBalance = Number((Number(account.virtual_balance) - marginUsed).toFixed(2));
         await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [newBalance, adminId]);
 
         // Insert trade
         const [result] = await db.query(
             `INSERT INTO paper_trades (
-                admin_id, stock_name, holding_type, entry_price, quantity,
+                admin_id, stock_name, holding_type, trade_type, leverage,
+                margin_used, broker_funding, entry_price, quantity,
                 target, stop_loss, strategy, conviction_level, notes,
                 trade_date, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')`,
             [
                 adminId,
                 stock_name.trim().toUpperCase(),
-                holding_type || 'TRADING',
+                finalHoldingType,
+                cleanTradeType,
+                lev,
+                marginUsed,
+                brokerFunding,
                 price,
                 qty,
                 target ? Number(target) : null,
@@ -166,8 +195,12 @@ export const openPaperTrade = async (req, res) => {
 
         res.status(201).json({
             success: true,
-            message: `${holding_type === 'INVESTMENT' ? 'Investment' : 'Paper Trade'} position opened successfully`,
-            trade_id: result.insertId
+            message: `${cleanTradeType} position opened with ${lev}x leverage (Margin Invested: ₹${marginUsed.toLocaleString('en-IN')}, Broker Funded: ₹${brokerFunding.toLocaleString('en-IN')})`,
+            trade_id: result.insertId,
+            margin_used: marginUsed,
+            broker_funding: brokerFunding,
+            total_cost: totalCost,
+            adjusted_price: Number((price / lev).toFixed(2))
         });
     } catch (error) {
         console.error('openPaperTrade error:', error);
@@ -203,13 +236,20 @@ export const exitPaperTrade = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Trade is already closed' });
         }
 
-        // Buy side only: PnL = (Exit Price - Entry Price) * Quantity
-        const realizedPnl = Number(((exitP - Number(trade.entry_price)) * Number(trade.quantity)).toFixed(2));
-        const returnedCash = Number((exitP * Number(trade.quantity)).toFixed(2));
+        const price = Number(trade.entry_price);
+        const qty = Number(trade.quantity);
+        const marginUsed = trade.margin_used !== null ? Number(trade.margin_used) : Number((price * qty).toFixed(2));
+        
+        // Realized P&L = (Exit Price - Entry Price) * Quantity
+        const realizedPnl = Number(((exitP - price) * qty).toFixed(2));
+
+        // In leveraged trading, the broker loan is settled and the trader receives:
+        // Cash Returned = Margin Used + Realized P&L (floored at 0 if loss wiped out margin)
+        const returnedCash = Math.max(0, Number((marginUsed + realizedPnl).toFixed(2)));
 
         // Add funds back to account
         const account = await ensureAccount(adminId);
-        const updatedBalance = Number(account.virtual_balance) + returnedCash;
+        const updatedBalance = Number((Number(account.virtual_balance) + returnedCash).toFixed(2));
         await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [updatedBalance, adminId]);
 
         // Mark trade closed
@@ -229,7 +269,8 @@ export const exitPaperTrade = async (req, res) => {
         res.json({
             success: true,
             message: `Trade closed. Realized P&L: ₹${realizedPnl.toLocaleString('en-IN')}`,
-            realized_pnl: realizedPnl
+            realized_pnl: realizedPnl,
+            returned_cash: returnedCash
         });
     } catch (error) {
         console.error('exitPaperTrade error:', error);
@@ -252,11 +293,11 @@ export const deletePaperTrade = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Trade not found' });
         }
 
-        // If trade was open, restore the initial capital investment
+        // If trade was open, restore the initial margin investment
         if (trade.status === 'OPEN') {
-            const refund = Number((Number(trade.entry_price) * Number(trade.quantity)).toFixed(2));
+            const marginUsed = trade.margin_used !== null ? Number(trade.margin_used) : Number((Number(trade.entry_price) * Number(trade.quantity)).toFixed(2));
             const account = await ensureAccount(adminId);
-            const updatedBalance = Number(account.virtual_balance) + refund;
+            const updatedBalance = Number((Number(account.virtual_balance) + marginUsed).toFixed(2));
             await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [updatedBalance, adminId]);
         }
 
@@ -274,22 +315,56 @@ export const updatePaperTradeCategory = async (req, res) => {
     try {
         const adminId = req.user.id;
         const { id } = req.params;
-        const { holding_type } = req.body;
+        const { holding_type, trade_type } = req.body;
 
-        if (!holding_type || !['TRADING', 'INVESTMENT'].includes(holding_type)) {
-            return res.status(400).json({ success: false, message: 'Invalid holding type' });
-        }
-
-        const [result] = await db.query(
-            `UPDATE paper_trades SET holding_type = ? WHERE trade_id = ? AND admin_id = ?`,
-            [holding_type, id, adminId]
+        const [[trade]] = await db.query(
+            `SELECT * FROM paper_trades WHERE trade_id = ? AND admin_id = ?`,
+            [id, adminId]
         );
 
-        if (result.affectedRows === 0) {
+        if (!trade) {
             return res.status(404).json({ success: false, message: 'Trade not found' });
         }
 
-        res.json({ success: true, message: `Position switched to ${holding_type === 'INVESTMENT' ? 'Long-Term Investment' : 'Active Trading'}` });
+        const newHoldingType = holding_type || (trade.holding_type === 'INVESTMENT' ? 'TRADING' : 'INVESTMENT');
+        let newTradeType = trade_type || (newHoldingType === 'INVESTMENT' ? 'LONG TERM' : 'SWING');
+        let newLeverage = trade.leverage;
+        let newMarginUsed = trade.margin_used;
+        let newBrokerFunding = trade.broker_funding;
+
+        // If converting to Long-Term delivery or Swing, leverage becomes 1.00
+        if (newHoldingType === 'INVESTMENT' || newTradeType === 'LONG TERM' || newTradeType === 'SWING') {
+            const totalPositionCost = Number((Number(trade.entry_price) * Number(trade.quantity)).toFixed(2));
+            const currentMargin = trade.margin_used !== null ? Number(trade.margin_used) : totalPositionCost;
+            const fundingToClear = Number((totalPositionCost - currentMargin).toFixed(2));
+
+            if (fundingToClear > 0) {
+                const account = await ensureAccount(adminId);
+                if (Number(account.virtual_balance) < fundingToClear) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Cannot convert to Cash Delivery: additional capital of ₹${fundingToClear.toLocaleString('en-IN')} required to clear broker leverage funding.`
+                    });
+                }
+                // Deduct remaining funding to convert to 100% cash delivery
+                const newBalance = Number((Number(account.virtual_balance) - fundingToClear).toFixed(2));
+                await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [newBalance, adminId]);
+            }
+
+            newLeverage = 1.00;
+            newMarginUsed = totalPositionCost;
+            newBrokerFunding = 0.00;
+        }
+
+        await db.query(
+            `UPDATE paper_trades SET holding_type = ?, trade_type = ?, leverage = ?, margin_used = ?, broker_funding = ? WHERE trade_id = ? AND admin_id = ?`,
+            [newHoldingType, newTradeType, newLeverage, newMarginUsed, newBrokerFunding, id, adminId]
+        );
+
+        res.json({
+            success: true,
+            message: `Position switched to ${newHoldingType === 'INVESTMENT' ? 'Long-Term Investment' : `${newTradeType} Trading`}`
+        });
     } catch (error) {
         console.error('updatePaperTradeCategory error:', error);
         res.status(500).json({ success: false, message: 'Failed to update category', error: error.message });
