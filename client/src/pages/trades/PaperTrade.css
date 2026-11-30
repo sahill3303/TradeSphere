@@ -608,17 +608,107 @@
 }
 
 .btn-delete-icon {
-    background: transparent;
-    color: #64748b;
-    border: none;
-    padding: 0.4rem;
+    background: rgba(239, 68, 68, 0.08);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    border-radius: 6px;
+    padding: 0.35rem 0.5rem;
     cursor: pointer;
-    transition: color 0.2s ease;
-    font-size: 1.1rem;
+    transition: all 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
 }
 
 .btn-delete-icon:hover {
-    color: #ef4444;
+    background: #ef4444;
+    color: #ffffff;
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.35);
+}
+
+/* ── Clear, Highly Legible Action Buttons ── */
+.pt-action-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.pt-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0.32rem 0.58rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease-in-out;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    text-decoration: none;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+}
+
+.pt-action-btn:hover {
+    transform: translateY(-1px);
+}
+
+.pt-btn-add {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.35);
+    color: #10b981;
+}
+.pt-btn-add:hover {
+    background: #10b981;
+    color: #0b0f19;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+}
+
+.pt-btn-exit {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.35);
+    color: #f59e0b;
+}
+.pt-btn-exit:hover {
+    background: #f59e0b;
+    color: #0b0f19;
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+}
+
+.pt-btn-edit {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.32);
+    color: #38bdf8;
+}
+.pt-btn-edit:hover {
+    background: #38bdf8;
+    color: #0b0f19;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.pt-btn-ledger {
+    background: rgba(129, 140, 248, 0.12);
+    border-color: rgba(129, 140, 248, 0.32);
+    color: #a5b4fc;
+}
+.pt-btn-ledger:hover {
+    background: #818cf8;
+    color: #0b0f19;
+    box-shadow: 0 0 10px rgba(129, 140, 248, 0.35);
+}
+
+.pt-btn-delete {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #f87171;
+}
+.pt-btn-delete:hover {
+    background: #ef4444;
+    color: #ffffff;
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
 }
 
 /* ── Portfolio Allocation Cards & Visual Breakdown ── */

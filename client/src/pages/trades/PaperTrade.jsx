@@ -7,7 +7,7 @@ import {
     Coins, Rocket, Landmark, TrendingUp, TrendingDown, Zap, Target, 
     Shield, Scale, ScrollText, Globe, Plus, X, Trash2, Edit3, 
     History, CheckCircle2, ChevronRight, Sliders, ArrowUpRight, ArrowDownRight, Layers,
-    LayoutGrid, Table as TableIcon
+    LayoutGrid, Table as TableIcon, LogOut
 } from 'lucide-react';
 import './PaperTrade.css';
 
@@ -80,6 +80,10 @@ export default function PaperTrade() {
     // Edit Trade modal state
     const [editModalTrade, setEditModalTrade] = useState(null);
     const [editForm, setEditForm] = useState({
+        entry_price: '',
+        quantity: '',
+        trade_date: '',
+        exit_price: '',
         target: '',
         stop_loss: '',
         strategy: '',
@@ -321,7 +325,19 @@ export default function PaperTrade() {
 
     // Open Edit Trade Modal
     const handleOpenEditModal = (trade) => {
+        let formattedDate = '';
+        const rawDate = trade.trade_date || trade.created_at;
+        if (rawDate) {
+            try {
+                formattedDate = new Date(rawDate).toISOString().split('T')[0];
+            } catch (_) {}
+        }
+
         setEditForm({
+            entry_price: trade.entry_price !== null && trade.entry_price !== undefined ? trade.entry_price : '',
+            quantity: trade.quantity !== null && trade.quantity !== undefined ? trade.quantity : '',
+            trade_date: formattedDate,
+            exit_price: trade.exit_price !== null && trade.exit_price !== undefined ? trade.exit_price : '',
             target: trade.target !== null && trade.target !== undefined ? trade.target : '',
             stop_loss: trade.stop_loss !== null && trade.stop_loss !== undefined ? trade.stop_loss : '',
             strategy: trade.strategy || STRATEGY_OPTIONS[0],
@@ -335,9 +351,25 @@ export default function PaperTrade() {
     const handleEditTradeSubmit = async (e) => {
         e.preventDefault();
         if (!editModalTrade) return;
+
+        const ep = Number(editForm.entry_price);
+        const qty = Number(editForm.quantity);
+        if (isNaN(ep) || ep <= 0) {
+            confirm({ title: 'Invalid Price', message: 'Entry price must be greater than ₹0.', variant: 'danger', alertOnly: true });
+            return;
+        }
+        if (isNaN(qty) || qty <= 0) {
+            confirm({ title: 'Invalid Quantity', message: 'Quantity must be at least 1 share.', variant: 'danger', alertOnly: true });
+            return;
+        }
+
         setEditSubmitting(true);
         try {
             const { data } = await api.patch(`/paper-trades/${editModalTrade.trade_id}`, {
+                entry_price: ep,
+                quantity: qty,
+                trade_date: editForm.trade_date || null,
+                exit_price: editForm.exit_price !== '' && editForm.exit_price !== null ? Number(editForm.exit_price) : null,
                 target: editForm.target !== '' ? Number(editForm.target) : null,
                 stop_loss: editForm.stop_loss !== '' ? Number(editForm.stop_loss) : null,
                 strategy: editForm.strategy,
@@ -766,6 +798,11 @@ export default function PaperTrade() {
                                                 <div className="metric-item-label">{t.status === 'CLOSED' ? 'Exit Price' : 'Current Quote'}</div>
                                                 <div className="metric-item-val" style={{ color: prices[t.stock_name] ? '#38bdf8' : '#e2e8f0' }}>
                                                     ₹{cmp.toFixed(2)}
+                                                    {priceDetails[t.stock_name] && typeof priceDetails[t.stock_name] === 'object' && priceDetails[t.stock_name].percentChange !== undefined && (
+                                                        <span style={{ fontSize: '0.72rem', fontWeight: 600, color: Number(priceDetails[t.stock_name].change) >= 0 ? '#10b981' : '#ef4444', display: 'block' }}>
+                                                            {Number(priceDetails[t.stock_name].change) >= 0 ? '▲' : '▼'} {Math.abs(priceDetails[t.stock_name].percentChange)}%
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                             <div>
@@ -832,43 +869,54 @@ export default function PaperTrade() {
                                         <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
                                             {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                                         </span>
-                                        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
+                                        <div className="pt-action-group">
                                             {t.status === 'OPEN' && (
                                                 <>
                                                     <button 
-                                                        className="table-btn-action"
-                                                        style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.35rem 0.65rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}
+                                                        className="pt-action-btn pt-btn-add"
                                                         onClick={() => handleOpenAddModal(t)}
                                                         title="Add more shares (averaging / pyramiding)"
                                                     >
                                                         <Plus size={13} /> Add
                                                     </button>
                                                     <button 
-                                                        className="table-btn-action btn-exit-trade"
+                                                        className="pt-action-btn pt-btn-exit"
                                                         onClick={() => handleOpenExitModal(t)}
+                                                        title="Book profit / exit position"
                                                     >
-                                                        Book / Exit
+                                                        <LogOut size={13} /> Exit
                                                     </button>
                                                     <button 
-                                                        className="table-btn-action"
-                                                        style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', color: '#e2e8f0', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                        className="pt-action-btn pt-btn-edit"
                                                         onClick={() => handleOpenEditModal(t)}
-                                                        title="Edit target, SL, conviction, strategy"
+                                                        title="Edit price, quantity, target, SL, thesis"
                                                     >
                                                         <Edit3 size={13} /> Edit
                                                     </button>
                                                 </>
                                             )}
+                                            {t.status === 'CLOSED' && (
+                                                <button 
+                                                    className="pt-action-btn pt-btn-edit"
+                                                    onClick={() => handleOpenEditModal(t)}
+                                                    title="Edit closed trade record"
+                                                >
+                                                    <Edit3 size={13} /> Edit
+                                                </button>
+                                            )}
                                             <button 
-                                                className="table-btn-action"
-                                                style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.35rem 0.6rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                className="pt-action-btn pt-btn-ledger"
                                                 onClick={() => handleOpenLedgerModal(t)}
-                                                title="View Tranche History & Details"
+                                                title="View Tranche History & Ledger"
                                             >
                                                 <History size={13} /> Ledger
                                             </button>
-                                            <button className="btn-delete-icon" onClick={() => handleDeleteTrade(t)} title="Delete Record">
-                                                <Trash2 size={15} />
+                                            <button 
+                                                className="pt-action-btn pt-btn-delete"
+                                                onClick={() => handleDeleteTrade(t)} 
+                                                title="Delete practice record"
+                                            >
+                                                <Trash2 size={13} /> Delete
                                             </button>
                                         </div>
                                     </div>
@@ -1081,43 +1129,54 @@ export default function PaperTrade() {
                                                 )}
 
                                                 <td data-label="Actions" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.45rem', flexWrap: 'nowrap' }}>
+                                                    <div className="pt-action-group">
                                                         {t.status === 'OPEN' && (
                                                             <>
                                                                 <button 
-                                                                    className="table-btn-action"
-                                                                    style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.3)', color: '#34d399', padding: '0.32rem 0.55rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}
+                                                                    className="pt-action-btn pt-btn-add"
                                                                     onClick={() => handleOpenAddModal(t)}
                                                                     title="Add Quantity (Pyramiding / Averaging)"
                                                                 >
-                                                                    <Plus size={13} /> Add
+                                                                    <Plus size={12} /> Add
                                                                 </button>
                                                                 <button 
-                                                                    className="table-btn-action btn-exit-trade"
+                                                                    className="pt-action-btn pt-btn-exit"
                                                                     onClick={() => handleOpenExitModal(t)}
+                                                                    title="Book Profit / Exit Position"
                                                                 >
-                                                                    Book / Exit
+                                                                    <LogOut size={12} /> Exit
                                                                 </button>
                                                                 <button 
-                                                                    className="table-btn-action"
-                                                                    style={{ background: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#cbd5e1', padding: '0.32rem 0.5rem', cursor: 'pointer' }}
+                                                                    className="pt-action-btn pt-btn-edit"
                                                                     onClick={() => handleOpenEditModal(t)}
-                                                                    title="Edit Trade Parameters"
+                                                                    title="Edit Price, Quantity, Target, SL"
                                                                 >
-                                                                    <Edit3 size={13} />
+                                                                    <Edit3 size={12} /> Edit
                                                                 </button>
                                                             </>
                                                         )}
+                                                        {t.status === 'CLOSED' && (
+                                                            <button 
+                                                                className="pt-action-btn pt-btn-edit"
+                                                                onClick={() => handleOpenEditModal(t)}
+                                                                title="Edit Closed Record"
+                                                            >
+                                                                <Edit3 size={12} /> Edit
+                                                            </button>
+                                                        )}
                                                         <button 
-                                                            className="table-btn-action"
-                                                            style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', padding: '0.32rem 0.5rem', cursor: 'pointer' }}
+                                                            className="pt-action-btn pt-btn-ledger"
                                                             onClick={() => handleOpenLedgerModal(t)}
                                                             title="View Order History & Tranche Ledger"
                                                         >
-                                                            <History size={13} />
+                                                            <History size={12} /> Ledger
                                                         </button>
-                                                        <button className="btn-delete-icon" onClick={() => handleDeleteTrade(t)} title="Delete Record">
-                                                            <Trash2 size={15} />
+                                                        <button 
+                                                            className="pt-action-btn pt-btn-delete"
+                                                            onClick={() => handleDeleteTrade(t)} 
+                                                            title="Delete Practice Record"
+                                                        >
+                                                            <Trash2 size={12} /> Delete
                                                         </button>
                                                     </div>
                                                 </td>
@@ -1527,97 +1586,193 @@ export default function PaperTrade() {
             })()}
 
             {/* Edit Trade Modal */}
-            {editModalTrade && (
-                <div className="paper-modal-overlay" onClick={() => setEditModalTrade(null)}>
-                    <div className="paper-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
-                        <div className="modal-header">
-                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <Edit3 size={20} color="#38bdf8" /> Edit Trade ({editModalTrade.stock_name})
-                            </h3>
-                            <button className="btn-close-pad" onClick={() => setEditModalTrade(null)}><X size={16} /></button>
+            {editModalTrade && (() => {
+                const ep = Number(editForm.entry_price) || 0;
+                const qty = Number(editForm.quantity) || 0;
+                const lev = Number(editModalTrade.leverage) || 1;
+                const totalVal = ep * qty;
+                const marginReq = lev > 1 ? totalVal / lev : totalVal;
+                const brokerFund = totalVal - marginReq;
+                const isShort = editModalTrade.trade_type === 'INTRADAY' && (editModalTrade.order_type === 'SELL' || editModalTrade.mode === 'SHORT');
+
+                return (
+                    <div className="paper-modal-overlay" onClick={() => setEditModalTrade(null)}>
+                        <div className="paper-modal-box" style={{ maxWidth: '580px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+                            <div className="modal-header">
+                                <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <Edit3 size={20} color="#38bdf8" /> Edit Position ({editModalTrade.stock_name})
+                                </h3>
+                                <button className="btn-close-pad" onClick={() => setEditModalTrade(null)}><X size={16} /></button>
+                            </div>
+
+                            <form onSubmit={handleEditTradeSubmit}>
+                                {/* Live Position Impact Summary */}
+                                <div style={{ 
+                                    background: 'rgba(56, 189, 248, 0.06)', 
+                                    border: '1px solid rgba(56, 189, 248, 0.2)', 
+                                    borderRadius: '10px', 
+                                    padding: '0.85rem 1rem', 
+                                    marginBottom: '1.25rem',
+                                    display: 'grid',
+                                    gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                                    gap: '0.75rem'
+                                }}>
+                                    <div>
+                                        <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Total Position Value</div>
+                                        <div style={{ fontSize: '1rem', fontWeight: 700, color: '#f8fafc' }}>{formatCurrency(totalVal)}</div>
+                                    </div>
+                                    <div>
+                                        <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                                            {lev > 1 ? `Your Margin (${lev}x Lev)` : 'Your Capital'}
+                                        </div>
+                                        <div style={{ fontSize: '1rem', fontWeight: 700, color: '#34d399' }}>{formatCurrency(marginReq)}</div>
+                                    </div>
+                                    {lev > 1 && (
+                                        <div>
+                                            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Broker Funding</div>
+                                            <div style={{ fontSize: '1rem', fontWeight: 700, color: '#38bdf8' }}>{formatCurrency(brokerFund)}</div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Price and Quantity */}
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.1rem' }}>
+                                    <div className="form-field-group">
+                                        <label className="form-label">
+                                            {isShort ? 'Sell / Short Price ₹ *' : 'Buy / Entry Price ₹ *'}
+                                        </label>
+                                        <input 
+                                            type="number"
+                                            step="0.05"
+                                            required
+                                            className="form-input" 
+                                            placeholder="e.g. 165.75"
+                                            value={editForm.entry_price}
+                                            onChange={(e) => setEditForm(prev => ({ ...prev, entry_price: e.target.value }))}
+                                        />
+                                    </div>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Quantity (Shares) *</label>
+                                        <input 
+                                            type="number"
+                                            step="1"
+                                            required
+                                            className="form-input" 
+                                            placeholder="e.g. 100"
+                                            value={editForm.quantity}
+                                            onChange={(e) => setEditForm(prev => ({ ...prev, quantity: e.target.value }))}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Execution Date & (if CLOSED) Exit Price */}
+                                <div style={{ display: 'grid', gridTemplateColumns: editModalTrade.status === 'CLOSED' ? '1fr 1fr' : '1fr', gap: '1rem', marginBottom: '1.1rem' }}>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Execution / Trade Date</label>
+                                        <input 
+                                            type="date"
+                                            className="form-input" 
+                                            value={editForm.trade_date}
+                                            onChange={(e) => setEditForm(prev => ({ ...prev, trade_date: e.target.value }))}
+                                        />
+                                    </div>
+                                    {editModalTrade.status === 'CLOSED' && (
+                                        <div className="form-field-group">
+                                            <label className="form-label">Exit / Square-Off Price ₹</label>
+                                            <input 
+                                                type="number"
+                                                step="0.05"
+                                                className="form-input" 
+                                                placeholder="e.g. 180"
+                                                value={editForm.exit_price}
+                                                onChange={(e) => setEditForm(prev => ({ ...prev, exit_price: e.target.value }))}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Target & Stop Loss */}
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.1rem' }}>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Profit Target ₹ (Optional)</label>
+                                        <input 
+                                            type="number"
+                                            step="0.05"
+                                            className="form-input" 
+                                            placeholder="e.g. 450"
+                                            value={editForm.target}
+                                            onChange={(e) => setEditForm(prev => ({ ...prev, target: e.target.value }))}
+                                        />
+                                    </div>
+                                    <div className="form-field-group">
+                                        <label className="form-label">Stop Loss ₹ (Optional)</label>
+                                        <input 
+                                            type="number"
+                                            step="0.05"
+                                            className="form-input" 
+                                            placeholder="e.g. 380"
+                                            value={editForm.stop_loss}
+                                            onChange={(e) => setEditForm(prev => ({ ...prev, stop_loss: e.target.value }))}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="form-field-group" style={{ marginBottom: '1.1rem' }}>
+                                    <label className="form-label">Strategy / Setup Used</label>
+                                    <select 
+                                        className="form-select"
+                                        value={editForm.strategy}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, strategy: e.target.value }))}
+                                    >
+                                        {STRATEGY_OPTIONS.map(s => (
+                                            <option key={s} value={s}>{s}</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div className="form-field-group" style={{ marginBottom: '1.1rem' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                        <label className="form-label" style={{ margin: 0 }}>Conviction Level: {editForm.conviction_level}/10</label>
+                                        <span style={{ fontSize: '0.8rem', color: editForm.conviction_level >= 8 ? '#34d399' : editForm.conviction_level >= 5 ? '#f59e0b' : '#94a3b8' }}>
+                                            {editForm.conviction_level >= 8 ? 'High Conviction' : editForm.conviction_level >= 5 ? 'Moderate Setup' : 'Experimental'}
+                                        </span>
+                                    </div>
+                                    <input 
+                                        type="range"
+                                        min="1"
+                                        max="10"
+                                        step="1"
+                                        className="form-range"
+                                        value={editForm.conviction_level}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, conviction_level: e.target.value }))}
+                                        style={{ width: '100%', accentColor: '#ffd700' }}
+                                    />
+                                </div>
+
+                                <div className="form-field-group" style={{ marginBottom: '1.5rem' }}>
+                                    <label className="form-label">Pre-Trade Thesis & Notes</label>
+                                    <textarea 
+                                        rows="3"
+                                        className="form-textarea"
+                                        placeholder="Technical triggers, volume profile, or quarterly catalysts..."
+                                        value={editForm.notes}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, notes: e.target.value }))}
+                                    ></textarea>
+                                </div>
+
+                                <div className="modal-footer">
+                                    <button type="button" className="btn-paper-action btn-secondary" onClick={() => setEditModalTrade(null)}>
+                                        Cancel
+                                    </button>
+                                    <button type="submit" className="btn-paper-action btn-new-trade" disabled={editSubmitting}>
+                                        {editSubmitting ? 'Saving...' : 'Save Changes'}
+                                    </button>
+                                </div>
+                            </form>
                         </div>
-
-                        <form onSubmit={handleEditTradeSubmit}>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
-                                <div className="form-field-group">
-                                    <label className="form-label">Profit Target ₹ (Optional)</label>
-                                    <input 
-                                        type="number"
-                                        step="0.05"
-                                        className="form-input" 
-                                        placeholder="e.g. 450"
-                                        value={editForm.target}
-                                        onChange={(e) => setEditForm(prev => ({ ...prev, target: e.target.value }))}
-                                    />
-                                </div>
-                                <div className="form-field-group">
-                                    <label className="form-label">Stop Loss ₹ (Optional)</label>
-                                    <input 
-                                        type="number"
-                                        step="0.05"
-                                        className="form-input" 
-                                        placeholder="e.g. 380"
-                                        value={editForm.stop_loss}
-                                        onChange={(e) => setEditForm(prev => ({ ...prev, stop_loss: e.target.value }))}
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
-                                <label className="form-label">Strategy / Setup Used</label>
-                                <select 
-                                    className="form-select"
-                                    value={editForm.strategy}
-                                    onChange={(e) => setEditForm(prev => ({ ...prev, strategy: e.target.value }))}
-                                >
-                                    {STRATEGY_OPTIONS.map(s => (
-                                        <option key={s} value={s}>{s}</option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                                    <label className="form-label" style={{ margin: 0 }}>Conviction Level: {editForm.conviction_level}/10</label>
-                                    <span style={{ fontSize: '0.8rem', color: editForm.conviction_level >= 8 ? '#34d399' : editForm.conviction_level >= 5 ? '#f59e0b' : '#94a3b8' }}>
-                                        {editForm.conviction_level >= 8 ? 'High Conviction' : editForm.conviction_level >= 5 ? 'Moderate Setup' : 'Experimental'}
-                                    </span>
-                                </div>
-                                <input 
-                                    type="range"
-                                    min="1"
-                                    max="10"
-                                    step="1"
-                                    className="form-range"
-                                    value={editForm.conviction_level}
-                                    onChange={(e) => setEditForm(prev => ({ ...prev, conviction_level: e.target.value }))}
-                                    style={{ width: '100%', accentColor: '#ffd700' }}
-                                />
-                            </div>
-
-                            <div className="form-field-group" style={{ marginBottom: '1.5rem' }}>
-                                <label className="form-label">Pre-Trade Thesis & Notes</label>
-                                <textarea 
-                                    rows="3"
-                                    className="form-textarea"
-                                    placeholder="Technical triggers, volume profile, or quarterly catalysts..."
-                                    value={editForm.notes}
-                                    onChange={(e) => setEditForm(prev => ({ ...prev, notes: e.target.value }))}
-                                ></textarea>
-                            </div>
-
-                            <div className="modal-footer">
-                                <button type="button" className="btn-paper-action btn-secondary" onClick={() => setEditModalTrade(null)}>
-                                    Cancel
-                                </button>
-                                <button type="submit" className="btn-paper-action btn-new-trade" disabled={editSubmitting}>
-                                    {editSubmitting ? 'Saving...' : 'Save Changes'}
-                                </button>
-                            </div>
-                        </form>
                     </div>
-                </div>
-            )}
+                );
+            })()}
 
             {/* Order History & Execution Ledger Modal */}
             {ledgerModalTrade && (

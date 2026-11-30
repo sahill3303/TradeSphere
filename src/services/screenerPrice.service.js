@@ -76,26 +76,47 @@ async function fetchFromGoogleFinance(sym) {
         const html = await res.text();
         const $ = cheerio.load(html);
 
-        // Google Finance primary live price element selectors
-        let priceText = $('.YMlKec.fxKbKc, div[data-last-price]').first().text().replace(/[₹$,\s]/g, '').trim();
-        const mainBox = $('.ujg0He, .LhDNu, .zhtAvb').first();
-        if (!priceText && mainBox.length) {
-            priceText = mainBox.find('[jsname="Pdsbrc"]').text().replace(/[₹$,\s]/g, '').trim();
+        // Locate the hero container specific to this stock's quote
+        const hero = $('.ujg0He, .zhtAvb, .LhDNu, [data-last-price]').first();
+        if (!hero.length) return null;
+
+        // Extract price strictly from hero or data-last-price
+        let priceText = hero.attr('data-last-price') || hero.find('[data-last-price]').attr('data-last-price');
+        if (!priceText) {
+            priceText = hero.find('.YMlKec.fxKbKc, [data-last-price]').first().text().replace(/[₹$,\s]/g, '').trim();
+        }
+        if (!priceText) {
+            priceText = $('.YMlKec.fxKbKc, div[data-last-price]').first().text().replace(/[₹$,\s]/g, '').trim();
+        }
+        if (!priceText) {
+            const m = hero.text().match(/₹\s*([\d,]+\.?\d*)/);
+            if (m) priceText = m[1].replace(/,/g, '');
         }
 
         if (!priceText) return null;
         const finalPrice = parseFloat(priceText);
         if (isNaN(finalPrice) || finalPrice <= 0) return null;
 
-        let pctText = $('[jsname="vY9t3b"], .JwB6zf').first().text().replace(/[%+\s]/g, '').trim();
-        let chgText = $('[jsname="xnruHf"], .CydAGb').first().text().replace(/[()+\s]/g, '').trim();
+        // Change and Percent Change strictly scoped to the stock's hero container (avoids matching global market index carousels)
+        const heroText = hero.text();
+        const isDown = hero.find('i:contains("arrow_downward"), .p22krf').length > 0 || heroText.includes('arrow_downward');
+        const isUp = hero.find('i:contains("arrow_upward"), .g5qRyc').length > 0 || heroText.includes('arrow_upward');
 
-        const isDown = $('i:contains("arrow_downward"), .p22krf').length > 0;
-        const pctVal = parseFloat(pctText);
-        const chgVal = parseFloat(chgText);
+        let pctVal = 0;
+        const pctMatch = heroText.match(/([+-]?\d+(?:\.\d+)?)\s*%/);
+        if (pctMatch) {
+            pctVal = Math.abs(parseFloat(pctMatch[1]));
+        }
 
-        const finalPct = !isNaN(pctVal) ? (isDown ? -Math.abs(pctVal) : Math.abs(pctVal)) : 0;
-        const finalChg = !isNaN(chgVal) ? (isDown ? -Math.abs(chgVal) : Math.abs(chgVal)) : 0;
+        let chgVal = 0;
+        const chgMatch = heroText.match(/\(\s*([+-]?\s*\d+(?:\.\d+)?)\s*\)/) || heroText.match(/([+-]?\d+(?:\.\d+)?)\s*Today/);
+        if (chgMatch) {
+            chgVal = Math.abs(parseFloat(chgMatch[1].replace(/\s+/g, '')));
+        }
+
+        const isNegative = isDown || (!isUp && heroText.includes('-'));
+        const finalPct = isNegative ? -pctVal : pctVal;
+        const finalChg = isNegative ? -chgVal : chgVal;
         const prevClose = finalPrice - finalChg;
 
         const nameText = $('.zzDege').first().text().trim() || sym;

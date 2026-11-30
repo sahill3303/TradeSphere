@@ -526,12 +526,22 @@ export const getPaperTradeTransactions = async (req, res) => {
     }
 };
 
-// 🔹 UPDATE PAPER TRADE PARAMETERS (EDIT TARGET, SL, NOTES, CONVICTION, STRATEGY)
+// 🔹 UPDATE PAPER TRADE PARAMETERS (EDIT PRICE, QTY, TARGET, SL, NOTES, CONVICTION, STRATEGY, DATE)
 export const updatePaperTrade = async (req, res) => {
     try {
         const adminId = req.user.id;
         const { id } = req.params;
-        const { target, stop_loss, strategy, conviction_level, notes } = req.body;
+        const {
+            entry_price,
+            quantity,
+            target,
+            stop_loss,
+            strategy,
+            conviction_level,
+            notes,
+            trade_date,
+            exit_price
+        } = req.body;
 
         const [[trade]] = await db.query(
             `SELECT * FROM paper_trades WHERE trade_id = ? AND admin_id = ?`,
@@ -542,24 +552,117 @@ export const updatePaperTrade = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Trade not found' });
         }
 
-        await db.query(
-            `UPDATE paper_trades SET 
-                target = COALESCE(?, target),
-                stop_loss = COALESCE(?, stop_loss),
-                strategy = COALESCE(?, strategy),
-                conviction_level = COALESCE(?, conviction_level),
-                notes = COALESCE(?, notes)
-             WHERE trade_id = ? AND admin_id = ?`,
-            [
-                target !== undefined ? (target ? Number(target) : null) : null,
-                stop_loss !== undefined ? (stop_loss ? Number(stop_loss) : null) : null,
-                strategy !== undefined ? strategy : null,
-                conviction_level !== undefined ? conviction_level : null,
-                notes !== undefined ? notes : null,
-                id,
-                adminId
-            ]
-        );
+        const newEntryPrice = (entry_price !== undefined && entry_price !== null && entry_price !== '') 
+            ? Number(entry_price) 
+            : Number(trade.entry_price);
+        const newQuantity = (quantity !== undefined && quantity !== null && quantity !== '') 
+            ? Number(quantity) 
+            : Number(trade.quantity);
+
+        if (isNaN(newEntryPrice) || newEntryPrice <= 0) {
+            return res.status(400).json({ success: false, message: 'Entry price must be a positive number' });
+        }
+        if (isNaN(newQuantity) || newQuantity <= 0) {
+            return res.status(400).json({ success: false, message: 'Quantity must be a positive number' });
+        }
+
+        const leverage = Number(trade.leverage) || 1;
+
+        if (trade.status === 'OPEN') {
+            const oldMarginUsed = trade.margin_used !== null ? Number(trade.margin_used) : Number((Number(trade.entry_price) * Number(trade.quantity) / leverage).toFixed(2));
+            const newTotalVal = Number((newEntryPrice * newQuantity).toFixed(2));
+            const newMarginUsed = Number((newTotalVal / leverage).toFixed(2));
+            const newBrokerFunding = Number((newTotalVal - newMarginUsed).toFixed(2));
+            const marginDelta = Number((newMarginUsed - oldMarginUsed).toFixed(2));
+
+            if (marginDelta > 0) {
+                const account = await ensureAccount(adminId);
+                if (Number(account.virtual_balance) < marginDelta) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Insufficient virtual cash. Additional ₹${marginDelta.toLocaleString('en-IN', { minimumFractionDigits: 2 })} margin required, but only ₹${Number(account.virtual_balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })} available.`
+                    });
+                }
+                const updatedBalance = Number((Number(account.virtual_balance) - marginDelta).toFixed(2));
+                await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [updatedBalance, adminId]);
+            } else if (marginDelta < 0) {
+                const account = await ensureAccount(adminId);
+                const updatedBalance = Number((Number(account.virtual_balance) + Math.abs(marginDelta)).toFixed(2));
+                await db.query(`UPDATE paper_accounts SET virtual_balance = ? WHERE admin_id = ?`, [updatedBalance, adminId]);
+            }
+
+            await db.query(
+                `UPDATE paper_trades SET 
+                    entry_price = ?,
+                    quantity = ?,
+                    margin_used = ?,
+                    broker_funding = ?,
+                    target = COALESCE(?, target),
+                    stop_loss = COALESCE(?, stop_loss),
+                    strategy = COALESCE(?, strategy),
+                    conviction_level = COALESCE(?, conviction_level),
+                    notes = COALESCE(?, notes),
+                    trade_date = COALESCE(?, trade_date)
+                 WHERE trade_id = ? AND admin_id = ?`,
+                [
+                    newEntryPrice,
+                    newQuantity,
+                    newMarginUsed,
+                    newBrokerFunding,
+                    target !== undefined ? (target ? Number(target) : null) : null,
+                    stop_loss !== undefined ? (stop_loss ? Number(stop_loss) : null) : null,
+                    strategy !== undefined ? strategy : null,
+                    conviction_level !== undefined ? conviction_level : null,
+                    notes !== undefined ? notes : null,
+                    trade_date !== undefined && trade_date ? trade_date : null,
+                    id,
+                    adminId
+                ]
+            );
+
+            // Keep primary transaction record updated if it exists
+            try {
+                await db.query(
+                    `UPDATE paper_trade_transactions 
+                     SET price = ?, quantity = ?, total_amount = ? 
+                     WHERE trade_id = ? AND (type = 'BUY' OR type = 'SELL') 
+                     ORDER BY id ASC LIMIT 1`,
+                    [newEntryPrice, newQuantity, newTotalVal, id]
+                );
+            } catch (_) {}
+        } else {
+            // CLOSED trade update
+            const newExitPrice = (exit_price !== undefined && exit_price !== null && exit_price !== '') 
+                ? Number(exit_price) 
+                : (trade.exit_price !== null ? Number(trade.exit_price) : null);
+
+            await db.query(
+                `UPDATE paper_trades SET 
+                    entry_price = ?,
+                    quantity = ?,
+                    exit_price = COALESCE(?, exit_price),
+                    target = COALESCE(?, target),
+                    stop_loss = COALESCE(?, stop_loss),
+                    strategy = COALESCE(?, strategy),
+                    conviction_level = COALESCE(?, conviction_level),
+                    notes = COALESCE(?, notes),
+                    trade_date = COALESCE(?, trade_date)
+                 WHERE trade_id = ? AND admin_id = ?`,
+                [
+                    newEntryPrice,
+                    newQuantity,
+                    newExitPrice,
+                    target !== undefined ? (target ? Number(target) : null) : null,
+                    stop_loss !== undefined ? (stop_loss ? Number(stop_loss) : null) : null,
+                    strategy !== undefined ? strategy : null,
+                    conviction_level !== undefined ? conviction_level : null,
+                    notes !== undefined ? notes : null,
+                    trade_date !== undefined && trade_date ? trade_date : null,
+                    id,
+                    adminId
+                ]
+            );
+        }
 
         res.json({
             success: true,

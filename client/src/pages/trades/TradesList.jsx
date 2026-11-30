@@ -267,6 +267,9 @@ export default function TradesList() {
     // Inline Edit Trade state
     const [editModalTrade, setEditModalTrade] = useState(null);
     const [editForm, setEditForm] = useState({
+        entry_price: '',
+        quantity: '',
+        trade_date: '',
         target: '',
         stop_loss: '',
         conviction_rating: 7,
@@ -1029,7 +1032,18 @@ export default function TradesList() {
 
     // Open Inline Edit Modal
     const handleOpenEditModal = (trade) => {
+        let formattedDate = '';
+        const rawDate = trade.trade_date || trade.created_at;
+        if (rawDate) {
+            try {
+                formattedDate = new Date(rawDate).toISOString().split('T')[0];
+            } catch (_) {}
+        }
+
         setEditForm({
+            entry_price: trade.entry_price !== null && trade.entry_price !== undefined ? trade.entry_price : '',
+            quantity: trade.quantity !== null && trade.quantity !== undefined ? trade.quantity : '',
+            trade_date: formattedDate,
             target: trade.target !== null && trade.target !== undefined ? trade.target : '',
             stop_loss: trade.stop_loss !== null && trade.stop_loss !== undefined ? trade.stop_loss : '',
             conviction_rating: trade.conviction_rating || 7,
@@ -1043,9 +1057,24 @@ export default function TradesList() {
     const handleEditTradeSubmit = async (e) => {
         e.preventDefault();
         if (!editModalTrade) return;
+
+        const ep = Number(editForm.entry_price);
+        const qty = Number(editForm.quantity);
+        if (isNaN(ep) || ep <= 0) {
+            confirmAction({ title: 'Invalid Price', message: 'Entry price must be greater than ₹0.', variant: 'danger', alertOnly: true });
+            return;
+        }
+        if (isNaN(qty) || qty <= 0) {
+            confirmAction({ title: 'Invalid Quantity', message: 'Quantity must be at least 1 share.', variant: 'danger', alertOnly: true });
+            return;
+        }
+
         setEditSubmitting(true);
         try {
             await api.patch(`/trades/${editModalTrade.trade_id}`, {
+                entry_price: ep,
+                quantity: qty,
+                trade_date: editForm.trade_date || null,
                 target: editForm.target !== '' ? Number(editForm.target) : null,
                 stop_loss: editForm.stop_loss !== '' ? Number(editForm.stop_loss) : null,
                 conviction_rating: Number(editForm.conviction_rating),
@@ -2829,7 +2858,44 @@ export default function TradesList() {
                         </div>
 
                         <form onSubmit={handleEditTradeSubmit}>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.1rem' }}>
+                                <div className="form-field-group">
+                                    <label className="form-label">Buy / Entry Price ₹ *</label>
+                                    <input 
+                                        type="number"
+                                        step="0.05"
+                                        required
+                                        className="form-input" 
+                                        placeholder="e.g. 450"
+                                        value={editForm.entry_price}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, entry_price: e.target.value }))}
+                                    />
+                                </div>
+                                <div className="form-field-group">
+                                    <label className="form-label">Quantity (Shares) *</label>
+                                    <input 
+                                        type="number"
+                                        step="1"
+                                        required
+                                        className="form-input" 
+                                        placeholder="e.g. 100"
+                                        value={editForm.quantity}
+                                        onChange={(e) => setEditForm(prev => ({ ...prev, quantity: e.target.value }))}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.1rem' }}>
+                                <label className="form-label">Execution / Trade Date</label>
+                                <input 
+                                    type="date"
+                                    className="form-input" 
+                                    value={editForm.trade_date}
+                                    onChange={(e) => setEditForm(prev => ({ ...prev, trade_date: e.target.value }))}
+                                />
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.1rem' }}>
                                 <div className="form-field-group">
                                     <label className="form-label">Profit Target ₹ (Optional)</label>
                                     <input 
