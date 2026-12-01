@@ -3,6 +3,7 @@ import { Search, TrendingUp, Trash2, X } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import { TableSkeleton } from '../../components/common/Skeleton';
 import api from '../../api/axios';
+import { fetchBatchPricesCached } from '../../utils/priceClient';
 import './Watchlist.css';
 
 export default function Watchlist() {
@@ -69,10 +70,10 @@ export default function Watchlist() {
     const fetchPrices = async (syms) => {
         try {
             setPricesLoading(true);
-            const symbolString = syms.map(s => s.symbol).join(',');
-            const { data } = await api.get(`/watchlist/prices?symbols=${symbolString}`);
-            if (data.success) {
-                setPrices(data.data);
+            const symbolList = syms.map(s => s.symbol).filter(Boolean);
+            const priceMap = await fetchBatchPricesCached(symbolList);
+            if (priceMap) {
+                setPrices(priceMap);
             }
         } catch (error) {
             console.error('Failed to fetch prices', error);

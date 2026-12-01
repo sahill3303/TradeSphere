@@ -1,6 +1,6 @@
 import express from 'express';
 import { analyzeStock } from '../controllers/screener.controller.js';
-import { fetchBatchPrices } from '../services/screenerPrice.service.js';
+import { fetchBatchPrices, isIndianMarketActiveIST } from '../services/screenerPrice.service.js';
 
 const router = express.Router();
 
@@ -11,6 +11,8 @@ router.get('/prices', async (req, res) => {
     try {
         const symbolArray = symbols.split(',').map(s => s.trim()).filter(Boolean);
         const priceMap = await fetchBatchPrices(symbolArray);
+        const maxAge = isIndianMarketActiveIST() ? 45 : 600;
+        res.set('Cache-Control', `private, max-age=${maxAge}`);
         res.json({ success: true, data: priceMap });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to fetch prices' });

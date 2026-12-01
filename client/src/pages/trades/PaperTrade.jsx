@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
+import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
 import { useConfirm } from '../../context/ConfirmContext';
 import { KpiSkeleton, CardSkeleton, TableSkeleton } from '../../components/common/Skeleton';
 import { 
@@ -124,36 +125,37 @@ export default function PaperTrade() {
         fetchData();
     }, [fetchData]);
 
-    // Live Prices & Unrealized PnL polling for OPEN trades
+    const openSymbolKey = useMemo(() => {
+        const syms = [...new Set(trades.filter(t => t.status === 'OPEN').map(t => t.stock_name).filter(Boolean))];
+        return syms.sort().join(',');
+    }, [trades]);
+
+    // Live Prices & Unrealized PnL polling for OPEN trades (market-hours & visibility aware)
     useEffect(() => {
-        const openTrades = trades.filter(t => t.status === 'OPEN');
-        if (openTrades.length === 0) {
+        if (!openSymbolKey) {
             setPrices({});
             return;
         }
-        const uniqueSymbols = [...new Set(openTrades.map(t => t.stock_name))];
+        const uniqueSymbols = openSymbolKey.split(',').filter(Boolean);
 
         const fetchLivePrices = async () => {
             try {
-                const symbolString = uniqueSymbols.join(',');
-                const { data } = await api.get(`/watchlist/prices?symbols=${symbolString}`);
-                if (data.success && data.data) {
+                const priceMap = await fetchBatchPricesCached(uniqueSymbols);
+                if (priceMap) {
                     const pricesFlat = {};
-                    for (const [k, v] of Object.entries(data.data)) {
+                    for (const [k, v] of Object.entries(priceMap)) {
                         pricesFlat[k] = typeof v === 'object' ? Number(v.price) : Number(v);
                     }
                     setPrices(pricesFlat);
-                    setPriceDetails(data.data);
+                    setPriceDetails(priceMap);
                 }
             } catch (err) {
                 console.error('Failed to fetch live quotes for paper trades:', err);
             }
         };
         
-        fetchLivePrices();
-        const intervalId = setInterval(fetchLivePrices, 20000); // refresh every 20s
-        return () => clearInterval(intervalId);
-    }, [trades]);
+        return startMarketAwarePolling(fetchLivePrices, 60000); // 60s only during market hours & visible tab
+    }, [openSymbolKey]);
 
     // Compute live unrealized metrics with leverage accounting
     const liveMetrics = useMemo(() => {

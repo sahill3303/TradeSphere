@@ -1,6 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../middleware/auth.middleware.js';
-import { fetchStockPrice } from '../services/screenerPrice.service.js';
+import { fetchStockPrice, isIndianMarketActiveIST } from '../services/screenerPrice.service.js';
 import {
     getDashboardSummary,
     getMonthlyPerformance,
@@ -31,6 +31,8 @@ router.get('/market-chart/:symbol', verifyToken, async (req, res) => {
             return res.status(404).json({ message: 'Price unavailable on Screener.in' });
         }
 
+        const maxAge = isIndianMarketActiveIST() ? 45 : 600;
+        res.set('Cache-Control', `private, max-age=${maxAge}`);
         res.json({
             symbol: priceData.symbol,
             name: priceData.name,

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import api from '../../api/axios';
+import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
 import { TickerSkeleton } from '../common/Skeleton';
 import './TickerBar.css';
 
@@ -11,94 +12,99 @@ const DEFAULT_TICKER_ITEMS = [
 export default function TickerBar() {
     const [prices, setPrices] = useState([]);
     const [loading, setLoading] = useState(true);
+    const itemsRef = useRef(DEFAULT_TICKER_ITEMS);
 
     useEffect(() => {
         let isMounted = true;
 
-        const fetchAllPrices = async () => {
+        const loadTickerSymbols = async () => {
+            let watchlistItems = [];
             try {
-                // 1. Fetch all watchlist symbols across all categories (Long, SSF, weekly, Reliance, etc.)
-                let watchlistItems = [];
-                try {
-                    const wlRes = await api.get('/watchlist/ticker-symbols');
-                    if (wlRes.data && wlRes.data.success && Array.isArray(wlRes.data.data)) {
-                        watchlistItems = wlRes.data.data;
-                    }
-                } catch (err) {
-                    // Fallback to /watchlist if ticker-symbols is not available
-                    try {
-                        const fallbackRes = await api.get('/watchlist');
-                        if (fallbackRes.data && fallbackRes.data.success && Array.isArray(fallbackRes.data.data)) {
-                            watchlistItems = fallbackRes.data.data;
-                        }
-                    } catch (_) {}
+                const wlRes = await api.get('/watchlist/ticker-symbols');
+                if (wlRes.data && wlRes.data.success && Array.isArray(wlRes.data.data)) {
+                    watchlistItems = wlRes.data.data;
                 }
+            } catch (err) {
+                try {
+                    const fallbackRes = await api.get('/watchlist');
+                    if (fallbackRes.data && fallbackRes.data.success && Array.isArray(fallbackRes.data.data)) {
+                        watchlistItems = fallbackRes.data.data;
+                    }
+                } catch (_) {}
+            }
 
-                // 2. Map watchlist symbols preserving category
-                const watchlistSymbols = watchlistItems.map(item => {
-                    const cleanSym = item.symbol.split(':').pop().trim().toUpperCase();
+            const watchlistSymbols = watchlistItems.map(item => {
+                const cleanSym = item.symbol.split(':').pop().trim().toUpperCase();
+                return {
+                    label: cleanSym,
+                    symbol: cleanSym,
+                    name: item.name || cleanSym,
+                    category: item.category || 'WATCHLIST',
+                    prefix: '₹'
+                };
+            });
+
+            const combined = [...DEFAULT_TICKER_ITEMS];
+            watchlistSymbols.forEach(ws => {
+                if (!combined.some(ts => ts.symbol.toUpperCase() === ws.symbol.toUpperCase())) {
+                    combined.push(ws);
+                }
+            });
+            itemsRef.current = combined;
+            return combined;
+        };
+
+        const fetchTickerPrices = async ({ force = false } = {}) => {
+            try {
+                const allItemsToFetch = itemsRef.current;
+                const symbolsList = allItemsToFetch.map(item => item.symbol);
+                const priceMap = await fetchBatchPricesCached(symbolsList, { force });
+
+                const results = allItemsToFetch.map(item => {
+                    const quote = priceMap[item.symbol] || priceMap[item.label] || priceMap[item.symbol.toUpperCase()];
+                    if (!quote || quote.price == null) return null;
+
+                    const rawPct = quote.percentChange != null ? quote.percentChange : quote.changePct;
+                    const changeVal = parseFloat(rawPct) || 0;
+
                     return {
-                        label: cleanSym,
-                        symbol: cleanSym,
-                        name: item.name || cleanSym,
-                        category: item.category || 'WATCHLIST',
-                        prefix: '₹'
+                        label: item.label,
+                        name: item.name,
+                        category: item.category,
+                        price: quote.price,
+                        changePct: changeVal,
+                        prefix: item.prefix || '₹'
                     };
-                });
+                }).filter(Boolean);
 
-                // 3. Combine NIFTY 50 + All Watchlist stocks (all categories: Long, SSF, weekly, Reliance, etc.)
-                const allItemsToFetch = [...DEFAULT_TICKER_ITEMS];
-                watchlistSymbols.forEach(ws => {
-                    if (!allItemsToFetch.some(ts => ts.symbol.toUpperCase() === ws.symbol.toUpperCase())) {
-                        allItemsToFetch.push(ws);
-                    }
-                });
-
-                // 4. Batch fetch prices
-                const symbolsParam = allItemsToFetch.map(item => item.symbol).join(',');
-                const { data } = await api.get(`/watchlist/prices?symbols=${encodeURIComponent(symbolsParam)}`);
-
-                if (data && data.success && data.data) {
-                    const priceMap = data.data;
-                    const results = allItemsToFetch.map(item => {
-                        const quote = priceMap[item.symbol] || priceMap[item.label] || priceMap[item.symbol.toUpperCase()];
-                        if (!quote || quote.price == null) return null;
-
-                        const rawPct = quote.percentChange != null ? quote.percentChange : quote.changePct;
-                        const changeVal = parseFloat(rawPct) || 0;
-
-                        return {
-                            label: item.label,
-                            name: item.name,
-                            category: item.category,
-                            price: quote.price,
-                            changePct: changeVal,
-                            prefix: item.prefix || '₹'
-                        };
-                    }).filter(Boolean);
-
-                    if (isMounted && results.length > 0) {
-                        setPrices(results);
-                        setLoading(false);
-                    }
+                if (isMounted && results.length > 0) {
+                    setPrices(results);
+                    setLoading(false);
                 }
             } catch (err) {
                 console.error('Error fetching ticker prices:', err);
             }
         };
 
-        fetchAllPrices();
-        const interval = setInterval(fetchAllPrices, 25000); // refresh every 25s
+        let stopPolling = null;
 
-        // Listen for custom event when watchlist changes
+        // Fetch watchlist symbol list ONCE on mount, then run market-aware & visibility-aware polling (60s)
+        loadTickerSymbols().then(() => {
+            if (!isMounted) return;
+            stopPolling = startMarketAwarePolling(() => fetchTickerPrices(), 60000);
+        });
+
+        // Re-fetch symbol list ONLY when watchlist explicitly changes
         const handleWatchlistUpdate = () => {
-            fetchAllPrices();
+            loadTickerSymbols().then(() => {
+                if (isMounted) fetchTickerPrices({ force: true });
+            });
         };
         window.addEventListener('watchlist-updated', handleWatchlistUpdate);
 
         return () => {
             isMounted = false;
-            clearInterval(interval);
+            if (stopPolling) stopPolling();
             window.removeEventListener('watchlist-updated', handleWatchlistUpdate);
         };
     }, []);

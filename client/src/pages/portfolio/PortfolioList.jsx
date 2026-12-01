@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../api/axios';
+import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
 import {
     PieChart, Shield, TrendingUp, TrendingDown, Plus, LayoutGrid, Table as TableIcon,
     Search, Calendar, ArrowUpRight, ArrowDownRight, MoreVertical, Eye,
@@ -219,20 +220,24 @@ export default function PortfolioList() {
         return trades.filter(t => isInvestment(t));
     }, [trades]);
 
-    // Fetch Live Quotes for All Active Long-Term Stocks + NIFTY 50
-    useEffect(() => {
+    const portfolioSymbolKey = useMemo(() => {
         const activeHoldings = investmentTrades.filter(t => t.status === 'OPEN');
-        const uniqueSymbols = [...new Set(activeHoldings.map(t => t.stock_name))];
-        const symbolsToFetch = ['NIFTY 50', ...uniqueSymbols].join(',');
+        const syms = [...new Set(activeHoldings.map(t => t.stock_name).filter(Boolean))];
+        return ['NIFTY 50', ...syms].sort().join(',');
+    }, [investmentTrades]);
+
+    // Fetch Live Quotes for All Active Long-Term Stocks + NIFTY 50 (market-hours & visibility aware)
+    useEffect(() => {
+        const symbolsList = portfolioSymbolKey.split(',').filter(Boolean);
 
         const fetchQuotes = async () => {
             setPricesLoading(true);
             try {
-                const { data } = await api.get(`/watchlist/prices?symbols=${encodeURIComponent(symbolsToFetch)}`);
-                if (data && data.success && data.data) {
+                const rawMap = await fetchBatchPricesCached(symbolsList);
+                if (rawMap) {
                     const priceMap = {};
                     const detailsMap = {};
-                    for (const [k, v] of Object.entries(data.data)) {
+                    for (const [k, v] of Object.entries(rawMap)) {
                         if (typeof v === 'object' && v !== null) {
                             priceMap[k] = Number(v.price);
                             detailsMap[k] = v;
@@ -259,10 +264,8 @@ export default function PortfolioList() {
             }
         };
 
-        fetchQuotes();
-        const interval = setInterval(fetchQuotes, 30000);
-        return () => clearInterval(interval);
-    }, [investmentTrades]);
+        return startMarketAwarePolling(fetchQuotes, 60000);
+    }, [portfolioSymbolKey]);
 
     // Scoped Holdings by Tab, List, and Search
     const scopedHoldings = useMemo(() => {

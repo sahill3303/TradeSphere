@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/axios';
+import { startMarketAwarePolling } from '../../utils/priceClient';
 
 /**
  * MarketChart (Repurposed as CMP Card)
@@ -51,12 +52,11 @@ export default function MarketChart({
             }
         };
 
-        fetchPrice();
-        const interval = setInterval(fetchPrice, 30000); // refresh every 30s
+        const stopPolling = startMarketAwarePolling(fetchPrice, 60000); // 60s only during market hours & visible tab
 
         return () => {
             isMounted = false;
-            clearInterval(interval);
+            stopPolling();
         };
     }, [initialSymbol]);
 

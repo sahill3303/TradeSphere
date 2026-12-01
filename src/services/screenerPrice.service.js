@@ -25,9 +25,33 @@ const SYMBOL_MAP = {
     'GOLD': { symbol: 'GOLDBEES', exchange: 'NSE' },
 };
 
-const priceCache = new Map();  // cleanSymbol -> { data, timestamp }
+const priceCache = new Map();     // cleanSymbol -> { data, timestamp }
 const lastKnownPrice = new Map(); // cleanSymbol -> quote (persistent memory cache)
-const CACHE_TTL_MS = 20 * 1000; // 20 seconds cache
+const inFlightFetches = new Map(); // cleanSymbol -> Promise (request coalescing)
+
+const MARKET_OPEN_CACHE_TTL_MS = 60 * 1000;       // 60 seconds during live market hours
+const MARKET_CLOSED_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes when market is closed
+
+/**
+ * Checks if Indian equity markets (NSE/BSE) are active in IST (Mon–Fri, 09:00–15:45 IST).
+ */
+export function isIndianMarketActiveIST() {
+    try {
+        const now = new Date();
+        const istString = now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
+        const istDate = new Date(istString);
+        const day = istDate.getDay(); // 0 = Sun, 6 = Sat
+        if (day === 0 || day === 6) return false;
+        const minutes = istDate.getHours() * 60 + istDate.getMinutes();
+        return minutes >= 9 * 60 && minutes <= 15 * 60 + 45;
+    } catch (_) {
+        return true;
+    }
+}
+
+export function getCacheTTL() {
+    return isIndianMarketActiveIST() ? MARKET_OPEN_CACHE_TTL_MS : MARKET_CLOSED_CACHE_TTL_MS;
+}
 
 /**
  * Normalizes symbols by stripping prefixes (NSE:, BSE:) and suffixes (.NS, .BO).
@@ -74,7 +98,16 @@ async function fetchFromGoogleFinance(sym) {
         if (!res.ok) return null;
 
         const html = await res.text();
-        const $ = cheerio.load(html);
+        // Slice strictly around the quote hero box to avoid parsing ~1.5MB of full Google Finance HTML with Cheerio
+        let targetHtml = html;
+        for (const marker of ['class="ujg0He', 'class="zhtAvb', 'class="LhDNu', 'data-last-price="']) {
+            const idx = html.indexOf(marker);
+            if (idx !== -1) {
+                targetHtml = html.slice(Math.max(0, idx - 300), Math.min(html.length, idx + 4500));
+                break;
+            }
+        }
+        const $ = cheerio.load(targetHtml);
 
         // Locate the hero container specific to this stock's quote
         const hero = $('.ujg0He, .zhtAvb, .LhDNu, [data-last-price]').first();
@@ -148,14 +181,16 @@ async function fetchFromGoogleFinance(sym) {
 async function fetchFromYahooFinance(sym) {
     let yahooTicker = sym;
     const upper = sym.toUpperCase();
-    if (upper === 'NIFTY_50' || upper === 'NIFTY' || upper === 'NIFTY 50' || upper === 'NIFTY50') {
+    if (upper === 'NIFTY_50' || upper === 'NIFTY' || upper === 'NIFTY 50' || upper === 'NIFTY50' || upper === 'NSE:NIFTY' || upper === '%5ENSEI' || upper === '^NSEI') {
         yahooTicker = '^NSEI';
-    } else if (upper === 'SENSEX') {
+    } else if (upper === 'SENSEX' || upper === 'BSE:SENSEX' || upper === '%5EBSESN' || upper === '^BSESN') {
         yahooTicker = '^BSESN';
-    } else if (upper === 'NIFTY_BANK' || upper === 'BANK NIFTY' || upper === 'BANKNIFTY') {
+    } else if (upper === 'NIFTY_BANK' || upper === 'BANK NIFTY' || upper === 'BANKNIFTY' || upper === 'NSE:BANKNIFTY') {
         yahooTicker = '^NSEBANK';
-    } else if (upper === 'NIFTY_IT') {
+    } else if (upper === 'NIFTY_IT' || upper === 'CNXIT') {
         yahooTicker = '^CNXIT';
+    } else if (upper === 'GOLD') {
+        yahooTicker = 'GOLDBEES';
     }
 
     const tickersToTry = yahooTicker.startsWith('^') ? [yahooTicker] : [`${yahooTicker}.NS`, `${yahooTicker}.BO`];
@@ -285,58 +320,73 @@ async function fetchFromScreener(sym) {
 }
 
 /**
- * Fetches stock price with caching & multi-tiered fallback.
+ * Fetches stock price with dynamic market-hours caching, in-flight deduplication, & lightweight multi-tiered fallback.
  */
 export async function fetchStockPrice(symbol) {
     const cleanSym = normalizeSymbol(symbol);
     if (!cleanSym) return null;
 
+    const ttl = getCacheTTL();
     const cached = priceCache.get(cleanSym);
-    if (cached && (Date.now() - cached.timestamp < CACHE_TTL_MS)) {
+    if (cached && (Date.now() - cached.timestamp < ttl)) {
         return cached.data;
     }
 
-    // Tier 1: Google Finance
-    let quote = await fetchFromGoogleFinance(cleanSym);
-
-    // Tier 2: Yahoo Finance JSON Chart API
-    if (!quote) {
-        quote = await fetchFromYahooFinance(cleanSym);
+    // Deduplicate simultaneous requests for the exact same symbol
+    if (inFlightFetches.has(cleanSym)) {
+        return inFlightFetches.get(cleanSym);
     }
 
-    // Tier 3: Screener.in with Cheerio & 7-Day Chart Dataset
-    if (!quote) {
-        quote = await fetchFromScreener(cleanSym);
-    }
+    const fetchPromise = (async () => {
+        try {
+            // Tier 1: Lightweight Yahoo Finance JSON Chart API (~1KB, minimal CPU)
+            let quote = await fetchFromYahooFinance(cleanSym);
 
-    // Validation Guard: Ensure valid positive price & protect against irrational anomalies
-    if (quote) {
-        const numPrice = parseFloat(quote.price);
-        if (!isNaN(numPrice) && numPrice > 0) {
-            const last = lastKnownPrice.get(cleanSym);
-            if (last) {
-                const lastNum = parseFloat(last.price);
-                // Reject massive 3.5x jumps or 75% drops in seconds unless it's a new tracking session
-                if (!isNaN(lastNum) && lastNum > 0) {
-                    const ratio = numPrice / lastNum;
-                    if (ratio > 3.5 || ratio < 0.25) {
-                        console.warn(`[PriceAnomaly] Rejected suspicious quote for ${cleanSym}: new=${numPrice}, lastKnown=${lastNum}`);
-                        return last;
+            // Tier 2: Google Finance (Hero-sliced HTML parsing fallback)
+            if (!quote) {
+                quote = await fetchFromGoogleFinance(cleanSym);
+            }
+
+            // Tier 3: Screener.in with Cheerio & 7-Day Chart Dataset
+            if (!quote) {
+                quote = await fetchFromScreener(cleanSym);
+            }
+
+            // Validation Guard: Ensure valid positive price & protect against irrational anomalies
+            if (quote) {
+                const numPrice = parseFloat(quote.price);
+                if (!isNaN(numPrice) && numPrice > 0) {
+                    const last = lastKnownPrice.get(cleanSym);
+                    if (last) {
+                        const lastNum = parseFloat(last.price);
+                        // Reject massive 3.5x jumps or 75% drops in seconds unless it's a new tracking session
+                        if (!isNaN(lastNum) && lastNum > 0) {
+                            const ratio = numPrice / lastNum;
+                            if (ratio > 3.5 || ratio < 0.25) {
+                                console.warn(`[PriceAnomaly] Rejected suspicious quote for ${cleanSym}: new=${numPrice}, lastKnown=${lastNum}`);
+                                return last;
+                            }
+                        }
                     }
+
+                    priceCache.set(cleanSym, { data: quote, timestamp: Date.now() });
+                    lastKnownPrice.set(cleanSym, quote);
+                    return quote;
                 }
             }
 
-            priceCache.set(cleanSym, { data: quote, timestamp: Date.now() });
-            lastKnownPrice.set(cleanSym, quote);
-            return quote;
+            if (lastKnownPrice.has(cleanSym)) {
+                return lastKnownPrice.get(cleanSym);
+            }
+
+            return null;
+        } finally {
+            inFlightFetches.delete(cleanSym);
         }
-    }
+    })();
 
-    if (lastKnownPrice.has(cleanSym)) {
-        return lastKnownPrice.get(cleanSym);
-    }
-
-    return null;
+    inFlightFetches.set(cleanSym, fetchPromise);
+    return fetchPromise;
 }
 
 /**

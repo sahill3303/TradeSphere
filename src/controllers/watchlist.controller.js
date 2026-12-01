@@ -1,5 +1,5 @@
 import db from '../config/db.js';
-import { fetchBatchPrices } from '../services/screenerPrice.service.js';
+import { fetchBatchPrices, isIndianMarketActiveIST } from '../services/screenerPrice.service.js';
 
 // Fetch all watchlist symbols for this user
 export const getWatchlist = async (req, res) => {
@@ -149,6 +149,8 @@ export const getPrices = async (req, res) => {
     try {
         const symbolArray = symbols.split(',').map(s => s.trim()).filter(Boolean);
         const priceMap = await fetchBatchPrices(symbolArray);
+        const maxAge = isIndianMarketActiveIST() ? 45 : 600;
+        res.set('Cache-Control', `private, max-age=${maxAge}`);
         res.json({ success: true, data: priceMap });
     } catch (err) {
         console.error('getPrices error:', err.message);

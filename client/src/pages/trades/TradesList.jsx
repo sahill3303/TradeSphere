@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
+import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { Skeleton, KpiSkeleton, CardSkeleton, TableSkeleton, LoadingBanner } from '../../components/common/Skeleton';
@@ -344,26 +345,29 @@ export default function TradesList() {
         if (activeTab === 'DELETED') fetchDeleted();
     }, [activeTab, fetchDeleted]);
 
-    // Live Quotes Polling for Open Trades
+    const openSymbolKey = useMemo(() => {
+        const syms = [...new Set(trades.filter(t => t.status === 'OPEN').map(t => t.stock_name).filter(Boolean))];
+        return syms.sort().join(',');
+    }, [trades]);
+
+    // Live Quotes Polling for Open Trades (market-hours & visibility aware)
     useEffect(() => {
-        const openTrades = trades.filter(t => t.status === 'OPEN');
-        if (openTrades.length === 0) {
+        if (!openSymbolKey) {
             setPrices({});
             setPriceDetails({});
             return;
         }
 
-        const uniqueSymbols = [...new Set(openTrades.map(t => t.stock_name))];
+        const uniqueSymbols = openSymbolKey.split(',').filter(Boolean);
 
         const fetchLivePrices = async () => {
             setPricesLoading(true);
             try {
-                const symbolString = uniqueSymbols.join(',');
-                const { data } = await api.get(`/watchlist/prices?symbols=${symbolString}`);
-                if (data.success && data.data) {
+                const priceMap = await fetchBatchPricesCached(uniqueSymbols);
+                if (priceMap) {
                     const pricesFlat = {};
                     const detailsFlat = {};
-                    for (const [k, v] of Object.entries(data.data)) {
+                    for (const [k, v] of Object.entries(priceMap)) {
                         if (typeof v === 'object' && v !== null) {
                             pricesFlat[k] = Number(v.price);
                             detailsFlat[k] = v;
@@ -382,10 +386,8 @@ export default function TradesList() {
             }
         };
 
-        fetchLivePrices();
-        const interval = setInterval(fetchLivePrices, 15000); // 15 sec polling
-        return () => clearInterval(interval);
-    }, [trades]);
+        return startMarketAwarePolling(fetchLivePrices, 60000); // 60s only when market is open & tab visible
+    }, [openSymbolKey]);
 
     // Base trades scoped by active list (excluding Long-Term / Investment trades from Trades section)
     const scopedBaseTrades = useMemo(() => {
