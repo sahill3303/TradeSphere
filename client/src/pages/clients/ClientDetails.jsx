@@ -4,6 +4,7 @@ import api from '../../api/axios';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { LoadingState } from '../../components/common/Skeleton';
+import StockLogo from '../../components/common/StockLogo';
 
 const STATUS_BADGE = {
     ACTIVE: 'badge--green',
@@ -111,7 +112,12 @@ export default function ClientDetails() {
                                         {trades.map(t => (
                                             <tr key={t.trade_id}>
                                                 <td>{t.trade_date ? new Date(t.trade_date).toLocaleDateString('en-IN') : '—'}</td>
-                                                <td style={{ fontWeight: 600 }}>{t.stock_name}</td>
+                                                <td style={{ fontWeight: 600 }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <StockLogo symbol={t.stock_name} size={24} />
+                                                        <span>{t.stock_name}</span>
+                                                    </div>
+                                                </td>
                                                 <td style={{ color: t.trade_type === 'LONG' ? 'var(--color-success)' : 'var(--color-danger)', fontWeight: 500 }}>
                                                     {t.trade_type === 'LONG' ? '▲' : '▼'} {t.trade_type}
                                                 </td>

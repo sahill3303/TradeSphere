@@ -6,6 +6,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import { LoadingState } from '../../components/common/Skeleton';
+import StockLogo from '../../components/common/StockLogo';
 
 const NIFTY_MOODS = ['BULLISH', 'BEARISH', 'SIDEWAYS', 'VOLATILE', 'NEUTRAL'];
 const EXIT_REASONS = ['PARTIAL_PROFIT', 'TARGET_1', 'TARGET_2', 'PARTIAL_SL', 'TRAILING_SL', 'RISK_REDUCTION', 'TARGET_HIT', 'SL_HIT', 'MANUAL', 'EOD', 'NEWS', 'OTHER'];
@@ -378,6 +379,7 @@ export default function TradeDetails() {
                     <Button variant="secondary" onClick={() => navigate('/trades')}>
                         <ArrowLeft size={16} style={{ marginRight: '6px' }} /> Back
                     </Button>
+                    <StockLogo symbol={trade.stock_name} size={36} />
                     <h2 className="page__title" style={{ margin: 0 }}>{trade.stock_name}</h2>
                     <span className={`badge ${trade.status === 'OPEN' ? 'badge--yellow' : 'badge--green'}`} style={{ fontSize: '0.8rem' }}>
                         {trade.status}
@@ -454,7 +456,10 @@ export default function TradeDetails() {
                                                     className="stock-suggestion-item"
                                                     onMouseDown={(e) => { e.preventDefault(); handleEditSelectStock(s); }}
                                                 >
-                                                    <span className="stock-suggestion-name">{s.name}</span>
+                                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                                        <StockLogo symbol={s.symbol} size={20} />
+                                                        <span className="stock-suggestion-name">{s.name}</span>
+                                                    </span>
                                                     <span className="stock-suggestion-symbol">{s.symbol}</span>
                                                 </button>
                                             ))}

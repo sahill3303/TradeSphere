@@ -8,6 +8,7 @@ import {
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
+import StockLogo from '../../components/common/StockLogo';
 import './OpenTrade.css';
 import './PaperTrade.css';
 
@@ -580,7 +581,10 @@ export default function OpenTrade() {
                                                     className="stock-suggestion-item"
                                                     onMouseDown={(e) => { e.preventDefault(); handleSelectStock(s); }}
                                                 >
-                                                    <span className="stock-suggestion-name">{s.name}</span>
+                                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                                        <StockLogo symbol={s.symbol || s.ticker} size={22} />
+                                                        <span className="stock-suggestion-name">{s.name}</span>
+                                                    </span>
                                                     <span className="stock-suggestion-symbol">{s.symbol || s.ticker}</span>
                                                 </button>
                                             ))}
@@ -1121,9 +1125,12 @@ export default function OpenTrade() {
 
                             <div className="ticket-body">
                                 <div className="ticket-symbol-display">
-                                    <h4 className="ticket-symbol-text">
-                                        {form.stock_name ? form.stock_name.toUpperCase() : 'NO SYMBOL'}
-                                    </h4>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', marginBottom: '0.25rem' }}>
+                                        {form.stock_name && <StockLogo symbol={form.stock_name} size={32} />}
+                                        <h4 className="ticket-symbol-text" style={{ margin: 0 }}>
+                                            {form.stock_name ? form.stock_name.toUpperCase() : 'NO SYMBOL'}
+                                        </h4>
+                                    </div>
                                     <div className="ticket-symbol-sub">
                                         {form.trade_date || 'Date not set'} • {form.client_ids.length} Account(s)
                                     </div>

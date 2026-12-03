@@ -14,6 +14,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { Skeleton, KpiSkeleton, CardSkeleton, TableSkeleton, LoadingBanner } from '../../components/common/Skeleton';
 import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
+import StockLogo from '../../components/common/StockLogo';
 import './PaperTrade.css';
 import './TradesList.css';
 
@@ -1619,38 +1620,43 @@ export default function TradesList() {
                                                     </button>
                                                 )}
                                                 <div className="symbol-badge-cell" onClick={() => activeTab !== 'DELETED' && setViewTradeModal(t)} style={{ cursor: activeTab !== 'DELETED' ? 'pointer' : 'default' }} title="Click to view details">
-                                                    <span className="symbol-ticker">{t.stock_name}</span>
-                                                    <div style={{ display: 'flex', gap: '4px', alignItems: 'center', marginTop: '2px', flexWrap: 'wrap' }}>
-                                                        <span style={{ color: MODE_COLOR[t.trade_type] || 'inherit', fontWeight: 700, fontSize: '0.72rem' }}>
-                                                            {t.trade_type === 'LONG' ? '▲ LONG' : '▼ SHORT'}
-                                                        </span>
-                                                        <span
-                                                            className={`symbol-type-tag ${isInvest ? 'tag-investment' : 'tag-trading'}`}
-                                                            style={{ cursor: t.status === 'OPEN' ? 'pointer' : 'default', fontSize: '0.7rem', padding: '1px 6px' }}
-                                                            onClick={(e) => {
-                                                                if (t.status === 'OPEN') {
-                                                                    e.stopPropagation();
-                                                                    handleCategorySwitch(t);
-                                                                }
-                                                            }}
-                                                            title={t.status === 'OPEN' ? `Click to Switch Category` : ''}
-                                                        >
-                                                            {isInvest ? <><Shield size={10} style={{ marginRight: '2px' }} /> Long-Term</> : <><Zap size={10} style={{ marginRight: '2px' }} /> {formatTradeType(t.mode)}</>}
-                                                            {t.status === 'OPEN' && <span style={{ marginLeft: '3px', opacity: 0.8 }}>⇄</span>}
-                                                        </span>
-                                                        {detectedSplit && (
-                                                            <button
-                                                                type="button"
-                                                                className="watchdog-split-pill"
-                                                                title={detectedSplit.desc}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setCorporateActionModal({ trade: t, action: detectedSplit.action, ratio: detectedSplit.ratio });
-                                                                }}
-                                                            >
-                                                                <Sparkles size={11} /> {detectedSplit.label}
-                                                            </button>
-                                                        )}
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                                        <StockLogo symbol={t.stock_name} size={36} />
+                                                        <div>
+                                                            <span className="symbol-ticker">{t.stock_name}</span>
+                                                            <div style={{ display: 'flex', gap: '4px', alignItems: 'center', marginTop: '2px', flexWrap: 'wrap' }}>
+                                                                <span style={{ color: MODE_COLOR[t.trade_type] || 'inherit', fontWeight: 700, fontSize: '0.72rem' }}>
+                                                                    {t.trade_type === 'LONG' ? '▲ LONG' : '▼ SHORT'}
+                                                                </span>
+                                                                <span
+                                                                    className={`symbol-type-tag ${isInvest ? 'tag-investment' : 'tag-trading'}`}
+                                                                    style={{ cursor: t.status === 'OPEN' ? 'pointer' : 'default', fontSize: '0.7rem', padding: '1px 6px' }}
+                                                                    onClick={(e) => {
+                                                                        if (t.status === 'OPEN') {
+                                                                            e.stopPropagation();
+                                                                            handleCategorySwitch(t);
+                                                                        }
+                                                                    }}
+                                                                    title={t.status === 'OPEN' ? `Click to Switch Category` : ''}
+                                                                >
+                                                                    {isInvest ? <><Shield size={10} style={{ marginRight: '2px' }} /> Long-Term</> : <><Zap size={10} style={{ marginRight: '2px' }} /> {formatTradeType(t.mode)}</>}
+                                                                    {t.status === 'OPEN' && <span style={{ marginLeft: '3px', opacity: 0.8 }}>⇄</span>}
+                                                                </span>
+                                                                {detectedSplit && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="watchdog-split-pill"
+                                                                        title={detectedSplit.desc}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setCorporateActionModal({ trade: t, action: detectedSplit.action, ratio: detectedSplit.ratio });
+                                                                        }}
+                                                                    >
+                                                                        <Sparkles size={11} /> {detectedSplit.label}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
@@ -2057,36 +2063,39 @@ export default function TradesList() {
                                                 </td>
                                             )}
                                             <td data-label="Stock Symbol" onClick={() => setViewTradeModal(t)} style={{ cursor: 'pointer' }} title="Click to view details">
-                                                <div className="symbol-badge-cell">
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                                        <span className="symbol-ticker">{t.stock_name}</span>
-                                                        {detectedSplit && (
-                                                            <button
-                                                                type="button"
-                                                                className="watchdog-split-pill"
-                                                                title={detectedSplit.desc}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setCorporateActionModal({ trade: t, action: detectedSplit.action, ratio: detectedSplit.ratio });
-                                                                }}
-                                                            >
-                                                                <Sparkles size={11} /> {detectedSplit.label}
-                                                            </button>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                                    <StockLogo symbol={t.stock_name} size={30} />
+                                                    <div className="symbol-badge-cell">
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                                            <span className="symbol-ticker">{t.stock_name}</span>
+                                                            {detectedSplit && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="watchdog-split-pill"
+                                                                    title={detectedSplit.desc}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setCorporateActionModal({ trade: t, action: detectedSplit.action, ratio: detectedSplit.ratio });
+                                                                    }}
+                                                                >
+                                                                    <Sparkles size={11} /> {detectedSplit.label}
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                                                            {fmtDate(t.trade_date || t.created_at)}
+                                                        </span>
+                                                        {/* List Tags on Table row */}
+                                                        {t.lists && t.lists.length > 0 && (
+                                                            <div className="trade-list-tags">
+                                                                {t.lists.map(l => (
+                                                                    <span key={l.list_id} className="trade-tag-pill" style={{ borderColor: l.color, color: l.color }}>
+                                                                        {l.name}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
                                                         )}
                                                     </div>
-                                                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                                                        {fmtDate(t.trade_date || t.created_at)}
-                                                    </span>
-                                                    {/* List Tags on Table row */}
-                                                    {t.lists && t.lists.length > 0 && (
-                                                        <div className="trade-list-tags">
-                                                            {t.lists.map(l => (
-                                                                <span key={l.list_id} className="trade-tag-pill" style={{ borderColor: l.color, color: l.color }}>
-                                                                    {l.name}
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                    )}
                                                 </div>
                                             </td>
                                             <td data-label="Direction">
@@ -2528,7 +2537,7 @@ export default function TradesList() {
                     <div className="paper-modal-box compact-exit-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="modal-header" style={{ marginBottom: '0.85rem', paddingBottom: '0.65rem' }}>
                             <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.15rem', margin: 0 }}>
-                                <TrendingUp size={18} color="var(--color-primary)" /> Exit Position ({exitTradeModal.stock_name})
+                                <StockLogo symbol={exitTradeModal.stock_name} size={26} /> Exit Position ({exitTradeModal.stock_name})
                             </h3>
                             <button className="btn-close-pad" onClick={() => setExitTradeModal(null)}><X size={15} /></button>
                         </div>
@@ -2744,7 +2753,7 @@ export default function TradesList() {
                         <div className="paper-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
                             <div className="modal-header">
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <Plus size={20} color="#34d399" /> Add Position / Pyramiding ({addModalTrade.stock_name})
+                                    <StockLogo symbol={addModalTrade.stock_name} size={26} /> Add Position / Pyramiding ({addModalTrade.stock_name})
                                 </h3>
                                 <button className="btn-close-pad" onClick={() => setAddModalTrade(null)}><X size={16} /></button>
                             </div>
@@ -2854,7 +2863,7 @@ export default function TradesList() {
                     <div className="paper-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
                         <div className="modal-header">
                             <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <Edit3 size={20} color="#38bdf8" /> Edit Trade ({editModalTrade.stock_name})
+                                <StockLogo symbol={editModalTrade.stock_name} size={26} /> Edit Trade ({editModalTrade.stock_name})
                             </h3>
                             <button className="btn-close-pad" onClick={() => setEditModalTrade(null)}><X size={16} /></button>
                         </div>
@@ -2983,7 +2992,7 @@ export default function TradesList() {
                         <div className="modal-header">
                             <div>
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <History size={20} color="#38bdf8" /> Order History & Tranches ({ledgerModalTrade.stock_name})
+                                    <StockLogo symbol={ledgerModalTrade.stock_name} size={26} /> Order History & Tranches ({ledgerModalTrade.stock_name})
                                 </h3>
                                 <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '0.25rem 0 0' }}>
                                     {formatTradeType(ledgerModalTrade.mode)} • {ledgerModalTrade.mode === 'SHORT' ? 'SHORT' : 'LONG'} • Status: <strong style={{ color: ledgerModalTrade.status === 'OPEN' ? '#34d399' : '#94a3b8' }}>{ledgerModalTrade.status}</strong>
@@ -3116,7 +3125,8 @@ export default function TradesList() {
                     <div className="paper-modal-box clean-trade-details-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="clean-details-header">
                             <div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                                    <StockLogo symbol={viewTradeModal.stock_name} size={34} />
                                     <h2 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: 'var(--color-text)', letterSpacing: '-0.02em' }}>
                                         {viewTradeModal.stock_name}
                                     </h2>

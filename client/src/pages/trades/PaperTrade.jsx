@@ -4,6 +4,7 @@ import api from '../../api/axios';
 import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
 import { useConfirm } from '../../context/ConfirmContext';
 import { KpiSkeleton, CardSkeleton, TableSkeleton } from '../../components/common/Skeleton';
+import StockLogo from '../../components/common/StockLogo';
 import { 
     Coins, Rocket, Landmark, TrendingUp, TrendingDown, Zap, Target, 
     Shield, Scale, ScrollText, Globe, Plus, X, Trash2, Edit3, 
@@ -730,15 +731,18 @@ export default function PaperTrade() {
                                     <div>
                                         <div className="asset-card-top">
                                             <div className="symbol-badge-cell">
-                                                <span 
-                                                    className="symbol-ticker clickable-symbol" 
-                                                    onClick={() => handleOpenLedgerModal(t)}
-                                                    title="Click to view full order history & tranche ledger"
-                                                    style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
-                                                >
-                                                    {t.stock_name} <History size={13} style={{ opacity: 0.7 }} />
-                                                </span>
-                                                <div style={{ display: 'flex', gap: '4px', alignItems: 'center', marginTop: '4px', flexWrap: 'wrap' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                                    <StockLogo symbol={t.stock_name} size={36} />
+                                                    <div>
+                                                        <span 
+                                                            className="symbol-ticker clickable-symbol" 
+                                                            onClick={() => handleOpenLedgerModal(t)}
+                                                            title="Click to view full order history & tranche ledger"
+                                                            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
+                                                        >
+                                                            {t.stock_name} <History size={13} style={{ opacity: 0.7 }} />
+                                                        </span>
+                                                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center', marginTop: '4px', flexWrap: 'wrap' }}>
                                                     {isShort ? (
                                                         <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.35)', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                                                             <TrendingDown size={11} /> SHORT
@@ -783,6 +787,8 @@ export default function PaperTrade() {
                                                             Closed
                                                         </span>
                                                     )}
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             </div>
                                             <div style={{ textAlign: 'right' }}>
@@ -980,18 +986,21 @@ export default function PaperTrade() {
                                         return (
                                             <tr key={t.trade_id}>
                                                 <td data-label="Stock Symbol">
-                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                                                        <span 
-                                                            className="symbol-ticker clickable-symbol" 
-                                                            onClick={() => handleOpenLedgerModal(t)}
-                                                            title="Click to view execution ledger & tranche history"
-                                                            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
-                                                        >
-                                                            {t.stock_name} <History size={12} style={{ opacity: 0.65 }} />
-                                                        </span>
-                                                        <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                                                            {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                                        </span>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                                        <StockLogo symbol={t.stock_name} size={30} />
+                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                                                            <span 
+                                                                className="symbol-ticker clickable-symbol" 
+                                                                onClick={() => handleOpenLedgerModal(t)}
+                                                                title="Click to view execution ledger & tranche history"
+                                                                style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
+                                                            >
+                                                                {t.stock_name} <History size={12} style={{ opacity: 0.65 }} />
+                                                            </span>
+                                                            <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                                                                {new Date(t.trade_date || t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                                            </span>
+                                                        </div>
                                                     </div>
                                                 </td>
 
@@ -1288,7 +1297,7 @@ export default function PaperTrade() {
                         <div className="paper-modal-box" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
                             <div className="modal-header">
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <Plus size={20} color="#34d399" /> Add Position / Pyramiding ({addModalTrade.stock_name})
+                                    <StockLogo symbol={addModalTrade.stock_name} size={26} /> Add Position / Pyramiding ({addModalTrade.stock_name})
                                 </h3>
                                 <button className="btn-close-pad" onClick={() => setAddModalTrade(null)}><X size={16} /></button>
                             </div>
@@ -1440,7 +1449,7 @@ export default function PaperTrade() {
                         <div className="paper-modal-box" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
                             <div className="modal-header">
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <TrendingUp size={20} /> Settle & Exit Position ({exitTradeModal.stock_name})
+                                    <StockLogo symbol={exitTradeModal.stock_name} size={26} /> Settle & Exit Position ({exitTradeModal.stock_name})
                                 </h3>
                                 <button className="btn-close-pad" onClick={() => setExitTradeModal(null)}><X size={16} /></button>
                             </div>
@@ -1602,7 +1611,7 @@ export default function PaperTrade() {
                         <div className="paper-modal-box" style={{ maxWidth: '580px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
                             <div className="modal-header">
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <Edit3 size={20} color="#38bdf8" /> Edit Position ({editModalTrade.stock_name})
+                                    <StockLogo symbol={editModalTrade.stock_name} size={26} /> Edit Position ({editModalTrade.stock_name})
                                 </h3>
                                 <button className="btn-close-pad" onClick={() => setEditModalTrade(null)}><X size={16} /></button>
                             </div>
@@ -1783,7 +1792,7 @@ export default function PaperTrade() {
                         <div className="modal-header">
                             <div>
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <History size={20} color="#38bdf8" /> Order History & Tranches ({ledgerModalTrade.stock_name})
+                                    <StockLogo symbol={ledgerModalTrade.stock_name} size={26} /> Order History & Tranches ({ledgerModalTrade.stock_name})
                                 </h3>
                                 <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '0.25rem 0 0' }}>
                                     {ledgerModalTrade.trade_type || 'SWING'} • {ledgerModalTrade.trade_mode === 'SELL' ? 'SHORT SELL' : 'BUY'} ({ledgerModalTrade.leverage || 1}x) • Status: <strong style={{ color: ledgerModalTrade.status === 'OPEN' ? '#34d399' : '#94a3b8' }}>{ledgerModalTrade.status}</strong>

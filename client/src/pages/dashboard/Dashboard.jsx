@@ -11,6 +11,7 @@ import Profitability from '../../components/dashboard/Profitability';
 import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../context/AuthContext';
 import { KpiSkeleton, ChartSkeleton, TableSkeleton } from '../../components/common/Skeleton';
+import StockLogo from '../../components/common/StockLogo';
 import '../trades/PaperTrade.css';
 
 // Safe date formatter (DD/MM/YYYY, no timezone issues)
@@ -663,7 +664,12 @@ export default function Dashboard() {
                                             const pnlNeg = t.total_pnl < 0;
                                             return (
                                                 <tr key={t.trade_id}>
-                                                    <td style={{ fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.02em' }}>{t.stock_name}</td>
+                                                    <td style={{ fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.02em' }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                            <StockLogo symbol={t.stock_name} size={24} />
+                                                            <span>{t.stock_name}</span>
+                                                        </div>
+                                                    </td>
                                                     <td>
                                                         <span style={{
                                                             color: t.trade_type === 'LONG' ? 'var(--color-success)' : 'var(--color-danger)',

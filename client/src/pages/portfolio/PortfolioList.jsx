@@ -10,6 +10,7 @@ import {
 import { useConfirm } from '../../context/ConfirmContext';
 import { KpiSkeleton, CardSkeleton, TableSkeleton, ChartSkeleton } from '../../components/common/Skeleton';
 import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
+import StockLogo from '../../components/common/StockLogo';
 import './PortfolioList.css';
 import '../trades/TradesList.css';
 import '../trades/PaperTrade.css';
@@ -1499,9 +1500,7 @@ export default function PortfolioList() {
                                 <div>
                                     <div className="holding-card__header">
                                         <div className="holding-card__symbol-wrap">
-                                            <div className="holding-card__avatar">
-                                                {(t.stock_name || 'EQ').slice(0, 3)}
-                                            </div>
+                                            <StockLogo symbol={t.stock_name} size={38} />
                                             <div>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                                     <div className="holding-card__symbol">{t.stock_name}</div>
@@ -1760,10 +1759,8 @@ export default function PortfolioList() {
                                 return (
                                     <tr key={t.trade_id} style={{ position: 'relative', zIndex: openMenuTradeId === t.trade_id ? 100 : undefined }}>
                                         <td>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                <div className="holding-card__avatar" style={{ width: 30, height: 30, fontSize: '0.75rem' }}>
-                                                    {(t.stock_name || 'EQ').slice(0, 3)}
-                                                </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                <StockLogo symbol={t.stock_name} size={30} />
                                                 <div>
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                                         <strong style={{ color: 'var(--color-text)', fontSize: '0.92rem' }}>{t.stock_name}</strong>
@@ -2136,7 +2133,8 @@ export default function PortfolioList() {
                     <div className="paper-modal-box clean-trade-details-modal" onClick={e => e.stopPropagation()}>
                         <div className="clean-details-header">
                             <div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                                    <StockLogo symbol={viewTradeModal.stock_name} size={34} />
                                     <h2 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: 'var(--color-text)', letterSpacing: '-0.02em' }}>
                                         {viewTradeModal.stock_name}
                                     </h2>

@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import api from '../../api/axios';
 import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
 import { TickerSkeleton } from '../common/Skeleton';
+import StockLogo from '../common/StockLogo';
 import './TickerBar.css';
 
 // NIFTY 50 is shown first alongside all user watchlist stocks
@@ -130,6 +131,7 @@ export default function TickerBar() {
                                         {item.category}
                                     </span>
                                 )}
+                                <StockLogo symbol={item.symbol} size={18} rounded="full" />
                                 <span className="ticker-item__label">{item.label}</span>
                                 <span className="ticker-item__price">
                                     {item.prefix}{Number(item.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -152,6 +154,7 @@ export default function TickerBar() {
                                         {item.category}
                                     </span>
                                 )}
+                                <StockLogo symbol={item.symbol} size={18} rounded="full" />
                                 <span className="ticker-item__label">{item.label}</span>
                                 <span className="ticker-item__price">
                                     {item.prefix}{Number(item.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

@@ -4,6 +4,7 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { TableSkeleton } from '../../components/common/Skeleton';
 import api from '../../api/axios';
 import { fetchBatchPricesCached } from '../../utils/priceClient';
+import StockLogo from '../../components/common/StockLogo';
 import './Watchlist.css';
 
 export default function Watchlist() {
@@ -240,7 +241,10 @@ export default function Watchlist() {
                             <div className="watchlist-suggestions">
                                 {suggestions.map((s, i) => (
                                     <button key={i} onClick={() => setSelectedForAdd(s)} className="watchlist-suggestion-btn">
-                                        <span className="watchlist-suggestion-name">{s.name}</span>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                            <StockLogo symbol={s.symbol} size={22} />
+                                            <span className="watchlist-suggestion-name">{s.name}</span>
+                                        </span>
                                         <span className="watchlist-suggestion-symbol">{s.symbol}</span>
                                     </button>
                                 ))}
@@ -251,7 +255,10 @@ export default function Watchlist() {
                         {selectedForAdd && (
                             <div className="watchlist-add-modal">
                                 <h4>Add to Category</h4>
-                                <p className="watchlist-add-stock-name">{selectedForAdd.name}</p>
+                                <p className="watchlist-add-stock-name" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <StockLogo symbol={selectedForAdd.symbol} size={26} />
+                                    <span>{selectedForAdd.name}</span>
+                                </p>
                                 <div className="watchlist-add-options">
                                     {categories.map(cat => (
                                         <button key={cat.id} onClick={() => confirmAddSymbol(cat.name)} className="btn btn--secondary">
@@ -381,7 +388,12 @@ export default function Watchlist() {
                                     <tbody>
                                         {activeSymbols.map(item => (
                                             <tr key={item.id}>
-                                                <td className="font-medium" style={{ fontSize: '0.85rem' }}>{item.name || item.symbol.split(':')[1]}</td>
+                                                <td className="font-medium" style={{ fontSize: '0.85rem' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                        <StockLogo symbol={item.symbol} size={28} />
+                                                        <span>{item.name || item.symbol.split(':')[1]}</span>
+                                                    </div>
+                                                </td>
                                                 <td className="text-xs text-zinc-500 hide-col-mobile">{item.symbol}</td>
                                                 <td className="text-right watchlist-ltp">
                                                     {pricesLoading ? (

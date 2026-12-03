@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart, Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen, Lock, Edit2, Trash2, Plus } from 'lucide-react';
 import api from '../../api/axios';
+import StockLogo from '../../components/common/StockLogo';
 
 // ─── Small reusable components ────────────────────────────────────────────────
 
@@ -169,7 +170,10 @@ function StockAnalysis() {
                                     className="stock-suggestion-item"
                                     onMouseDown={(e) => { e.preventDefault(); handleSelectSuggestion(s); }}
                                 >
-                                    <span className="stock-suggestion-name">{s.name}</span>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                        <StockLogo symbol={s.symbol} size={22} />
+                                        <span className="stock-suggestion-name">{s.name}</span>
+                                    </span>
                                     <span className="stock-suggestion-symbol">{s.symbol}</span>
                                 </button>
                             ))}
@@ -228,14 +232,17 @@ function StockAnalysis() {
                     <div className="card" style={{ padding: 'var(--space-lg)', position: 'relative', overflow: 'hidden' }}>
                         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: 'linear-gradient(90deg, var(--color-gold), transparent)' }} />
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                            <div>
-                                <h2 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: '1.3rem', color: 'var(--color-text)' }}>
-                                    {data.name || data.resolvedName}
-                                </h2>
-                                <span style={{ fontSize: '0.78rem', color: 'var(--color-text-dim)' }}>
-                                    {data.symbol} · Source:{' '}
-                                    <a href={data.screenerUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--color-gold)' }}>Screener.in ↗</a>
-                                </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                                <StockLogo symbol={data.symbol || symbol} size={42} />
+                                <div>
+                                    <h2 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: '1.3rem', color: 'var(--color-text)' }}>
+                                        {data.name || data.resolvedName}
+                                    </h2>
+                                    <span style={{ fontSize: '0.78rem', color: 'var(--color-text-dim)' }}>
+                                        {data.symbol} · Source:{' '}
+                                        <a href={data.screenerUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--color-gold)' }}>Screener.in ↗</a>
+                                    </span>
+                                </div>
                             </div>
                             {horizon && (
                                 <span style={{ background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '0.4rem 0.8rem', fontSize: '0.8rem', color: 'var(--color-text-dim)' }}>
@@ -805,7 +812,10 @@ function AnalysisNotes() {
                                 <div ref={suggestionsRef} className="stock-suggestions-dropdown" style={{ top: 'calc(100% + 4px)', zIndex: 100 }}>
                                     {suggestions.map((s, i) => (
                                         <button key={i} type="button" className="stock-suggestion-item" onMouseDown={(e) => { e.preventDefault(); handleSelectSuggestion(s); }}>
-                                            <span className="stock-suggestion-name">{s.name}</span>
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                                <StockLogo symbol={s.symbol} size={20} />
+                                                <span className="stock-suggestion-name">{s.name}</span>
+                                            </span>
                                             <span className="stock-suggestion-symbol">{s.symbol}</span>
                                         </button>
                                     ))}
@@ -886,7 +896,8 @@ function AnalysisNotes() {
 
                             {note.symbol && (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginBottom: 'var(--space-md)', flexWrap: 'wrap' }}>
-                                    <span style={{ padding: '0.2rem 0.5rem', background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text)' }}>
+                                    <span style={{ padding: '0.2rem 0.5rem', background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                        <StockLogo symbol={note.symbol} size={18} />
                                         {note.symbol}
                                     </span>
                                     {note.saved_price && (

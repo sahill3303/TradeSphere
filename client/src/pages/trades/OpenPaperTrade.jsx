@@ -8,6 +8,7 @@ import {
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
+import StockLogo from '../../components/common/StockLogo';
 import './PaperTrade.css';
 
 const DEFAULT_STRATEGIES = [
@@ -512,7 +513,10 @@ export default function OpenPaperTrade() {
                                                     className="stock-suggestion-item"
                                                     onMouseDown={(e) => { e.preventDefault(); handleSelectStock(s); }}
                                                 >
-                                                    <span className="stock-suggestion-name">{s.name}</span>
+                                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                                        <StockLogo symbol={s.symbol || s.ticker} size={22} />
+                                                        <span className="stock-suggestion-name">{s.name}</span>
+                                                    </span>
                                                     <span className="stock-suggestion-symbol">{s.symbol || s.ticker}</span>
                                                 </button>
                                             ))}
@@ -922,8 +926,9 @@ export default function OpenPaperTrade() {
 
                             <dl className="detail-list" style={{ gap: '0.5rem', fontSize: '0.85rem' }}>
                                 <dt>Stock Symbol</dt>
-                                <dd style={{ fontWeight: 800, color: '#ffffff' }}>
-                                    {orderForm.stock_name ? orderForm.stock_name.toUpperCase() : '—'}
+                                <dd style={{ fontWeight: 800, color: '#ffffff', display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
+                                    {orderForm.stock_name && <StockLogo symbol={orderForm.stock_name} size={20} />}
+                                    <span>{orderForm.stock_name ? orderForm.stock_name.toUpperCase() : '—'}</span>
                                 </dd>
 
                                 <dt>Product Type</dt>
