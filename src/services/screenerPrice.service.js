@@ -434,23 +434,35 @@ export function resolveCompany(symbol) {
 }
 
 const CHART_RANGE_CONFIG = {
-    '1D': { yahooRange: '1d', interval: '5m', intraday: true },
-    '1W': { yahooRange: '5d', interval: '15m', intraday: true },
-    '1M': { yahooRange: '1mo', interval: '1d', intraday: false },
-    '6M': { yahooRange: '6mo', interval: '1d', intraday: false },
-    '1Y': { yahooRange: '1y', interval: '1d', intraday: false },
-    '5Y': { yahooRange: '5y', interval: '1wk', intraday: false },
-    'MAX': { yahooRange: 'max', interval: '1mo', intraday: false },
+    '5m': { yahooRange: '5d', interval: '5m', intraday: true },
+    '15m': { yahooRange: '1mo', interval: '15m', intraday: true },
+    '1h': { yahooRange: '3mo', interval: '60m', intraday: true },
+    '1D': { yahooRange: '1y', interval: '1d', intraday: false },
+    '1W': { yahooRange: '5y', interval: '1wk', intraday: false },
+    '1M': { yahooRange: 'max', interval: '1mo', intraday: false },
 };
+
+function normalizeChartTimeframe(raw) {
+    const s = String(raw || '1D').trim();
+    if (CHART_RANGE_CONFIG[s]) return s;
+    const lower = s.toLowerCase();
+    if (lower === '5m' || lower === '5min') return '5m';
+    if (lower === '15m' || lower === '15min') return '15m';
+    if (lower === '1h' || lower === '1hr' || lower === '60m') return '1h';
+    if (lower === '1d' || lower === '1y' || lower === '1day') return '1D';
+    if (lower === '1w' || lower === '1wk' || lower === '5y') return '1W';
+    if (lower === '1mo' || lower === 'max' || lower === '1month') return '1M';
+    return '1D';
+}
 
 /**
  * Fetches OHLCV historical chart candles for a stock from Yahoo Finance JSON Chart API.
  */
-export async function fetchStockChart(symbol, rawRange = '1Y') {
+export async function fetchStockChart(symbol, rawRange = '1D') {
     const cleanSym = normalizeSymbol(symbol);
     if (!cleanSym) return null;
 
-    const rangeKey = CHART_RANGE_CONFIG[String(rawRange).toUpperCase()] ? String(rawRange).toUpperCase() : '1Y';
+    const rangeKey = normalizeChartTimeframe(rawRange);
     const cfg = CHART_RANGE_CONFIG[rangeKey];
     const cacheKey = `${cleanSym}_${rangeKey}`;
     const ttl = cfg.intraday && isIndianMarketActiveIST() ? 60 * 1000 : 15 * 60 * 1000;
@@ -525,9 +537,7 @@ export async function fetchStockChart(symbol, rawRange = '1Y') {
             if (candles.length === 0) continue;
 
             const currentPrice = Number((meta.regularMarketPrice || candles[candles.length - 1].close).toFixed(2));
-            const basePrice = rangeKey === '1D' && meta.chartPreviousClose
-                ? Number(meta.chartPreviousClose)
-                : Number(candles[0].open || candles[0].close);
+            const basePrice = Number(candles[0].open || candles[0].close);
 
             const periodChange = Number((currentPrice - basePrice).toFixed(2));
             const periodChangePct = basePrice > 0 ? Number(((periodChange / basePrice) * 100).toFixed(2)) : 0;

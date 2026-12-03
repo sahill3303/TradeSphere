@@ -12,14 +12,24 @@ import { fetchBatchPricesCached } from '../../utils/priceClient';
 
 // ─── Small reusable components ────────────────────────────────────────────────
 
+function isAvailable(val) {
+    if (val === null || val === undefined) return false;
+    const s = String(val).trim();
+    if (!s || s === '—' || s === '-' || s === 'N/A' || s === '— / —' || s === 'null' || s === 'undefined') {
+        return false;
+    }
+    return true;
+}
+
 function RatioCard({ label, value }) {
+    if (!isAvailable(value)) return null;
     return (
         <div style={{
             background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)',
             borderRadius: 'var(--radius-md)', padding: '0.75rem 1rem',
         }}>
             <div style={{ fontSize: '0.68rem', color: 'var(--color-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' }}>{label}</div>
-            <div style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--color-text)' }}>{value || '—'}</div>
+            <div style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--color-text)' }}>{value}</div>
         </div>
     );
 }
@@ -662,29 +672,36 @@ function StockAnalysis() {
                         </div>
                     </div>
 
-                    {/* Institutional Headline Metrics Strip */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
-                        <RatioCard label="Market Cap" value={data.ratios?.['Market Cap']} />
-                        <RatioCard
-                            label="Stock P/E vs Sector"
-                            value={
-                                data.valuation?.stockPE != null
+                    {/* Institutional Headline Metrics Strip (only displays available metrics) */}
+                    {(() => {
+                        const stripItems = [
+                            { label: 'Market Cap', value: data.ratios?.['Market Cap'] },
+                            {
+                                label: 'Stock P/E vs Sector',
+                                value: data.valuation?.stockPE != null
                                     ? `${data.valuation.stockPE}x${data.valuation?.sectorPE != null ? ` / ${data.valuation.sectorPE}x` : ''}`
-                                    : data.ratios?.['Stock P/E']
-                            }
-                        />
-                        <RatioCard
-                            label="EBITDA & Margin"
-                            value={
-                                data.valuation?.ebitda
+                                    : data.ratios?.['Stock P/E'],
+                            },
+                            {
+                                label: 'EBITDA & Margin',
+                                value: data.valuation?.ebitda
                                     ? `${data.valuation.ebitda}${data.valuation?.ebitdaMarginPct != null ? ` (${data.valuation.ebitdaMarginPct}%)` : ''}`
-                                    : data.ratios?.['EBITDA']
-                            }
-                        />
-                        <RatioCard label="Sales Growth" value={data.ratios?.['Sales Growth']} />
-                        <RatioCard label="Face Value" value={data.ratios?.['Face Value']} />
-                        <RatioCard label="ROE" value={data.ratios?.['ROE']} />
-                    </div>
+                                    : data.ratios?.['EBITDA'],
+                            },
+                            { label: 'Sales Growth', value: data.ratios?.['Sales Growth'] },
+                            { label: 'Face Value', value: data.ratios?.['Face Value'] },
+                            { label: 'ROE', value: data.ratios?.['ROE'] },
+                        ].filter(item => isAvailable(item.value));
+
+                        if (stripItems.length === 0) return null;
+                        return (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
+                                {stripItems.map(item => (
+                                    <RatioCard key={item.label} label={item.label} value={item.value} />
+                                ))}
+                            </div>
+                        );
+                    })()}
 
                     {/* Interactive Price & Volume Chart */}
                     <StockChart symbol={data.symbol || symbol} />
@@ -727,18 +744,21 @@ function StockAnalysis() {
                     {/* TAB 1: OVERVIEW & KEY RATIOS */}
                     {reportTab === 'overview' && (
                         <>
-                            {/* Key Ratios */}
-                            {data.ratios && Object.keys(data.ratios).length > 0 && (
-                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LineChart size={18} /> Key Financial Ratios</span>}>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 'var(--space-sm)' }}>
-                                        {Object.entries(data.ratios)
-                                            .filter(([k]) => !k.toLowerCase().includes('promoter'))
-                                            .map(([k, v]) => (
+                            {/* Key Ratios (only available ratios shown) */}
+                            {(() => {
+                                const availableRatios = Object.entries(data.ratios || {})
+                                    .filter(([k, v]) => !k.toLowerCase().includes('promoter') && isAvailable(v));
+                                if (availableRatios.length === 0) return null;
+                                return (
+                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LineChart size={18} /> Key Financial Ratios</span>}>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 'var(--space-sm)' }}>
+                                            {availableRatios.map(([k, v]) => (
                                                 <RatioCard key={k} label={k} value={v} />
                                             ))}
-                                    </div>
-                                </SectionCard>
-                            )}
+                                        </div>
+                                    </SectionCard>
+                                );
+                            })()}
 
                             {/* AI Factual Summary */}
                             {ai && (
@@ -784,57 +804,72 @@ function StockAnalysis() {
                             )}
 
                             {/* About & Detailed Company Profile */}
-                            {(data.about || data.companyInfo) && (
-                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Building2 size={18} /> About & Company Profile</span>}>
-                                    {data.companyInfo && (
-                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '0.75rem', marginBottom: data.about ? '1rem' : 0 }}>
-                                            <RatioCard label="Sector" value={data.companyInfo.sector} />
-                                            <RatioCard label="Industry" value={data.companyInfo.industry} />
-                                            <RatioCard label="CEO / MD" value={data.companyInfo.ceo || data.companyInfo.managingDirector} />
-                                            <RatioCard label="Founded" value={data.companyInfo.foundedYear} />
-                                            <RatioCard label="NSE / BSE" value={`${data.companyInfo.nseCode} / ${data.companyInfo.bseCode}`} />
-                                            <RatioCard label="ISIN" value={data.companyInfo.isin} />
-                                            {data.companyInfo.employees !== '—' && <RatioCard label="Employees" value={data.companyInfo.employees} />}
-                                            {data.companyInfo.headquarters !== '—' && <RatioCard label="Headquarters" value={data.companyInfo.headquarters} />}
-                                        </div>
-                                    )}
-                                    {data.about && (
-                                        <p style={{ margin: 0, fontSize: '0.87rem', lineHeight: 1.75, color: 'var(--color-text-dim)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                                            {data.about}
-                                        </p>
-                                    )}
-                                    {data.companyInfo?.website && (
-                                        <div style={{ marginTop: '0.85rem' }}>
-                                            <a
-                                                href={data.companyInfo.website}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', color: 'var(--color-gold)', textDecoration: 'none', fontWeight: 600 }}
-                                            >
-                                                Official Company Website <ExternalLink size={13} />
-                                            </a>
-                                        </div>
-                                    )}
-                                </SectionCard>
-                            )}
+                            {(() => {
+                                const exchangeCodes = [data.companyInfo?.nseCode, data.companyInfo?.bseCode].filter(isAvailable).join(' / ');
+                                const profileCards = [
+                                    { label: 'Sector', value: data.companyInfo?.sector },
+                                    { label: 'Industry', value: data.companyInfo?.industry },
+                                    { label: 'CEO / MD', value: isAvailable(data.companyInfo?.ceo) ? data.companyInfo.ceo : data.companyInfo?.managingDirector },
+                                    { label: 'Founded', value: data.companyInfo?.foundedYear },
+                                    { label: 'NSE / BSE', value: exchangeCodes },
+                                    { label: 'ISIN', value: data.companyInfo?.isin },
+                                    { label: 'Employees', value: data.companyInfo?.employees },
+                                    { label: 'Headquarters', value: data.companyInfo?.headquarters },
+                                ].filter(c => isAvailable(c.value));
 
-                            {/* Pros & Cons */}
+                                if (profileCards.length === 0 && !data.about && !data.companyInfo?.website) return null;
+
+                                return (
+                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Building2 size={18} /> About & Company Profile</span>}>
+                                        {profileCards.length > 0 && (
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '0.75rem', marginBottom: data.about ? '1rem' : 0 }}>
+                                                {profileCards.map(c => (
+                                                    <RatioCard key={c.label} label={c.label} value={c.value} />
+                                                ))}
+                                            </div>
+                                        )}
+                                        {data.about && (
+                                            <p style={{ margin: 0, fontSize: '0.87rem', lineHeight: 1.75, color: 'var(--color-text-dim)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                                                {data.about}
+                                            </p>
+                                        )}
+                                        {data.companyInfo?.website && (
+                                            <div style={{ marginTop: '0.85rem' }}>
+                                                <a
+                                                    href={data.companyInfo.website}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', color: 'var(--color-gold)', textDecoration: 'none', fontWeight: 600 }}
+                                                >
+                                                    Official Company Website <ExternalLink size={13} />
+                                                </a>
+                                            </div>
+                                        )}
+                                    </SectionCard>
+                                );
+                            })()}
+
+                            {/* Pros & Cons (only show blocks with actual points) */}
                             {(data.pros?.length > 0 || data.cons?.length > 0) && (
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 'var(--space-md)' }}>
-                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><CheckCircle size={18} color="#10b981" /> Key Strengths (Pros)</span>}>
-                                        {data.pros?.length > 0 ? data.pros.map((p, i) => (
-                                            <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.pros.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
-                                                <span style={{ color: 'var(--color-success)', fontWeight: 700, flexShrink: 0 }}>+</span> {p}
-                                            </div>
-                                        )) : <span style={{ fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>No specific pros listed.</span>}
-                                    </SectionCard>
-                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={18} color="#ef4444" /> Risks & Watch-outs (Cons)</span>}>
-                                        {data.cons?.length > 0 ? data.cons.map((c, i) => (
-                                            <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.cons.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
-                                                <span style={{ color: 'var(--color-danger)', fontWeight: 700, flexShrink: 0 }}>–</span> {c}
-                                            </div>
-                                        )) : <span style={{ fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>No specific cons listed.</span>}
-                                    </SectionCard>
+                                    {data.pros?.length > 0 && (
+                                        <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><CheckCircle size={18} color="#10b981" /> Key Strengths (Pros)</span>}>
+                                            {data.pros.map((p, i) => (
+                                                <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.pros.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
+                                                    <span style={{ color: 'var(--color-success)', fontWeight: 700, flexShrink: 0 }}>+</span> {p}
+                                                </div>
+                                            ))}
+                                        </SectionCard>
+                                    )}
+                                    {data.cons?.length > 0 && (
+                                        <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={18} color="#ef4444" /> Risks & Watch-outs (Cons)</span>}>
+                                            {data.cons.map((c, i) => (
+                                                <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.cons.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
+                                                    <span style={{ color: 'var(--color-danger)', fontWeight: 700, flexShrink: 0 }}>–</span> {c}
+                                                </div>
+                                            ))}
+                                        </SectionCard>
+                                    )}
                                 </div>
                             )}
                         </>
@@ -861,7 +896,7 @@ function StockAnalysis() {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {resultsData?.rows?.map((row, i) => {
+                                            {resultsData?.rows?.filter(row => row.slice(1).some(isAvailable)).map((row, i) => {
                                                 const labelLower = String(row[0] || '').toLowerCase();
                                                 const isGrowthRow = labelLower.includes('growth');
                                                 const isMarginRow = labelLower.includes('margin');
@@ -910,29 +945,27 @@ function StockAnalysis() {
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.85rem', marginBottom: ai?.sectorAnalysis ? '1rem' : 0 }}>
                                     <RatioCard label="Sector" value={data.sectorAnalysis?.sector || data.companyInfo?.sector} />
                                     <RatioCard label="Industry" value={data.sectorAnalysis?.industry || data.companyInfo?.industry} />
-                                    <RatioCard label="Stock P/E" value={data.sectorAnalysis?.stockPE != null ? `${data.sectorAnalysis.stockPE}x` : '—'} />
-                                    <RatioCard label="Sector / Industry P/E" value={data.sectorAnalysis?.sectorPE != null ? `${data.sectorAnalysis.sectorPE}x` : '—'} />
-                                    <div style={{
-                                        background: 'var(--color-surface-alt)',
-                                        border: '1px solid var(--color-border)',
-                                        borderRadius: 'var(--radius-md)',
-                                        padding: '0.75rem 1rem',
-                                    }}>
-                                        <div style={{ fontSize: '0.68rem', color: 'var(--color-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' }}>
-                                            Valuation vs Sector
-                                        </div>
+                                    <RatioCard label="Stock P/E" value={data.sectorAnalysis?.stockPE != null ? `${data.sectorAnalysis.stockPE}x` : null} />
+                                    <RatioCard label="Sector / Industry P/E" value={data.sectorAnalysis?.sectorPE != null ? `${data.sectorAnalysis.sectorPE}x` : null} />
+                                    {data.sectorAnalysis?.peDiffPct != null && (
                                         <div style={{
-                                            fontSize: '0.94rem',
-                                            fontWeight: 700,
-                                            color: data.sectorAnalysis?.peDiffPct == null
-                                                ? 'var(--color-text)'
-                                                : data.sectorAnalysis.peDiffPct <= 0 ? '#10b981' : '#f59e0b',
+                                            background: 'var(--color-surface-alt)',
+                                            border: '1px solid var(--color-border)',
+                                            borderRadius: 'var(--radius-md)',
+                                            padding: '0.75rem 1rem',
                                         }}>
-                                            {data.sectorAnalysis?.peDiffPct != null
-                                                ? `${data.sectorAnalysis.peDiffPct > 0 ? `+${data.sectorAnalysis.peDiffPct}% Premium` : `${data.sectorAnalysis.peDiffPct}% Discount`}`
-                                                : '—'}
+                                            <div style={{ fontSize: '0.68rem', color: 'var(--color-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' }}>
+                                                Valuation vs Sector
+                                            </div>
+                                            <div style={{
+                                                fontSize: '0.94rem',
+                                                fontWeight: 700,
+                                                color: data.sectorAnalysis.peDiffPct <= 0 ? '#10b981' : '#f59e0b',
+                                            }}>
+                                                {data.sectorAnalysis.peDiffPct > 0 ? `+${data.sectorAnalysis.peDiffPct}% Premium` : `${data.sectorAnalysis.peDiffPct}% Discount`}
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
                                 </div>
 
                                 {ai?.sectorAnalysis && (
@@ -1002,18 +1035,32 @@ function StockAnalysis() {
                     {/* TAB 4: SHAREHOLDING, DIVIDENDS & IMPORTANT DATES */}
                     {reportTab === 'shareholding' && (
                         <>
-                            {data.corporateEvents && (
-                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Calendar size={18} color="var(--color-gold)" /> Dividends & Important Corporate Dates</span>}>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '0.75rem' }}>
-                                        <RatioCard label="Dividend Yield" value={data.corporateEvents.dividendYield} />
-                                        <RatioCard label="Annual Dividend" value={data.corporateEvents.dividendRate} />
-                                        <RatioCard label="Payout Ratio" value={data.corporateEvents.payoutRatio} />
-                                        <RatioCard label="Ex-Dividend Date" value={data.corporateEvents.exDividendDate} />
-                                        <RatioCard label="Next Earnings Window" value={data.corporateEvents.nextEarningsDate} />
-                                        <RatioCard label="Last Stock Split" value={data.corporateEvents.lastSplitFactor !== '—' ? `${data.corporateEvents.lastSplitFactor} (${data.corporateEvents.lastSplitDate})` : '—'} />
-                                    </div>
-                                </SectionCard>
-                            )}
+                            {data.corporateEvents && (() => {
+                                const ce = data.corporateEvents;
+                                const splitStr = isAvailable(ce.lastSplitFactor)
+                                    ? (isAvailable(ce.lastSplitDate) ? `${ce.lastSplitFactor} (${ce.lastSplitDate})` : ce.lastSplitFactor)
+                                    : null;
+                                const eventCards = [
+                                    { label: 'Dividend Yield', value: ce.dividendYield },
+                                    { label: 'Annual Dividend', value: ce.dividendRate },
+                                    { label: 'Payout Ratio', value: ce.payoutRatio },
+                                    { label: 'Ex-Dividend Date', value: ce.exDividendDate },
+                                    { label: 'Dividend Date', value: ce.dividendDate },
+                                    { label: 'Next Earnings Window', value: ce.nextEarningsDate },
+                                    { label: 'Last Stock Split', value: splitStr },
+                                ].filter(c => isAvailable(c.value));
+
+                                if (eventCards.length === 0) return null;
+                                return (
+                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Calendar size={18} color="var(--color-gold)" /> Dividends & Important Corporate Dates</span>}>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '0.75rem' }}>
+                                            {eventCards.map(c => (
+                                                <RatioCard key={c.label} label={c.label} value={c.value} />
+                                            ))}
+                                        </div>
+                                    </SectionCard>
+                                );
+                            })()}
 
                             {data.shareholding?.rows?.length > 0 ? (() => {
                                 let displayShareholding = data.shareholding;
