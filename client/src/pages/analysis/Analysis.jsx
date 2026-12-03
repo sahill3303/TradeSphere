@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart, Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen, Lock, Edit2, Trash2, Plus } from 'lucide-react';
+import {
+    Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart,
+    Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen, Lock,
+    Edit2, Trash2, Plus, X, ArrowLeft, Clock, Sparkles, TrendingUp, PieChart
+} from 'lucide-react';
 import api from '../../api/axios';
 import StockLogo from '../../components/common/StockLogo';
+import StockChart from '../../components/common/StockChart';
+import { fetchBatchPricesCached } from '../../utils/priceClient';
 
 // ─── Small reusable components ────────────────────────────────────────────────
 
@@ -29,17 +35,55 @@ function SectionCard({ title, action, children }) {
     );
 }
 
-const HORIZONS = [
-    { value: '', label: 'General Analysis' },
+const RECENT_RESEARCH_KEY = 'ts_recent_research_symbols';
+const POPULAR_LEADERS = [
+    { symbol: 'RELIANCE', name: 'Reliance Industries' },
+    { symbol: 'TCS', name: 'Tata Consultancy Services' },
+    { symbol: 'HDFCBANK', name: 'HDFC Bank' },
+    { symbol: 'INFY', name: 'Infosys' },
+    { symbol: 'TITAN', name: 'Titan Company' },
+    { symbol: 'TATASTEEL', name: 'Tata Steel' },
+    { symbol: 'ICICIBANK', name: 'ICICI Bank' },
+    { symbol: 'SBIN', name: 'State Bank of India' },
 ];
+
+const SHAREHOLDING_COLORS = {
+    promoter: '#d4af37',
+    fii: '#38bdf8',
+    dii: '#34d399',
+    public: '#a78bfa',
+    govt: '#fb923c',
+};
+
+function getHolderColor(label = '') {
+    const l = label.toLowerCase();
+    if (l.includes('promoter')) return SHAREHOLDING_COLORS.promoter;
+    if (l.includes('fii')) return SHAREHOLDING_COLORS.fii;
+    if (l.includes('dii')) return SHAREHOLDING_COLORS.dii;
+    if (l.includes('gov')) return SHAREHOLDING_COLORS.govt;
+    return SHAREHOLDING_COLORS.public;
+}
 
 // ─── Stock Analysis Tab ───────────────────────────────────────────────────────
 function StockAnalysis() {
     const [symbol, setSymbol] = useState('');
-    const [horizon, setHorizon] = useState('');
+    const [horizon] = useState('');
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [liveQuote, setLiveQuote] = useState(null);
+
+    // Discovery / Landing state
+    const [trackedStocks, setTrackedStocks] = useState([]);
+    const [discoveryPrices, setDiscoveryPrices] = useState({});
+    const [recentSymbols, setRecentSymbols] = useState(() => {
+        try {
+            const raw = localStorage.getItem(RECENT_RESEARCH_KEY);
+            return raw ? JSON.parse(raw) : [];
+        } catch {
+            return [];
+        }
+    });
 
     // Autocomplete state
     const [suggestions, setSuggestions] = useState([]);
@@ -49,9 +93,56 @@ function StockAnalysis() {
     const inputRef = useRef(null);
     const suggestionsRef = useRef(null);
 
-    // View toggles
+    // Report section sub-tabs & table toggles
+    const [reportTab, setReportTab] = useState('overview'); // 'overview' | 'financials' | 'shareholding'
     const [resultsView, setResultsView] = useState('quarterly');
     const [shareholdingView, setShareholdingView] = useState('quarterly');
+
+    // Load user's watchlist & open trades once for quick-pick research cards
+    useEffect(() => {
+        let active = true;
+        Promise.allSettled([
+            api.get('/watchlist/ticker-symbols'),
+            api.get('/trades?status=OPEN'),
+            api.get('/paper-trades'),
+        ]).then(([wlRes, tradesRes, paperRes]) => {
+            if (!active) return;
+            const seen = new Map();
+
+            const addItem = (rawSym, name, source) => {
+                if (!rawSym) return;
+                const clean = String(rawSym).split(':').pop().trim().toUpperCase();
+                if (!clean || clean === 'NIFTY 50' || seen.has(clean)) return;
+                seen.set(clean, { symbol: clean, name: name || clean, source });
+            };
+
+            if (tradesRes.status === 'fulfilled') {
+                const rows = tradesRes.value.data?.trades || [];
+                rows.filter(t => t.status === 'OPEN').forEach(t => addItem(t.stock_name, t.stock_name, 'Open Trade'));
+            }
+            if (paperRes.status === 'fulfilled') {
+                const rows = paperRes.value.data?.data || [];
+                rows.filter(t => t.status === 'OPEN').forEach(t => addItem(t.stock_name, t.stock_name, 'Paper Trade'));
+            }
+            if (wlRes.status === 'fulfilled') {
+                const rows = wlRes.value.data?.data || [];
+                rows.forEach(w => addItem(w.symbol, w.name, w.category || 'Watchlist'));
+            }
+
+            const combined = Array.from(seen.values()).slice(0, 12);
+            setTrackedStocks(combined);
+
+            const toQuote = combined.length > 0
+                ? combined.map(s => s.symbol)
+                : POPULAR_LEADERS.map(s => s.symbol);
+
+            fetchBatchPricesCached(toQuote).then((pMap) => {
+                if (active && pMap) setDiscoveryPrices(pMap);
+            });
+        });
+
+        return () => { active = false; };
+    }, []);
 
     // Close suggestions when clicking outside
     useEffect(() => {
@@ -73,7 +164,7 @@ function StockAnalysis() {
 
         if (searchTimeout.current) clearTimeout(searchTimeout.current);
 
-        if (value.length < 2) {
+        if (value.trim().length < 2) {
             setSuggestions([]);
             setShowSuggestions(false);
             return;
@@ -82,7 +173,7 @@ function StockAnalysis() {
         searchTimeout.current = setTimeout(async () => {
             try {
                 setIsSearching(true);
-                const { data: res } = await api.get(`/watchlist/search?q=${encodeURIComponent(value)}`);
+                const { data: res } = await api.get(`/watchlist/search?q=${encodeURIComponent(value.trim())}`);
                 if (res.success && res.data.length > 0) {
                     setSuggestions(res.data);
                     setShowSuggestions(true);
@@ -95,34 +186,61 @@ function StockAnalysis() {
             } finally {
                 setIsSearching(false);
             }
-        }, 400);
+        }, 350);
+    }
+
+    function saveRecentSymbol(sym, name) {
+        const clean = String(sym).toUpperCase();
+        setRecentSymbols(prev => {
+            const next = [{ symbol: clean, name: name || clean }, ...prev.filter(x => x.symbol !== clean)].slice(0, 6);
+            try { localStorage.setItem(RECENT_RESEARCH_KEY, JSON.stringify(next)); } catch {}
+            return next;
+        });
     }
 
     function handleSelectSuggestion(s) {
-        const cleanSymbol = s.symbol ? s.symbol.replace(/^[A-Z]+:/, '') : s.symbol;
-        setSymbol(cleanSymbol.toUpperCase());
+        const cleanSymbol = (s.symbol ? s.symbol.replace(/^[A-Z]+:/, '') : '').toUpperCase();
+        setSymbol(cleanSymbol);
         setSuggestions([]);
         setShowSuggestions(false);
-        // Auto-trigger search after selecting
-        triggerSearch(cleanSymbol.toUpperCase());
+        triggerSearch(cleanSymbol);
     }
 
     const triggerSearch = async (sym) => {
         const s = (sym || symbol).trim().toUpperCase();
         if (!s) return;
-        setLoading(true); setError(''); setData(null);
+        setSymbol(s);
+        setShowSuggestions(false);
+        setLoading(true);
+        setError('');
+        setData(null);
+        setLiveQuote(null);
+        setReportTab('overview');
+
         try {
             const params = horizon ? `?horizon=${encodeURIComponent(horizon)}` : '';
-            const res = await api.get(`/screener/${s}${params}`);
-            if (res.data.success) setData(res.data.data);
-            else setError(res.data.message || 'Failed to fetch data.');
+            const [screenerRes, priceMap] = await Promise.all([
+                api.get(`/screener/${encodeURIComponent(s)}${params}`),
+                fetchBatchPricesCached([s]).catch(() => ({})),
+            ]);
+
+            if (screenerRes.data.success) {
+                const stockPayload = screenerRes.data.data;
+                setData(stockPayload);
+                saveRecentSymbol(stockPayload.symbol || s, stockPayload.name || stockPayload.resolvedName);
+                const q = priceMap?.[s] || priceMap?.[stockPayload.symbol];
+                if (q) setLiveQuote(q);
+            } else {
+                setError(screenerRes.data.message || 'Failed to fetch data.');
+            }
         } catch (err) {
-            setError(err.response?.data?.message || 'Stock not found. Try the exact NSE/BSE symbol (e.g. BIRLASOFT or INFY).');
-        } finally { setLoading(false); }
+            setError(err.response?.data?.message || 'Stock not found. Try selecting from the search suggestions (e.g. RELIANCE, HDFCBANK, BLUESTARCO).');
+        } finally {
+            setLoading(false);
+        }
     };
 
-
-    const handleSearch = async (e) => {
+    const handleSearch = (e) => {
         e.preventDefault();
         triggerSearch();
     };
@@ -130,38 +248,90 @@ function StockAnalysis() {
     const ai = data?.aiSummary;
 
     return (
-        <div style={{ minWidth: 0, overflow: 'hidden' }}>
-            {/* Search + Horizon */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 'var(--space-sm)', marginBottom: 'var(--space-xl)', alignItems: 'flex-end' }} className="analysis-form-grid">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0, position: 'relative' }}>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Stock Symbol</label>
+        <div style={{ minWidth: 0, overflow: 'visible' }}>
+            {/* Search Form */}
+            <form
+                onSubmit={handleSearch}
+                style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr auto',
+                    gap: 'var(--space-sm)',
+                    marginBottom: 'var(--space-xl)',
+                    alignItems: 'flex-end',
+                    position: 'relative',
+                    zIndex: 60,
+                }}
+                className="analysis-form-grid"
+            >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: 0, position: 'relative' }}>
+                    <label style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Search Company or Stock Symbol
+                    </label>
                     <div style={{ position: 'relative' }}>
+                        <Search
+                            size={16}
+                            style={{
+                                position: 'absolute',
+                                left: '0.9rem',
+                                top: '50%',
+                                transform: 'translateY(-50%)',
+                                color: 'var(--color-text-dim)',
+                                pointerEvents: 'none',
+                            }}
+                        />
                         <input
                             ref={inputRef}
                             type="text"
                             value={symbol}
                             onChange={handleSymbolInput}
                             onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
-                            placeholder="e.g. RELIANCE, HDFCBANK, BIRLASOFT"
+                            placeholder="Search company name or NSE/BSE ticker (e.g. RELIANCE, HDFCBANK, TITAN)..."
                             autoComplete="off"
                             style={{
-                                width: '100%', boxSizing: 'border-box',
-                                padding: '0.68rem 1rem', background: 'var(--color-surface)',
-                                border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)',
-                                color: 'var(--color-text)', fontSize: '0.92rem', outline: 'none',
-                                paddingRight: isSearching ? '2.5rem' : '1rem',
+                                width: '100%',
+                                boxSizing: 'border-box',
+                                padding: '0.72rem 2.6rem 0.72rem 2.55rem',
+                                background: 'var(--color-surface)',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: 'var(--radius-md)',
+                                color: 'var(--color-text)',
+                                fontSize: '0.92rem',
+                                outline: 'none',
                             }}
                         />
                         {isSearching && (
-                            <div className="stock-search-spinner" style={{ top: '50%', transform: 'translateY(-50%)' }} />
+                            <div className="stock-search-spinner" style={{ top: '50%', right: '0.85rem', transform: 'translateY(-50%)' }} />
+                        )}
+                        {!isSearching && symbol && (
+                            <button
+                                type="button"
+                                onClick={() => { setSymbol(''); setSuggestions([]); setShowSuggestions(false); }}
+                                title="Clear search"
+                                style={{
+                                    position: 'absolute',
+                                    right: '0.65rem',
+                                    top: '50%',
+                                    transform: 'translateY(-50%)',
+                                    background: 'transparent',
+                                    border: 'none',
+                                    color: 'var(--color-text-dim)',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    padding: '4px',
+                                }}
+                            >
+                                <X size={15} />
+                            </button>
                         )}
                     </div>
-                    {/* Suggestions Dropdown */}
+
+                    {/* Suggestions Dropdown (Unclipped) */}
                     {showSuggestions && suggestions.length > 0 && (
                         <div
                             ref={suggestionsRef}
                             className="stock-suggestions-dropdown"
-                            style={{ top: 'calc(100% + 4px)', zIndex: 100 }}
+                            style={{ top: 'calc(100% + 6px)', zIndex: 500 }}
                         >
                             {suggestions.map((s, i) => (
                                 <button
@@ -170,8 +340,8 @@ function StockAnalysis() {
                                     className="stock-suggestion-item"
                                     onMouseDown={(e) => { e.preventDefault(); handleSelectSuggestion(s); }}
                                 >
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                                        <StockLogo symbol={s.symbol} size={22} />
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                                        <StockLogo symbol={s.symbol} size={24} />
                                         <span className="stock-suggestion-name">{s.name}</span>
                                     </span>
                                     <span className="stock-suggestion-symbol">{s.symbol}</span>
@@ -181,173 +351,405 @@ function StockAnalysis() {
                     )}
                 </div>
 
-
-
                 <button
-                    onClick={handleSearch} type="button" disabled={loading}
+                    type="submit"
+                    disabled={loading || !symbol.trim()}
                     style={{
-                        padding: '0.68rem 1.4rem',
-                        background: loading ? 'var(--color-border)' : 'var(--color-gold)',
-                        color: '#0B0B0D', fontWeight: 700, fontSize: '0.88rem',
-                        border: 'none', borderRadius: 'var(--radius-md)',
-                        cursor: loading ? 'not-allowed' : 'pointer', transition: 'all 0.2s',
-                        whiteSpace: 'nowrap', alignSelf: 'flex-end'
+                        padding: '0.72rem 1.5rem',
+                        background: (loading || !symbol.trim()) ? 'var(--color-border)' : 'var(--color-gold)',
+                        color: '#0B0B0D',
+                        fontWeight: 700,
+                        fontSize: '0.88rem',
+                        border: 'none',
+                        borderRadius: 'var(--radius-md)',
+                        cursor: (loading || !symbol.trim()) ? 'not-allowed' : 'pointer',
+                        transition: 'all 0.2s',
+                        whiteSpace: 'nowrap',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
                     }}
                 >
-                    {loading ? 'Analysing…' : <><Search size={16} style={{marginRight:'6px'}}/> Analyse</>}
+                    <Search size={16} />
+                    {loading ? 'Analysing…' : 'Analyse'}
                 </button>
-            </div>
-            <style jsx="true">{`
-                @media (max-width: 680px) {
-                    .analysis-form-grid { grid-template-columns: 1fr !important; }
-                }
-            `}</style>
-
-            {horizon && (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: 'var(--color-gold-soft)', border: '1px solid var(--color-gold)', borderRadius: 'var(--radius-full)', padding: '0.3rem 0.8rem', fontSize: '0.78rem', color: 'var(--color-gold)', fontWeight: 600, marginBottom: 'var(--space-md)' }}>
-                    Viewing through lens of: {horizon}
-                </div>
-            )}
+            </form>
 
             {error && (
-                <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid var(--color-danger)', borderRadius: 'var(--radius-md)', padding: '0.9rem 1.2rem', color: 'var(--color-danger)', marginBottom: 'var(--space-lg)', fontSize: '0.88rem' }}>
-                    <AlertTriangle size={16} style={{marginRight:'4px'}} /> {error}
+                <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid var(--color-danger)', borderRadius: 'var(--radius-md)', padding: '0.9rem 1.2rem', color: 'var(--color-danger)', marginBottom: 'var(--space-lg)', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <AlertTriangle size={16} /> {error}
                 </div>
             )}
 
+            {/* Loading State */}
             {loading && (
                 <div className="card" style={{ padding: 'var(--space-2xl)', textAlign: 'center' }}>
-                    <div style={{ fontSize: '2.5rem', marginBottom: '1rem', animation: 'spin 2s linear infinite' }}>⏳</div>
-                    <p style={{ color: 'var(--color-text-dim)', margin: 0, lineHeight: 1.8 }}>
-                        Resolving stock symbol · Fetching live data from Screener.in<br />
-                        <span style={{ opacity: 0.7, fontSize: '0.82rem' }}>Generating AI analysis… (10–20 sec)</span>
+                    <div style={{ fontSize: '2.2rem', marginBottom: '0.85rem', animation: 'spin 2s linear infinite', display: 'inline-block' }}>⏳</div>
+                    <h4 style={{ margin: '0 0 0.4rem 0', color: 'var(--color-text)' }}>Analysing {symbol}…</h4>
+                    <p style={{ color: 'var(--color-text-dim)', margin: 0, fontSize: '0.86rem', lineHeight: 1.7 }}>
+                        Loading price history, financial ratios, quarterly P&L, and shareholding data
                     </p>
                 </div>
             )}
 
+            {/* Empty / Discovery Landing State */}
+            {!data && !loading && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
+                    {/* Recent Searches */}
+                    {recentSymbols.length > 0 && (
+                        <div className="card" style={{ padding: 'var(--space-md) var(--space-lg)' }}>
+                            <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <Clock size={14} color="var(--color-gold)" /> Recently Researched
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                                {recentSymbols.map((item) => (
+                                    <button
+                                        key={item.symbol}
+                                        type="button"
+                                        onClick={() => triggerSearch(item.symbol)}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '8px',
+                                            padding: '0.45rem 0.85rem',
+                                            background: 'var(--color-surface-alt)',
+                                            border: '1px solid var(--color-border)',
+                                            borderRadius: '8px',
+                                            color: 'var(--color-text)',
+                                            fontSize: '0.82rem',
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                            transition: 'border-color 0.15s',
+                                        }}
+                                    >
+                                        <StockLogo symbol={item.symbol} size={20} />
+                                        <span>{item.symbol}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* User's Tracked Stocks (Watchlist + Open Trades) */}
+                    {trackedStocks.length > 0 && (
+                        <div className="card" style={{ padding: 'var(--space-lg)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                <span style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <Sparkles size={15} color="var(--color-gold)" /> Quick Research — Your Tracked Stocks
+                                </span>
+                                <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)' }}>Click any stock to view chart & fundamentals</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0.75rem' }}>
+                                {trackedStocks.map((st) => {
+                                    const q = discoveryPrices[st.symbol];
+                                    const pct = q?.percentChange != null ? Number(q.percentChange) : null;
+                                    const isPos = (pct ?? 0) >= 0;
+                                    return (
+                                        <button
+                                            key={st.symbol}
+                                            type="button"
+                                            onClick={() => triggerSearch(st.symbol)}
+                                            style={{
+                                                textAlign: 'left',
+                                                padding: '0.85rem',
+                                                background: 'var(--color-surface-alt)',
+                                                border: '1px solid var(--color-border)',
+                                                borderRadius: '10px',
+                                                cursor: 'pointer',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: '0.6rem',
+                                                transition: 'transform 0.15s, border-color 0.15s',
+                                            }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                                <StockLogo symbol={st.symbol} size={32} />
+                                                <div style={{ minWidth: 0 }}>
+                                                    <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                        {st.symbol}
+                                                    </div>
+                                                    <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                        {st.source}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            {q?.price && (
+                                                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
+                                                    {pct != null && (
+                                                        <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
+                                                            {isPos ? '+' : ''}{pct.toFixed(2)}%
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Popular Market Leaders */}
+                    <div className="card" style={{ padding: 'var(--space-lg)' }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', marginBottom: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <TrendingUp size={15} color="var(--color-gold)" /> Popular NSE Bellwethers
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '0.7rem' }}>
+                            {POPULAR_LEADERS.map((st) => (
+                                <button
+                                    key={st.symbol}
+                                    type="button"
+                                    onClick={() => triggerSearch(st.symbol)}
+                                    style={{
+                                        textAlign: 'left',
+                                        padding: '0.75rem 0.85rem',
+                                        background: 'var(--color-surface-alt)',
+                                        border: '1px solid var(--color-border)',
+                                        borderRadius: '10px',
+                                        cursor: 'pointer',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.65rem',
+                                        transition: 'border-color 0.15s',
+                                    }}
+                                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
+                                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+                                >
+                                    <StockLogo symbol={st.symbol} size={30} />
+                                    <div style={{ minWidth: 0 }}>
+                                        <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--color-text)' }}>{st.symbol}</div>
+                                        <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{st.name}</div>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Guide Strip */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-md)' }}>
+                        <div className="card" style={{ padding: 'var(--space-md)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', marginBottom: '0.35rem' }}>
+                                <LineChart size={16} color="#38bdf8" /> Interactive Price Chart
+                            </div>
+                            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-text-dim)', lineHeight: 1.55 }}>
+                                View Area or Candlestick charts with volume across 1D, 1W, 1M, 6M, 1Y, 5Y, and MAX timeframes.
+                            </p>
+                        </div>
+                        <div className="card" style={{ padding: 'var(--space-md)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', marginBottom: '0.35rem' }}>
+                                <BarChart2 size={16} color="var(--color-gold)" /> Ratios & Financials
+                            </div>
+                            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-text-dim)', lineHeight: 1.55 }}>
+                                Inspect P/E, ROE, ROCE, quarterly & yearly revenue growth, plus key strengths and risks.
+                            </p>
+                        </div>
+                        <div className="card" style={{ padding: 'var(--space-md)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', marginBottom: '0.35rem' }}>
+                                <PieChart size={16} color="#34d399" /> Institutional Ownership
+                            </div>
+                            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-text-dim)', lineHeight: 1.55 }}>
+                                Track Promoter, FII, DII, and Public shareholding trends visually quarter over quarter.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Loaded Research Report */}
             {data && !loading && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
 
-                    {/* Header */}
+                    {/* Clean Hero Header Card */}
                     <div className="card" style={{ padding: 'var(--space-lg)', position: 'relative', overflow: 'hidden' }}>
                         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: 'linear-gradient(90deg, var(--color-gold), transparent)' }} />
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                                <StockLogo symbol={data.symbol || symbol} size={42} />
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => { setData(null); setSymbol(''); setLiveQuote(null); }}
+                                    title="Back to all stocks"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '5px',
+                                        padding: '0.4rem 0.7rem',
+                                        borderRadius: '8px',
+                                        border: '1px solid var(--color-border)',
+                                        background: 'var(--color-surface-alt)',
+                                        color: 'var(--color-text-dim)',
+                                        fontSize: '0.78rem',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    <ArrowLeft size={14} /> Stocks
+                                </button>
+                                <StockLogo symbol={data.symbol || symbol} size={46} />
                                 <div>
-                                    <h2 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: '1.3rem', color: 'var(--color-text)' }}>
-                                        {data.name || data.resolvedName}
-                                    </h2>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                        <h2 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: '1.35rem', color: 'var(--color-text)' }}>
+                                            {data.name || data.resolvedName}
+                                        </h2>
+                                        <span className="stock-suggestion-symbol">{data.symbol}</span>
+                                    </div>
                                     <span style={{ fontSize: '0.78rem', color: 'var(--color-text-dim)' }}>
-                                        {data.symbol} · Source:{' '}
+                                        Fundamentals via{' '}
                                         <a href={data.screenerUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--color-gold)' }}>Screener.in ↗</a>
                                     </span>
                                 </div>
                             </div>
-                            {horizon && (
-                                <span style={{ background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '0.4rem 0.8rem', fontSize: '0.8rem', color: 'var(--color-text-dim)' }}>
-                                    Horizon: <strong style={{ color: 'var(--color-gold)' }}>{horizon}</strong>
-                                </span>
+
+                            {/* Live / Current Price Pill */}
+                            {(liveQuote?.price || data.ratios?.['Current Price']) && (
+                                <div style={{ textAlign: 'right' }}>
+                                    <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-text)', lineHeight: 1.1 }}>
+                                        ₹{liveQuote?.price ? Number(liveQuote.price).toLocaleString('en-IN') : data.ratios?.['Current Price']}
+                                    </div>
+                                    {liveQuote?.percentChange !== undefined && (
+                                        <span style={{
+                                            fontSize: '0.78rem',
+                                            fontWeight: 700,
+                                            color: Number(liveQuote.change) >= 0 ? '#10b981' : '#ef4444',
+                                        }}>
+                                            {Number(liveQuote.change) >= 0 ? '▲ +' : '▼ -'}₹{Math.abs(Number(liveQuote.change || 0)).toFixed(2)} ({Math.abs(Number(liveQuote.percentChange)).toFixed(2)}% today)
+                                        </span>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </div>
 
-                    {/* AI Factual Summary */}
-                    {ai && (
-                        <SectionCard title="<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Bot size={20} /> TradeSphere AI — Factual Summary</span>">
-                            {/* Summary */}
-                            <p style={{ margin: '0 0 var(--space-md) 0', color: 'var(--color-text)', lineHeight: 1.75, fontSize: '0.9rem', background: 'var(--color-surface-alt)', padding: '1rem', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--color-gold)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                                {ai.summary}
-                            </p>
+                    {/* Interactive Price & Volume Chart */}
+                    <StockChart symbol={data.symbol || symbol} />
 
-                            {/* Horizon context (shown only if horizon was selected) */}
-                            {horizon && ai.horizonContext && (
-                                <div style={{ background: 'rgba(212, 175, 55, 0.06)', border: '1px solid var(--color-gold)', borderRadius: 'var(--radius-md)', padding: '0.9rem 1rem', marginBottom: 'var(--space-md)', fontSize: '0.85rem', color: 'var(--color-text)' }}>
-                                    <div style={{ fontSize: '0.72rem', color: 'var(--color-gold)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' }}><Pin size={12} style={{display:'inline', marginRight:'4px'}}/> For {horizon} specifically</div>
-                                    {ai.horizonContext}
-                                </div>
+                    {/* Clean Report Section Tabs */}
+                    <div style={{
+                        display: 'flex',
+                        gap: '0.5rem',
+                        flexWrap: 'wrap',
+                        borderBottom: '1px solid var(--color-border)',
+                        paddingBottom: '0.65rem',
+                    }}>
+                        {[
+                            { id: 'overview', label: 'Overview & Key Ratios' },
+                            { id: 'financials', label: 'Quarterly & Yearly P&L' },
+                            { id: 'shareholding', label: 'Shareholding Pattern' },
+                        ].map(tab => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setReportTab(tab.id)}
+                                style={{
+                                    padding: '0.45rem 1rem',
+                                    borderRadius: '8px',
+                                    border: reportTab === tab.id ? '1px solid var(--color-gold)' : '1px solid var(--color-border)',
+                                    background: reportTab === tab.id ? 'rgba(212, 175, 55, 0.14)' : 'var(--color-surface-alt)',
+                                    color: reportTab === tab.id ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                    fontWeight: reportTab === tab.id ? 700 : 500,
+                                    fontSize: '0.82rem',
+                                    cursor: 'pointer',
+                                    transition: 'all 0.15s',
+                                }}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* TAB 1: OVERVIEW & KEY RATIOS */}
+                    {reportTab === 'overview' && (
+                        <>
+                            {/* Key Ratios */}
+                            {data.ratios && Object.keys(data.ratios).length > 0 && (
+                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LineChart size={18} /> Key Financial Ratios</span>}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 'var(--space-sm)' }}>
+                                        {Object.entries(data.ratios)
+                                            .filter(([k]) => !k.toLowerCase().includes('promoter'))
+                                            .map(([k, v]) => (
+                                                <RatioCard key={k} label={k} value={v} />
+                                            ))}
+                                    </div>
+                                </SectionCard>
                             )}
 
-                            {/* New Insight: Global Context & Future Potential */}
-                            {ai.futurePotential && (
-                                <div style={{ background: 'rgba(55, 125, 212, 0.06)', border: '1px solid #377DD4', borderRadius: 'var(--radius-md)', padding: '0.9rem 1rem', marginBottom: 'var(--space-md)', fontSize: '0.85rem', color: 'var(--color-text)' }}>
-                                    <div style={{ fontSize: '0.72rem', color: '#377DD4', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' }}><Globe size={12} style={{display:'inline', marginRight:'4px'}}/> Global Context & Future Potential</div>
-                                    {ai.futurePotential}
-                                </div>
+                            {/* AI Factual Summary */}
+                            {ai && (
+                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Bot size={18} color="var(--color-gold)" /> TradeSphere AI — Factual Summary</span>}>
+                                    <p style={{ margin: '0 0 var(--space-md) 0', color: 'var(--color-text)', lineHeight: 1.75, fontSize: '0.9rem', background: 'var(--color-surface-alt)', padding: '1rem', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--color-gold)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                                        {ai.summary}
+                                    </p>
+
+                                    {ai.futurePotential && (
+                                        <div style={{ background: 'rgba(55, 125, 212, 0.06)', border: '1px solid #377DD4', borderRadius: 'var(--radius-md)', padding: '0.9rem 1rem', marginBottom: 'var(--space-md)', fontSize: '0.85rem', color: 'var(--color-text)' }}>
+                                            <div style={{ fontSize: '0.72rem', color: '#377DD4', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' }}><Globe size={12} style={{display:'inline', marginRight:'4px'}}/> Global Context & Future Potential</div>
+                                            {ai.futurePotential}
+                                        </div>
+                                    )}
+
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--space-md)', minWidth: 0 }}>
+                                        {ai.keyMetrics && ai.keyMetrics.length > 0 && (
+                                            <div style={{ minWidth: 0 }}>
+                                                <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}><BarChart2 size={12} style={{display:'inline', marginRight:'4px'}}/> Key Metrics Context</div>
+                                                {ai.keyMetrics.slice(0, 4).map((m, i) => (
+                                                    <div key={i} style={{ marginBottom: '0.5rem', fontSize: '0.82rem', minWidth: 0 }}>
+                                                        <span style={{ color: 'var(--color-gold)', fontWeight: 600, display: 'block', wordBreak: 'break-word' }}>{m.label}: {m.value}</span>
+                                                        <span style={{ color: 'var(--color-text-dim)', display: 'block', paddingLeft: '0.8rem', borderLeft: '2px solid var(--color-border)', wordBreak: 'break-word' }}>{m.context}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {ai.watchPoints && ai.watchPoints.length > 0 && (
+                                            <div style={{ minWidth: 0 }}>
+                                                <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}><Eye size={12} style={{display:'inline', marginRight:'4px'}}/> Watch Points</div>
+                                                {ai.watchPoints.map((p, i) => (
+                                                    <div key={i} style={{ fontSize: '0.82rem', color: 'var(--color-text)', marginBottom: '0.4rem', display: 'flex', gap: '0.5rem', alignItems: 'flex-start', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                                                        <span style={{ color: 'var(--color-gold)', marginTop: '1px', flexShrink: 0 }}>›</span> {p}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div style={{ marginTop: 'var(--space-sm)', fontSize: '0.68rem', color: 'var(--color-text-muted)', fontStyle: 'italic' }}>
+                                        <AlertTriangle size={14} style={{display:'inline', marginRight:'4px'}}/> TradeSphere AI provides factual data context only. This is not investment advice.
+                                    </div>
+                                </SectionCard>
                             )}
 
-                            {/* Key Metrics & Watch Points */}
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--space-md)', minWidth: 0 }}>
-                                {ai.keyMetrics && ai.keyMetrics.length > 0 && (
-                                    <div style={{ minWidth: 0 }}>
-                                        <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}><BarChart2 size={12} style={{display:'inline', marginRight:'4px'}}/> Key Metrics Context</div>
-                                        {ai.keyMetrics.slice(0, 4).map((m, i) => (
-                                            <div key={i} style={{ marginBottom: '0.5rem', fontSize: '0.82rem', minWidth: 0 }}>
-                                                <span style={{ color: 'var(--color-gold)', fontWeight: 600, display: 'block', wordBreak: 'break-word' }}>{m.label}: {m.value}</span>
-                                                <span style={{ color: 'var(--color-text-dim)', display: 'block', paddingLeft: '0.8rem', borderLeft: '2px solid var(--color-border)', wordBreak: 'break-word' }}>{m.context}</span>
+                            {/* About */}
+                            {data.about && (
+                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Building2 size={18} /> About the Company</span>}>
+                                    <p style={{ margin: 0, fontSize: '0.87rem', lineHeight: 1.75, color: 'var(--color-text-dim)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{data.about}</p>
+                                </SectionCard>
+                            )}
+
+                            {/* Pros & Cons */}
+                            {(data.pros?.length > 0 || data.cons?.length > 0) && (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 'var(--space-md)' }}>
+                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><CheckCircle size={18} color="#10b981" /> Key Strengths (Pros)</span>}>
+                                        {data.pros?.length > 0 ? data.pros.map((p, i) => (
+                                            <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.pros.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
+                                                <span style={{ color: 'var(--color-success)', fontWeight: 700, flexShrink: 0 }}>+</span> {p}
                                             </div>
-                                        ))}
-                                    </div>
-                                )}
-                                {ai.watchPoints && ai.watchPoints.length > 0 && (
-                                    <div style={{ minWidth: 0 }}>
-                                        <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}><Eye size={12} style={{display:'inline', marginRight:'4px'}}/> Watch Points</div>
-                                        {ai.watchPoints.map((p, i) => (
-                                            <div key={i} style={{ fontSize: '0.82rem', color: 'var(--color-text)', marginBottom: '0.4rem', display: 'flex', gap: '0.5rem', alignItems: 'flex-start', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                                                <span style={{ color: 'var(--color-gold)', marginTop: '1px', flexShrink: 0 }}>›</span> {p}
+                                        )) : <span style={{ fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>No specific pros listed.</span>}
+                                    </SectionCard>
+                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={18} color="#ef4444" /> Risks & Watch-outs (Cons)</span>}>
+                                        {data.cons?.length > 0 ? data.cons.map((c, i) => (
+                                            <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.cons.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
+                                                <span style={{ color: 'var(--color-danger)', fontWeight: 700, flexShrink: 0 }}>–</span> {c}
                                             </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                            <div style={{ marginTop: 'var(--space-sm)', fontSize: '0.68rem', color: 'var(--color-text-muted)', fontStyle: 'italic' }}>
-                                <AlertTriangle size={14} style={{display:'inline', marginRight:'4px'}}/> TradeSphere AI provides factual data context only. This is not investment advice. Always do your own research.
-                            </div>
-                        </SectionCard>
+                                        )) : <span style={{ fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>No specific cons listed.</span>}
+                                    </SectionCard>
+                                </div>
+                            )}
+                        </>
                     )}
 
-                    {/* Key Ratios */}
-                    {data.ratios && Object.keys(data.ratios).length > 0 && (
-                        <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LineChart size={18} /> Key Financial Ratios</span>}>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))', gap: 'var(--space-sm)' }}>
-                                {Object.entries(data.ratios)
-                                    .filter(([k]) => !k.toLowerCase().includes('promoter')) // Deduplicate promoter holding
-                                    .map(([k, v]) => (
-                                        <RatioCard key={k} label={k} value={v} />
-                                    ))}
-                            </div>
-                        </SectionCard>
-                    )}
-
-                    {/* About */}
-                    {data.about && (
-                        <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Building2 size={18} /> About the Company</span>}>
-                            <p style={{ margin: 0, fontSize: '0.87rem', lineHeight: 1.75, color: 'var(--color-text-dim)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{data.about}</p>
-                        </SectionCard>
-                    )}
-
-                    {/* Pros & Cons */}
-                    {(data.pros?.length > 0 || data.cons?.length > 0) && (
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-md)' }}>
-                            <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><CheckCircle size={18} /> Pros</span>}>
-                                {data.pros.map((p, i) => (
-                                    <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.pros.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
-                                        <span style={{ color: 'var(--color-success)', fontWeight: 700, flexShrink: 0 }}>+</span> {p}
-                                    </div>
-                                ))}
-                            </SectionCard>
-                            <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={18} /> Cons</span>}>
-                                {data.cons.map((c, i) => (
-                                    <div key={i} style={{ fontSize: '0.83rem', color: 'var(--color-text)', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', paddingBottom: '0.4rem', borderBottom: i < data.cons.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
-                                        <span style={{ color: 'var(--color-danger)', fontWeight: 700, flexShrink: 0 }}>–</span> {c}
-                                    </div>
-                                ))}
-                            </SectionCard>
-                        </div>
-                    )}
-
-                    {/* Results */}
-                    {(data.quarterly?.rows?.length > 0 || data.annual?.rows?.length > 0) && (() => {
+                    {/* TAB 2: RESULTS */}
+                    {reportTab === 'financials' && (data.quarterly?.rows?.length > 0 || data.annual?.rows?.length > 0) && (() => {
                         const resultsData = resultsView === 'quarterly' ? data.quarterly : data.annual;
                         return (
                             <SectionCard
@@ -406,8 +808,14 @@ function StockAnalysis() {
                         )
                     })()}
 
-                    {/* Shareholding Section - Enhanced with AI Insights */}
-                    {data.shareholding?.rows?.length > 0 && (() => {
+                    {reportTab === 'financials' && !(data.quarterly?.rows?.length > 0 || data.annual?.rows?.length > 0) && (
+                        <div className="card" style={{ padding: 'var(--space-lg)', color: 'var(--color-text-dim)', fontSize: '0.86rem' }}>
+                            Financial statements are currently unavailable for this company on Screener.in.
+                        </div>
+                    )}
+
+                    {/* TAB 3: SHAREHOLDING */}
+                    {reportTab === 'shareholding' && data.shareholding?.rows?.length > 0 && (() => {
                         let displayShareholding = data.shareholding;
 
                         if (shareholdingView === 'yearly') {
@@ -428,6 +836,17 @@ function StockAnalysis() {
                             };
                         }
 
+                        // Build latest-quarter visual split bar from the last column
+                        const latestSlices = data.shareholding.rows
+                            .filter(r => !String(r[0] || '').toLowerCase().includes('no. of'))
+                            .map(r => {
+                                const label = String(r[0] || '').replace(/\+/g, '').trim();
+                                const rawVal = String(r[r.length - 1] || '').replace(/[^0-9.]/g, '');
+                                const pct = parseFloat(rawVal);
+                                return (!isNaN(pct) && pct > 0) ? { label, pct, color: getHolderColor(label) } : null;
+                            })
+                            .filter(Boolean);
+
                         return (
                             <SectionCard
                                 title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Landmark size={18} /> Shareholding Pattern Trends</span>}
@@ -438,6 +857,29 @@ function StockAnalysis() {
                                     </div>
                                 }
                             >
+                                {/* Latest Ownership Split Bar */}
+                                {latestSlices.length > 0 && (
+                                    <div style={{ marginBottom: 'var(--space-md)', padding: '0.9rem 1rem', background: 'var(--color-surface-alt)', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                        <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '0.6rem' }}>
+                                            Latest Ownership Split ({data.shareholding.headers?.[data.shareholding.headers.length - 1] || 'Current'})
+                                        </div>
+                                        <div style={{ display: 'flex', height: '10px', borderRadius: '999px', overflow: 'hidden', background: 'rgba(255,255,255,0.06)', marginBottom: '0.65rem' }}>
+                                            {latestSlices.map((s, idx) => (
+                                                <div key={idx} title={`${s.label}: ${s.pct}%`} style={{ width: `${Math.min(100, s.pct)}%`, background: s.color }} />
+                                            ))}
+                                        </div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem' }}>
+                                            {latestSlices.map((s, idx) => (
+                                                <span key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--color-text)' }}>
+                                                    <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: s.color, display: 'inline-block' }} />
+                                                    <span style={{ color: 'var(--color-text-dim)' }}>{s.label}:</span>
+                                                    <strong>{s.pct.toFixed(2)}%</strong>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
                                 {/* AI Insights on Shareholding */}
                                 {ai && ai.shareholdingAnalysis && (
                                     <div style={{ background: 'var(--color-surface-alt)', borderLeft: '3px solid var(--color-gold)', borderRadius: 'var(--radius-md)', padding: '0.8rem 1rem', marginBottom: 'var(--space-md)', fontSize: '0.85rem', color: 'var(--color-text)' }}>
@@ -495,6 +937,12 @@ function StockAnalysis() {
                         )
                     })()}
 
+                    {reportTab === 'shareholding' && !(data.shareholding?.rows?.length > 0) && (
+                        <div className="card" style={{ padding: 'var(--space-lg)', color: 'var(--color-text-dim)', fontSize: '0.86rem' }}>
+                            Shareholding breakdown is currently unavailable for this company.
+                        </div>
+                    )}
+
                     <a href={data.screenerUrl} target="_blank" rel="noreferrer"
                         style={{ fontSize: '0.82rem', color: 'var(--color-gold)', alignSelf: 'flex-start', textDecoration: 'none' }}>
                         View full report on Screener.in ↗
@@ -504,7 +952,9 @@ function StockAnalysis() {
 
             <style jsx="true">{`
                 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-                .analysis-form-grid { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: flex-end; }
+                @media (max-width: 680px) {
+                    .analysis-form-grid { grid-template-columns: 1fr !important; }
+                }
             `}</style>
         </div>
     );
@@ -605,11 +1055,10 @@ function AnalysisNotes() {
     const fetchPrices = async (symbols) => {
         setPricesLoading(true);
         try {
-            const symbolString = symbols.join(',');
-            const { data } = await api.get(`/watchlist/prices?symbols=${symbolString}`);
-            if (data.success) {
+            const priceMap = await fetchBatchPricesCached(symbols);
+            if (priceMap) {
                 const pricesFlat = {};
-                for (const [k, v] of Object.entries(data.data)) {
+                for (const [k, v] of Object.entries(priceMap)) {
                     pricesFlat[k] = typeof v === 'object' ? v.price : v;
                 }
                 setPrices(prev => ({ ...prev, ...pricesFlat }));

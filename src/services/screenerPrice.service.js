@@ -26,6 +26,7 @@ const SYMBOL_MAP = {
 };
 
 const priceCache = new Map();     // cleanSymbol -> { data, timestamp }
+const chartCache = new Map();     // `${cleanSymbol}_${range}` -> { data, timestamp }
 const lastKnownPrice = new Map(); // cleanSymbol -> quote (persistent memory cache)
 const inFlightFetches = new Map(); // cleanSymbol -> Promise (request coalescing)
 
@@ -175,10 +176,7 @@ async function fetchFromGoogleFinance(sym) {
     }
 }
 
-/**
- * Fetches quote from Yahoo Finance JSON Chart API
- */
-async function fetchFromYahooFinance(sym) {
+function resolveYahooTickers(sym) {
     let yahooTicker = sym;
     const upper = sym.toUpperCase();
     if (upper === 'NIFTY_50' || upper === 'NIFTY' || upper === 'NIFTY 50' || upper === 'NIFTY50' || upper === 'NSE:NIFTY' || upper === '%5ENSEI' || upper === '^NSEI') {
@@ -193,7 +191,16 @@ async function fetchFromYahooFinance(sym) {
         yahooTicker = 'GOLDBEES';
     }
 
-    const tickersToTry = yahooTicker.startsWith('^') ? [yahooTicker] : [`${yahooTicker}.NS`, `${yahooTicker}.BO`];
+    if (yahooTicker.startsWith('^')) return [yahooTicker];
+    if (/^\d+$/.test(yahooTicker)) return [`${yahooTicker}.BO`];
+    return [`${yahooTicker}.NS`, `${yahooTicker}.BO`];
+}
+
+/**
+ * Fetches quote from Yahoo Finance JSON Chart API
+ */
+async function fetchFromYahooFinance(sym) {
+    const tickersToTry = resolveYahooTickers(sym);
 
     for (const t of tickersToTry) {
         try {
@@ -426,9 +433,131 @@ export function resolveCompany(symbol) {
     return { id: null, name: symbol, url: `https://www.screener.in/company/${symbol}/`, symbol };
 }
 
+const CHART_RANGE_CONFIG = {
+    '1D': { yahooRange: '1d', interval: '5m', intraday: true },
+    '1W': { yahooRange: '5d', interval: '15m', intraday: true },
+    '1M': { yahooRange: '1mo', interval: '1d', intraday: false },
+    '6M': { yahooRange: '6mo', interval: '1d', intraday: false },
+    '1Y': { yahooRange: '1y', interval: '1d', intraday: false },
+    '5Y': { yahooRange: '5y', interval: '1wk', intraday: false },
+    'MAX': { yahooRange: 'max', interval: '1mo', intraday: false },
+};
+
+/**
+ * Fetches OHLCV historical chart candles for a stock from Yahoo Finance JSON Chart API.
+ */
+export async function fetchStockChart(symbol, rawRange = '1Y') {
+    const cleanSym = normalizeSymbol(symbol);
+    if (!cleanSym) return null;
+
+    const rangeKey = CHART_RANGE_CONFIG[String(rawRange).toUpperCase()] ? String(rawRange).toUpperCase() : '1Y';
+    const cfg = CHART_RANGE_CONFIG[rangeKey];
+    const cacheKey = `${cleanSym}_${rangeKey}`;
+    const ttl = cfg.intraday && isIndianMarketActiveIST() ? 60 * 1000 : 15 * 60 * 1000;
+
+    const cached = chartCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < ttl) {
+        return cached.data;
+    }
+
+    const tickersToTry = resolveYahooTickers(cleanSym);
+    for (const ticker of tickersToTry) {
+        try {
+            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${cfg.yahooRange}&interval=${cfg.interval}`;
+            const res = await fetch(url, {
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept': 'application/json',
+                },
+                signal: AbortSignal.timeout(5000),
+            });
+            if (!res.ok) continue;
+
+            const json = await res.json();
+            const result = json?.chart?.result?.[0];
+            if (!result) continue;
+
+            const meta = result.meta || {};
+            const timestamps = result.timestamp || [];
+            const quote = result.indicators?.quote?.[0] || {};
+            const { open = [], high = [], low = [], close = [], volume = [] } = quote;
+
+            const seenTimes = new Set();
+            const candles = [];
+            let periodHigh = -Infinity;
+            let periodLow = Infinity;
+
+            for (let i = 0; i < timestamps.length; i++) {
+                const ts = timestamps[i];
+                const c = close[i];
+                if (ts == null || c == null || isNaN(c)) continue;
+
+                const o = open[i] != null && !isNaN(open[i]) ? open[i] : c;
+                const h = high[i] != null && !isNaN(high[i]) ? high[i] : Math.max(o, c);
+                const l = low[i] != null && !isNaN(low[i]) ? low[i] : Math.min(o, c);
+                const v = volume[i] != null && !isNaN(volume[i]) ? volume[i] : 0;
+
+                // Lightweight Charts requires strictly ascending unique time keys
+                let timeKey;
+                if (cfg.intraday) {
+                    timeKey = Number(ts);
+                } else {
+                    const istDate = new Date((Number(ts) + 19800) * 1000);
+                    timeKey = istDate.toISOString().slice(0, 10);
+                }
+
+                if (seenTimes.has(timeKey)) continue;
+                seenTimes.add(timeKey);
+
+                if (h > periodHigh) periodHigh = h;
+                if (l < periodLow) periodLow = l;
+
+                candles.push({
+                    time: timeKey,
+                    open: Number(o.toFixed(2)),
+                    high: Number(h.toFixed(2)),
+                    low: Number(l.toFixed(2)),
+                    close: Number(c.toFixed(2)),
+                    volume: Math.round(v),
+                });
+            }
+
+            if (candles.length === 0) continue;
+
+            const currentPrice = Number((meta.regularMarketPrice || candles[candles.length - 1].close).toFixed(2));
+            const basePrice = rangeKey === '1D' && meta.chartPreviousClose
+                ? Number(meta.chartPreviousClose)
+                : Number(candles[0].open || candles[0].close);
+
+            const periodChange = Number((currentPrice - basePrice).toFixed(2));
+            const periodChangePct = basePrice > 0 ? Number(((periodChange / basePrice) * 100).toFixed(2)) : 0;
+
+            const payload = {
+                symbol: cleanSym,
+                yahooTicker: ticker,
+                range: rangeKey,
+                intraday: cfg.intraday,
+                currency: meta.currency || 'INR',
+                currentPrice,
+                previousClose: Number((meta.chartPreviousClose || basePrice).toFixed(2)),
+                periodChange,
+                periodChangePct,
+                periodHigh: periodHigh > -Infinity ? Number(periodHigh.toFixed(2)) : currentPrice,
+                periodLow: periodLow < Infinity ? Number(periodLow.toFixed(2)) : currentPrice,
+                candles,
+            };
+
+            chartCache.set(cacheKey, { data: payload, timestamp: Date.now() });
+            return payload;
+        } catch (_) {}
+    }
+    return null;
+}
+
 export default {
     normalizeSymbol,
     resolveCompany,
     fetchStockPrice,
     fetchBatchPrices,
+    fetchStockChart,
 };

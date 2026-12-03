@@ -3644,16 +3644,16 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .stock-suggestions-dropdown {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   left: 0;
   right: 0;
-  background: var(--color-surface-alt);
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  max-height: 240px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  max-height: 300px;
   overflow-y: auto;
-  z-index: 200;
+  z-index: 400;
   animation: dropdownFadeIn 0.15s ease-out;
 }
 
@@ -3668,12 +3668,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--color-border-soft);
-  padding: 0.65rem 1rem;
+  padding: 0.7rem 1rem;
   cursor: pointer;
   transition: background var(--transition);
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .stock-suggestion-item:last-child {
@@ -3681,7 +3683,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .stock-suggestion-item:hover {
-  background: rgba(212, 175, 55, 0.06);
+  background: rgba(212, 175, 55, 0.1);
 }
 
 .stock-suggestion-name {
@@ -3689,13 +3691,21 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-size: var(--font-size-sm);
   font-weight: 500;
   line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stock-suggestion-symbol {
-  color: var(--color-primary);
-  font-size: 0.7rem;
-  font-weight: 600;
+  color: var(--color-gold);
+  font-size: 0.72rem;
+  font-weight: 700;
   letter-spacing: 0.04em;
+  background: rgba(212, 175, 55, 0.12);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  padding: 2px 7px;
+  border-radius: 5px;
+  flex-shrink: 0;
 }
 
 /* ── Pulsing Text Animation ── */

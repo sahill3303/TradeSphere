@@ -1,6 +1,6 @@
 import express from 'express';
 import { analyzeStock } from '../controllers/screener.controller.js';
-import { fetchBatchPrices, isIndianMarketActiveIST } from '../services/screenerPrice.service.js';
+import { fetchBatchPrices, fetchStockChart, isIndianMarketActiveIST } from '../services/screenerPrice.service.js';
 
 const router = express.Router();
 
@@ -16,6 +16,23 @@ router.get('/prices', async (req, res) => {
         res.json({ success: true, data: priceMap });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to fetch prices' });
+    }
+});
+
+// GET /api/screener/chart/:symbol?range=1D|1W|1M|6M|1Y|5Y|MAX
+router.get('/chart/:symbol', async (req, res) => {
+    try {
+        const { symbol } = req.params;
+        const { range = '1Y' } = req.query;
+        const chartData = await fetchStockChart(symbol, range);
+        if (!chartData) {
+            return res.status(404).json({ success: false, message: 'Chart data unavailable for this symbol' });
+        }
+        const maxAge = chartData.intraday && isIndianMarketActiveIST() ? 45 : 600;
+        res.set('Cache-Control', `private, max-age=${maxAge}`);
+        res.json({ success: true, data: chartData });
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'Failed to load chart data' });
     }
 });
 
