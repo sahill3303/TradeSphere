@@ -693,7 +693,7 @@ export default function Dashboard() {
                                                             {t.status}
                                                         </span>
                                                     </td>
-                                                    <td className="hide-col-mobile" style={{ color: 'var(--color-text-muted)' }}>{fmtDate(t.created_at)}</td>
+                                                    <td className="hide-col-mobile" style={{ color: 'var(--color-text-muted)' }}>{fmtDate(t.trade_date || t.created_at)}</td>
                                                 </tr>
                                             );
                                         })}

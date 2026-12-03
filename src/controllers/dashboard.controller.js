@@ -1,5 +1,9 @@
 import db from '../config/db.js';
 
+// Keep Dashboard trading analytics strictly scoped to active trading modes
+// (Swing / Intraday / MTF), excluding Long-Term Portfolio holdings shown in /portfolio.
+const ACTIVE_TRADE_FILTER = `COALESCE(UPPER(REPLACE(REPLACE(mode, '_', ''), ' ', '')), '') NOT IN ('LONGTERM', 'INVESTMENT')`;
+
 export const getDashboardSummary = async (req, res) => {
     try {
 
@@ -30,9 +34,9 @@ export const getDashboardSummary = async (req, res) => {
             [adminId]
         );
 
-        // TOTAL TRADE COUNT (ALL — Open + Closed)
+        // TOTAL TRADE COUNT (ALL — Open + Closed, excluding Long-Term Portfolio)
         const [[{ allTrades }]] = await db.query(
-            `SELECT COUNT(*) AS allTrades FROM trades WHERE is_deleted = FALSE AND admin_id = ?`,
+            `SELECT COUNT(*) AS allTrades FROM trades WHERE is_deleted = FALSE AND admin_id = ? AND ${ACTIVE_TRADE_FILTER}`,
             [adminId]
         );
 
@@ -48,7 +52,7 @@ export const getDashboardSummary = async (req, res) => {
             [adminId]
         );
 
-        // TRADE STATS (ONLY CLOSED — for profitability ratios)
+        // TRADE STATS (ONLY CLOSED — for profitability ratios, excluding Long-Term Portfolio)
         const [[stats]] = await db.query(
             `SELECT 
                 COUNT(*) AS closedTrades,
@@ -61,13 +65,13 @@ export const getDashboardSummary = async (req, res) => {
                 COALESCE(ABS(SUM(CASE WHEN total_pnl < 0 THEN total_pnl ELSE 0 END)), 0) AS totalGrossLoss
              FROM trades
              WHERE status = 'CLOSED'
-             AND is_deleted = FALSE AND admin_id = ?`,
+             AND is_deleted = FALSE AND admin_id = ? AND ${ACTIVE_TRADE_FILTER}`,
             [adminId]
         );
 
         const totalTrades = allTrades || 0;
         const closedTrades = parseInt(stats.closedTrades, 10) || 0;
-        const totalPnl = stats.totalPnl || 0;
+        const totalPnl = Number(stats.totalPnl) || 0;
         const wins = parseInt(stats.wins, 10) || 0;
         const losses = parseInt(stats.losses, 10) || 0;
         const avgWin = Number(Number(stats.avgWin || 0).toFixed(2));
@@ -109,6 +113,13 @@ export const getDashboardSummary = async (req, res) => {
 export const getMonthlyPerformance = async (req, res) => {
     try {
         const adminId = req.user.id;
+        const requestedYear = req.query.year ? String(req.query.year).trim() : null;
+
+        const params = [adminId];
+        const yearCondition = requestedYear && /^\d{4}$/.test(requestedYear)
+            ? `AND YEAR(COALESCE(trade_date, created_at)) = ?`
+            : '';
+        if (yearCondition) params.push(Number(requestedYear));
 
         const [rows] = await db.query(`
             SELECT
@@ -126,57 +137,72 @@ export const getMonthlyPerformance = async (req, res) => {
               AND admin_id = ?
               AND entry_price > 0
               AND quantity > 0
-        `, [adminId]);
+              AND ${ACTIVE_TRADE_FILTER}
+              ${yearCondition}
+        `, params);
 
         const monthMap = {};
         for (const row of rows) {
-            // Calculate trade return percentage
-            const lev = row.leverage || 1;
-            const invested = (row.entry_price * row.quantity) / lev;
-            const tradePct = invested > 0 ? (row.total_pnl / invested) * 100 : 0;
-            
-            // For backward compatibility if any row had NULL trade_date and created_at
             if (!row.month_key) continue;
+
+            const entryPrice = Number(row.entry_price) || 0;
+            const quantity = Number(row.quantity) || 0;
+            const lev = Number(row.leverage) || 1;
+            const totalPnl = Number(row.total_pnl) || 0;
+            const invested = lev > 0 ? (entryPrice * quantity) / lev : entryPrice * quantity;
+            if (invested <= 0) continue;
 
             if (!monthMap[row.month_key]) {
                 monthMap[row.month_key] = {
                     month: row.month,
                     profit: 0,
                     loss: 0,
-                    returnPercentage: 0,
+                    netPnl: 0,
                     totalInvested: 0,
                     tradeCount: 0,
-                    stocks: {} // Use object map temporarily to aggregate same stock trades in a month
+                    stocks: {} // Aggregate pnl & invested per stock for capital-weighted return
                 };
             }
-            
-            monthMap[row.month_key].profit += row.total_pnl > 0 ? row.total_pnl : 0;
-            monthMap[row.month_key].loss += row.total_pnl < 0 ? row.total_pnl : 0;
-            monthMap[row.month_key].returnPercentage += tradePct;
-            monthMap[row.month_key].totalInvested += invested;
-            monthMap[row.month_key].tradeCount += 1;
-            
-            if (!monthMap[row.month_key].stocks[row.stock_name]) {
-                monthMap[row.month_key].stocks[row.stock_name] = 0;
+
+            const m = monthMap[row.month_key];
+            m.profit += totalPnl > 0 ? totalPnl : 0;
+            m.loss += totalPnl < 0 ? totalPnl : 0;
+            m.netPnl += totalPnl;
+            m.totalInvested += invested;
+            m.tradeCount += 1;
+
+            if (!m.stocks[row.stock_name]) {
+                m.stocks[row.stock_name] = { pnl: 0, invested: 0 };
             }
-            monthMap[row.month_key].stocks[row.stock_name] += tradePct;
+            m.stocks[row.stock_name].pnl += totalPnl;
+            m.stocks[row.stock_name].invested += invested;
         }
 
         const formatted = Object.keys(monthMap).sort().map(mKey => {
             const m = monthMap[mKey];
-            // Convert stock map back to array and sort
-            m.stocks = Object.keys(m.stocks).map(stk => ({
-                stock_name: stk,
-                returnPercentage: m.stocks[stk]
-            })).sort((a, b) => b.returnPercentage - a.returnPercentage);
-            
+            const monthReturnPct = m.totalInvested > 0
+                ? Number(((m.netPnl / m.totalInvested) * 100).toFixed(2))
+                : 0;
+
+            const stocks = Object.keys(m.stocks).map(stk => {
+                const s = m.stocks[stk];
+                const stockReturnPct = s.invested > 0
+                    ? Number(((s.pnl / s.invested) * 100).toFixed(2))
+                    : 0;
+                return {
+                    stock_name: stk,
+                    returnPercentage: stockReturnPct
+                };
+            }).sort((a, b) => b.returnPercentage - a.returnPercentage);
+
             return {
+                monthKey: mKey,
                 month: m.month,
-                profit: m.profit,
-                loss: m.loss,
-                returnPercentage: Number(m.returnPercentage.toFixed(2)),
+                profit: Number(m.profit.toFixed(2)),
+                loss: Number(m.loss.toFixed(2)),
+                returnPercentage: monthReturnPct,
                 averageCapital: m.tradeCount > 0 ? Number((m.totalInvested / m.tradeCount).toFixed(2)) : 0,
-                stocks: m.stocks
+                stocks
             };
         });
 
@@ -201,7 +227,7 @@ export const getWinLossDistribution = async (req, res) => {
                 SUM(CASE WHEN total_pnl = 0 THEN 1 ELSE 0 END) AS breakeven
             FROM trades
             WHERE status = 'CLOSED'
-            AND is_deleted = FALSE AND admin_id = ?
+            AND is_deleted = FALSE AND admin_id = ? AND ${ACTIVE_TRADE_FILTER}
         `, [adminId]);
 
         res.json(stats);
@@ -225,10 +251,14 @@ export const getRecentTrades = async (req, res) => {
                 trade_type,
                 total_pnl,
                 status,
+                COALESCE(trade_date, created_at) AS trade_date,
+                exit_date,
                 created_at
             FROM trades
-            WHERE is_deleted = FALSE AND admin_id = ?
-            ORDER BY created_at DESC
+            WHERE is_deleted = FALSE
+              AND admin_id = ?
+              AND ${ACTIVE_TRADE_FILTER}
+            ORDER BY COALESCE(exit_date, trade_date, created_at) DESC, created_at DESC, trade_id DESC
             LIMIT 5
         `, [adminId]);
 
