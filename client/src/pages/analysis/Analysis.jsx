@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
     Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart,
     Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen, Lock,
-    Edit2, Trash2, Plus, X, ArrowLeft, Clock, Sparkles, TrendingUp, PieChart
+    Edit2, Trash2, Plus, X, ArrowLeft, Clock, Sparkles, TrendingUp, PieChart,
+    Briefcase, Bookmark, ExternalLink, Layers
 } from 'lucide-react';
 import api from '../../api/axios';
 import StockLogo from '../../components/common/StockLogo';
@@ -36,16 +37,6 @@ function SectionCard({ title, action, children }) {
 }
 
 const RECENT_RESEARCH_KEY = 'ts_recent_research_symbols';
-const POPULAR_LEADERS = [
-    { symbol: 'RELIANCE', name: 'Reliance Industries' },
-    { symbol: 'TCS', name: 'Tata Consultancy Services' },
-    { symbol: 'HDFCBANK', name: 'HDFC Bank' },
-    { symbol: 'INFY', name: 'Infosys' },
-    { symbol: 'TITAN', name: 'Titan Company' },
-    { symbol: 'TATASTEEL', name: 'Tata Steel' },
-    { symbol: 'ICICIBANK', name: 'ICICI Bank' },
-    { symbol: 'SBIN', name: 'State Bank of India' },
-];
 
 const SHAREHOLDING_COLORS = {
     promoter: '#d4af37',
@@ -73,8 +64,9 @@ function StockAnalysis() {
     const [error, setError] = useState('');
     const [liveQuote, setLiveQuote] = useState(null);
 
-    // Discovery / Landing state
-    const [trackedStocks, setTrackedStocks] = useState([]);
+    // Discovery / Landing state — split strictly into Trades & Watchlist
+    const [tradeQuickStocks, setTradeQuickStocks] = useState([]);
+    const [watchlistQuickStocks, setWatchlistQuickStocks] = useState([]);
     const [discoveryPrices, setDiscoveryPrices] = useState({});
     const [recentSymbols, setRecentSymbols] = useState(() => {
         try {
@@ -98,7 +90,7 @@ function StockAnalysis() {
     const [resultsView, setResultsView] = useState('quarterly');
     const [shareholdingView, setShareholdingView] = useState('quarterly');
 
-    // Load user's watchlist & open trades once for quick-pick research cards
+    // Load user's Trades (Live + Paper) and Watchlist symbols for Quick Research categories
     useEffect(() => {
         let active = true;
         Promise.allSettled([
@@ -107,38 +99,46 @@ function StockAnalysis() {
             api.get('/paper-trades'),
         ]).then(([wlRes, tradesRes, paperRes]) => {
             if (!active) return;
-            const seen = new Map();
 
-            const addItem = (rawSym, name, source) => {
+            const tradesMap = new Map();
+            const addTradeItem = (rawSym, sourceLabel) => {
                 if (!rawSym) return;
                 const clean = String(rawSym).split(':').pop().trim().toUpperCase();
-                if (!clean || clean === 'NIFTY 50' || seen.has(clean)) return;
-                seen.set(clean, { symbol: clean, name: name || clean, source });
+                if (!clean || clean === 'NIFTY 50' || tradesMap.has(clean)) return;
+                tradesMap.set(clean, { symbol: clean, name: clean, source: sourceLabel });
             };
 
             if (tradesRes.status === 'fulfilled') {
                 const rows = tradesRes.value.data?.trades || [];
-                rows.filter(t => t.status === 'OPEN').forEach(t => addItem(t.stock_name, t.stock_name, 'Open Trade'));
+                rows.filter(t => t.status === 'OPEN').forEach(t => addTradeItem(t.stock_name, 'Live Trade'));
             }
             if (paperRes.status === 'fulfilled') {
                 const rows = paperRes.value.data?.data || [];
-                rows.filter(t => t.status === 'OPEN').forEach(t => addItem(t.stock_name, t.stock_name, 'Paper Trade'));
+                rows.filter(t => t.status === 'OPEN').forEach(t => addTradeItem(t.stock_name, 'Paper Trade'));
             }
+
+            const wlMap = new Map();
             if (wlRes.status === 'fulfilled') {
                 const rows = wlRes.value.data?.data || [];
-                rows.forEach(w => addItem(w.symbol, w.name, w.category || 'Watchlist'));
+                rows.forEach(w => {
+                    if (!w?.symbol) return;
+                    const clean = String(w.symbol).split(':').pop().trim().toUpperCase();
+                    if (!clean || clean === 'NIFTY 50' || wlMap.has(clean)) return;
+                    wlMap.set(clean, { symbol: clean, name: w.name || clean, source: w.category || 'Watchlist' });
+                });
             }
 
-            const combined = Array.from(seen.values()).slice(0, 12);
-            setTrackedStocks(combined);
+            const tList = Array.from(tradesMap.values());
+            const wList = Array.from(wlMap.values());
+            setTradeQuickStocks(tList);
+            setWatchlistQuickStocks(wList);
 
-            const toQuote = combined.length > 0
-                ? combined.map(s => s.symbol)
-                : POPULAR_LEADERS.map(s => s.symbol);
-
-            fetchBatchPricesCached(toQuote).then((pMap) => {
-                if (active && pMap) setDiscoveryPrices(pMap);
-            });
+            const allSyms = [...new Set([...tList.map(x => x.symbol), ...wList.map(x => x.symbol)])];
+            if (allSyms.length > 0) {
+                fetchBatchPricesCached(allSyms).then((pMap) => {
+                    if (active && pMap) setDiscoveryPrices(pMap);
+                });
+            }
         });
 
         return () => { active = false; };
@@ -392,16 +392,16 @@ function StockAnalysis() {
                 </div>
             )}
 
-            {/* Empty / Discovery Landing State */}
+            {/* Empty / Discovery Landing State — Strictly Recently Searched + Quick Research (Trades & Watchlist) */}
             {!data && !loading && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-                    {/* Recent Searches */}
+                    {/* 1. Recently Searched */}
                     {recentSymbols.length > 0 && (
                         <div className="card" style={{ padding: 'var(--space-md) var(--space-lg)' }}>
-                            <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <Clock size={14} color="var(--color-gold)" /> Recently Researched
+                            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <Clock size={14} color="var(--color-gold)" /> Recently Searched
                             </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
                                 {recentSymbols.map((item) => (
                                     <button
                                         key={item.symbol}
@@ -411,16 +411,18 @@ function StockAnalysis() {
                                             display: 'inline-flex',
                                             alignItems: 'center',
                                             gap: '8px',
-                                            padding: '0.45rem 0.85rem',
+                                            padding: '0.5rem 0.9rem',
                                             background: 'var(--color-surface-alt)',
                                             border: '1px solid var(--color-border)',
                                             borderRadius: '8px',
                                             color: 'var(--color-text)',
-                                            fontSize: '0.82rem',
+                                            fontSize: '0.84rem',
                                             fontWeight: 600,
                                             cursor: 'pointer',
                                             transition: 'border-color 0.15s',
                                         }}
+                                        onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
+                                        onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
                                     >
                                         <StockLogo symbol={item.symbol} size={20} />
                                         <span>{item.symbol}</span>
@@ -430,203 +432,264 @@ function StockAnalysis() {
                         </div>
                     )}
 
-                    {/* User's Tracked Stocks (Watchlist + Open Trades) */}
-                    {trackedStocks.length > 0 && (
-                        <div className="card" style={{ padding: 'var(--space-lg)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                                <span style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <Sparkles size={15} color="var(--color-gold)" /> Quick Research — Your Tracked Stocks
-                                </span>
-                                <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)' }}>Click any stock to view chart & fundamentals</span>
+                    {/* 2. Quick Research — Two Categories: Trades & Watchlist */}
+                    <div className="card" style={{ padding: 'var(--space-lg)', display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.75rem' }}>
+                            <span style={{ fontSize: '0.88rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                                <Sparkles size={16} color="var(--color-gold)" /> Quick Research
+                            </span>
+                            <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)' }}>Click any stock to open chart & institutional analysis</span>
+                        </div>
+
+                        {/* Category A: Trades */}
+                        <div>
+                            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-gold)', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <Briefcase size={14} /> Trades ({tradeQuickStocks.length})
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0.75rem' }}>
-                                {trackedStocks.map((st) => {
-                                    const q = discoveryPrices[st.symbol];
-                                    const pct = q?.percentChange != null ? Number(q.percentChange) : null;
-                                    const isPos = (pct ?? 0) >= 0;
-                                    return (
-                                        <button
-                                            key={st.symbol}
-                                            type="button"
-                                            onClick={() => triggerSearch(st.symbol)}
-                                            style={{
-                                                textAlign: 'left',
-                                                padding: '0.85rem',
-                                                background: 'var(--color-surface-alt)',
-                                                border: '1px solid var(--color-border)',
-                                                borderRadius: '10px',
-                                                cursor: 'pointer',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'space-between',
-                                                gap: '0.6rem',
-                                                transition: 'transform 0.15s, border-color 0.15s',
-                                            }}
-                                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
-                                            onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
-                                        >
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
-                                                <StockLogo symbol={st.symbol} size={32} />
-                                                <div style={{ minWidth: 0 }}>
-                                                    <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                        {st.symbol}
-                                                    </div>
-                                                    <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                        {st.source}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            {q?.price && (
-                                                <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
-                                                    {pct != null && (
-                                                        <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
-                                                            {isPos ? '+' : ''}{pct.toFixed(2)}%
+                            {tradeQuickStocks.length === 0 ? (
+                                <div style={{ padding: '0.85rem 1rem', background: 'var(--color-surface-alt)', borderRadius: '8px', border: '1px dashed var(--color-border)', fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>
+                                    No open trades or paper trades found.
+                                </div>
+                            ) : (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
+                                    {tradeQuickStocks.map((st) => {
+                                        const q = discoveryPrices[st.symbol];
+                                        const pct = q?.percentChange != null ? Number(q.percentChange) : null;
+                                        const isPos = (pct ?? 0) >= 0;
+                                        return (
+                                            <button
+                                                key={`tr-${st.symbol}`}
+                                                type="button"
+                                                onClick={() => triggerSearch(st.symbol)}
+                                                style={{
+                                                    textAlign: 'left',
+                                                    padding: '0.85rem',
+                                                    background: 'var(--color-surface-alt)',
+                                                    border: '1px solid var(--color-border)',
+                                                    borderRadius: '10px',
+                                                    cursor: 'pointer',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    gap: '0.6rem',
+                                                    transition: 'border-color 0.15s',
+                                                }}
+                                                onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
+                                                onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+                                            >
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                                    <StockLogo symbol={st.symbol} size={32} />
+                                                    <div style={{ minWidth: 0 }}>
+                                                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                            {st.symbol}
                                                         </div>
-                                                    )}
+                                                        <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)' }}>{st.source}</div>
+                                                    </div>
                                                 </div>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                                                {q?.price && (
+                                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
+                                                        {pct != null && (
+                                                            <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
+                                                                {isPos ? '+' : ''}{pct.toFixed(2)}%
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
-                    )}
 
-                    {/* Popular Market Leaders */}
-                    <div className="card" style={{ padding: 'var(--space-lg)' }}>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', marginBottom: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <TrendingUp size={15} color="var(--color-gold)" /> Popular NSE Bellwethers
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '0.7rem' }}>
-                            {POPULAR_LEADERS.map((st) => (
-                                <button
-                                    key={st.symbol}
-                                    type="button"
-                                    onClick={() => triggerSearch(st.symbol)}
-                                    style={{
-                                        textAlign: 'left',
-                                        padding: '0.75rem 0.85rem',
-                                        background: 'var(--color-surface-alt)',
-                                        border: '1px solid var(--color-border)',
-                                        borderRadius: '10px',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '0.65rem',
-                                        transition: 'border-color 0.15s',
-                                    }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
-                                >
-                                    <StockLogo symbol={st.symbol} size={30} />
-                                    <div style={{ minWidth: 0 }}>
-                                        <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--color-text)' }}>{st.symbol}</div>
-                                        <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{st.name}</div>
-                                    </div>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Guide Strip */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-md)' }}>
-                        <div className="card" style={{ padding: 'var(--space-md)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', marginBottom: '0.35rem' }}>
-                                <LineChart size={16} color="#38bdf8" /> Interactive Price Chart
+                        {/* Category B: Watchlist */}
+                        <div>
+                            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#38bdf8', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <Bookmark size={14} /> Watchlist ({watchlistQuickStocks.length})
                             </div>
-                            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-text-dim)', lineHeight: 1.55 }}>
-                                View Area or Candlestick charts with volume across 1D, 1W, 1M, 6M, 1Y, 5Y, and MAX timeframes.
-                            </p>
-                        </div>
-                        <div className="card" style={{ padding: 'var(--space-md)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', marginBottom: '0.35rem' }}>
-                                <BarChart2 size={16} color="var(--color-gold)" /> Ratios & Financials
-                            </div>
-                            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-text-dim)', lineHeight: 1.55 }}>
-                                Inspect P/E, ROE, ROCE, quarterly & yearly revenue growth, plus key strengths and risks.
-                            </p>
-                        </div>
-                        <div className="card" style={{ padding: 'var(--space-md)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', marginBottom: '0.35rem' }}>
-                                <PieChart size={16} color="#34d399" /> Institutional Ownership
-                            </div>
-                            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-text-dim)', lineHeight: 1.55 }}>
-                                Track Promoter, FII, DII, and Public shareholding trends visually quarter over quarter.
-                            </p>
+                            {watchlistQuickStocks.length === 0 ? (
+                                <div style={{ padding: '0.85rem 1rem', background: 'var(--color-surface-alt)', borderRadius: '8px', border: '1px dashed var(--color-border)', fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>
+                                    No stocks added to your Watchlist yet.
+                                </div>
+                            ) : (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
+                                    {watchlistQuickStocks.map((st) => {
+                                        const q = discoveryPrices[st.symbol];
+                                        const pct = q?.percentChange != null ? Number(q.percentChange) : null;
+                                        const isPos = (pct ?? 0) >= 0;
+                                        return (
+                                            <button
+                                                key={`wl-${st.symbol}`}
+                                                type="button"
+                                                onClick={() => triggerSearch(st.symbol)}
+                                                style={{
+                                                    textAlign: 'left',
+                                                    padding: '0.85rem',
+                                                    background: 'var(--color-surface-alt)',
+                                                    border: '1px solid var(--color-border)',
+                                                    borderRadius: '10px',
+                                                    cursor: 'pointer',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    gap: '0.6rem',
+                                                    transition: 'border-color 0.15s',
+                                                }}
+                                                onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#38bdf8'; }}
+                                                onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+                                            >
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                                    <StockLogo symbol={st.symbol} size={32} />
+                                                    <div style={{ minWidth: 0 }}>
+                                                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                            {st.symbol}
+                                                        </div>
+                                                        <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                            {st.source}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                {q?.price && (
+                                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
+                                                        {pct != null && (
+                                                            <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
+                                                                {isPos ? '+' : ''}{pct.toFixed(2)}%
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* Loaded Research Report */}
+            {/* Loaded Institutional Stock Report */}
             {data && !loading && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
 
-                    {/* Clean Hero Header Card */}
+                    {/* Clear, Prominent Back Bar */}
+                    <div>
+                        <button
+                            type="button"
+                            onClick={() => { setData(null); setSymbol(''); setLiveQuote(null); }}
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '7px',
+                                padding: '0.52rem 1.05rem',
+                                borderRadius: '8px',
+                                border: '1px solid rgba(212, 175, 55, 0.5)',
+                                background: 'rgba(212, 175, 55, 0.14)',
+                                color: 'var(--color-gold)',
+                                fontSize: '0.84rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                transition: 'all 0.15s',
+                            }}
+                        >
+                            <ArrowLeft size={16} /> Back to Research
+                        </button>
+                    </div>
+
+                    {/* Hero Header Card */}
                     <div className="card" style={{ padding: 'var(--space-lg)', position: 'relative', overflow: 'hidden' }}>
                         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: 'linear-gradient(90deg, var(--color-gold), transparent)' }} />
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap' }}>
-                                <button
-                                    type="button"
-                                    onClick={() => { setData(null); setSymbol(''); setLiveQuote(null); }}
-                                    title="Back to all stocks"
-                                    style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '5px',
-                                        padding: '0.4rem 0.7rem',
-                                        borderRadius: '8px',
-                                        border: '1px solid var(--color-border)',
-                                        background: 'var(--color-surface-alt)',
-                                        color: 'var(--color-text-dim)',
-                                        fontSize: '0.78rem',
-                                        fontWeight: 600,
-                                        cursor: 'pointer',
-                                    }}
-                                >
-                                    <ArrowLeft size={14} /> Stocks
-                                </button>
-                                <StockLogo symbol={data.symbol || symbol} size={46} />
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.95rem', flexWrap: 'wrap' }}>
+                                <StockLogo symbol={data.symbol || symbol} size={48} />
                                 <div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                        <h2 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: '1.35rem', color: 'var(--color-text)' }}>
+                                        <h2 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: '1.4rem', color: 'var(--color-text)' }}>
                                             {data.name || data.resolvedName}
                                         </h2>
                                         <span className="stock-suggestion-symbol">{data.symbol}</span>
+                                        {data.companyInfo?.fnoEnabled && (
+                                            <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: '5px', background: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                                                F&O
+                                            </span>
+                                        )}
                                     </div>
-                                    <span style={{ fontSize: '0.78rem', color: 'var(--color-text-dim)' }}>
-                                        Fundamentals via{' '}
-                                        <a href={data.screenerUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--color-gold)' }}>Screener.in ↗</a>
-                                    </span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', marginTop: '0.35rem', fontSize: '0.78rem', color: 'var(--color-text-dim)' }}>
+                                        {data.companyInfo?.sector && (
+                                            <span style={{ color: 'var(--color-text)', fontWeight: 600 }}>
+                                                Sector: {data.companyInfo.sector}
+                                            </span>
+                                        )}
+                                        {data.companyInfo?.industry && data.companyInfo.industry !== data.companyInfo.sector && (
+                                            <>
+                                                <span>•</span>
+                                                <span>{data.companyInfo.industry}</span>
+                                            </>
+                                        )}
+                                        {data.companyInfo?.isin && data.companyInfo.isin !== '—' && (
+                                            <>
+                                                <span>•</span>
+                                                <span>ISIN: {data.companyInfo.isin}</span>
+                                            </>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
 
                             {/* Live / Current Price Pill */}
-                            {(liveQuote?.price || data.ratios?.['Current Price']) && (
-                                <div style={{ textAlign: 'right' }}>
-                                    <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-text)', lineHeight: 1.1 }}>
-                                        ₹{liveQuote?.price ? Number(liveQuote.price).toLocaleString('en-IN') : data.ratios?.['Current Price']}
+                            {(liveQuote?.price || data.valuation?.cmp != null) && (() => {
+                                const displayCmp = liveQuote?.price != null ? Number(liveQuote.price) : Number(data.valuation.cmp);
+                                const chg = liveQuote?.change != null ? Number(liveQuote.change) : data.valuation?.change;
+                                const pct = liveQuote?.percentChange != null ? Number(liveQuote.percentChange) : data.valuation?.percentChange;
+                                return (
+                                    <div style={{ textAlign: 'right' }}>
+                                        <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-text)', lineHeight: 1.1 }}>
+                                            ₹{displayCmp.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </div>
+                                        {pct != null && (
+                                            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: (chg ?? pct) >= 0 ? '#10b981' : '#ef4444' }}>
+                                                {(chg ?? pct) >= 0 ? '▲ +' : '▼ -'}
+                                                {chg != null ? `₹${Math.abs(chg).toFixed(2)} (` : ''}
+                                                {Math.abs(pct).toFixed(2)}%
+                                                {chg != null ? ')' : ''} today
+                                            </span>
+                                        )}
                                     </div>
-                                    {liveQuote?.percentChange !== undefined && (
-                                        <span style={{
-                                            fontSize: '0.78rem',
-                                            fontWeight: 700,
-                                            color: Number(liveQuote.change) >= 0 ? '#10b981' : '#ef4444',
-                                        }}>
-                                            {Number(liveQuote.change) >= 0 ? '▲ +' : '▼ -'}₹{Math.abs(Number(liveQuote.change || 0)).toFixed(2)} ({Math.abs(Number(liveQuote.percentChange)).toFixed(2)}% today)
-                                        </span>
-                                    )}
-                                </div>
-                            )}
+                                );
+                            })()}
                         </div>
+                    </div>
+
+                    {/* Institutional Headline Metrics Strip */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
+                        <RatioCard label="Market Cap" value={data.ratios?.['Market Cap']} />
+                        <RatioCard
+                            label="Stock P/E vs Sector"
+                            value={
+                                data.valuation?.stockPE != null
+                                    ? `${data.valuation.stockPE}x${data.valuation?.sectorPE != null ? ` / ${data.valuation.sectorPE}x` : ''}`
+                                    : data.ratios?.['Stock P/E']
+                            }
+                        />
+                        <RatioCard
+                            label="EBITDA & Margin"
+                            value={
+                                data.valuation?.ebitda
+                                    ? `${data.valuation.ebitda}${data.valuation?.ebitdaMarginPct != null ? ` (${data.valuation.ebitdaMarginPct}%)` : ''}`
+                                    : data.ratios?.['EBITDA']
+                            }
+                        />
+                        <RatioCard label="Sales Growth" value={data.ratios?.['Sales Growth']} />
+                        <RatioCard label="Face Value" value={data.ratios?.['Face Value']} />
+                        <RatioCard label="ROE" value={data.ratios?.['ROE']} />
                     </div>
 
                     {/* Interactive Price & Volume Chart */}
                     <StockChart symbol={data.symbol || symbol} />
 
-                    {/* Clean Report Section Tabs */}
+                    {/* Clean Institutional Report Section Tabs */}
                     <div style={{
                         display: 'flex',
                         gap: '0.5rem',
@@ -635,16 +698,17 @@ function StockAnalysis() {
                         paddingBottom: '0.65rem',
                     }}>
                         {[
-                            { id: 'overview', label: 'Overview & Key Ratios' },
+                            { id: 'overview', label: 'Overview & Company Info' },
                             { id: 'financials', label: 'Quarterly & Yearly P&L' },
-                            { id: 'shareholding', label: 'Shareholding Pattern' },
+                            { id: 'sector', label: 'Sector & Peers' },
+                            { id: 'shareholding', label: 'Shareholding, Dividends & Dates' },
                         ].map(tab => (
                             <button
                                 key={tab.id}
                                 type="button"
                                 onClick={() => setReportTab(tab.id)}
                                 style={{
-                                    padding: '0.45rem 1rem',
+                                    padding: '0.48rem 1.05rem',
                                     borderRadius: '8px',
                                     border: reportTab === tab.id ? '1px solid var(--color-gold)' : '1px solid var(--color-border)',
                                     background: reportTab === tab.id ? 'rgba(212, 175, 55, 0.14)' : 'var(--color-surface-alt)',
@@ -719,10 +783,38 @@ function StockAnalysis() {
                                 </SectionCard>
                             )}
 
-                            {/* About */}
-                            {data.about && (
-                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Building2 size={18} /> About the Company</span>}>
-                                    <p style={{ margin: 0, fontSize: '0.87rem', lineHeight: 1.75, color: 'var(--color-text-dim)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{data.about}</p>
+                            {/* About & Detailed Company Profile */}
+                            {(data.about || data.companyInfo) && (
+                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Building2 size={18} /> About & Company Profile</span>}>
+                                    {data.companyInfo && (
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '0.75rem', marginBottom: data.about ? '1rem' : 0 }}>
+                                            <RatioCard label="Sector" value={data.companyInfo.sector} />
+                                            <RatioCard label="Industry" value={data.companyInfo.industry} />
+                                            <RatioCard label="CEO / MD" value={data.companyInfo.ceo || data.companyInfo.managingDirector} />
+                                            <RatioCard label="Founded" value={data.companyInfo.foundedYear} />
+                                            <RatioCard label="NSE / BSE" value={`${data.companyInfo.nseCode} / ${data.companyInfo.bseCode}`} />
+                                            <RatioCard label="ISIN" value={data.companyInfo.isin} />
+                                            {data.companyInfo.employees !== '—' && <RatioCard label="Employees" value={data.companyInfo.employees} />}
+                                            {data.companyInfo.headquarters !== '—' && <RatioCard label="Headquarters" value={data.companyInfo.headquarters} />}
+                                        </div>
+                                    )}
+                                    {data.about && (
+                                        <p style={{ margin: 0, fontSize: '0.87rem', lineHeight: 1.75, color: 'var(--color-text-dim)', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                                            {data.about}
+                                        </p>
+                                    )}
+                                    {data.companyInfo?.website && (
+                                        <div style={{ marginTop: '0.85rem' }}>
+                                            <a
+                                                href={data.companyInfo.website}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', color: 'var(--color-gold)', textDecoration: 'none', fontWeight: 600 }}
+                                            >
+                                                Official Company Website <ExternalLink size={13} />
+                                            </a>
+                                        </div>
+                                    )}
                                 </SectionCard>
                             )}
 
@@ -748,12 +840,12 @@ function StockAnalysis() {
                         </>
                     )}
 
-                    {/* TAB 2: RESULTS */}
+                    {/* TAB 2: QUARTERLY & YEARLY FINANCIALS */}
                     {reportTab === 'financials' && (data.quarterly?.rows?.length > 0 || data.annual?.rows?.length > 0) && (() => {
                         const resultsData = resultsView === 'quarterly' ? data.quarterly : data.annual;
                         return (
                             <SectionCard
-                                title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Calendar size={18} /> {resultsView === 'quarterly' ? 'Quarterly' : 'Yearly'} Results (₹ Cr)</span>}
+                                title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Calendar size={18} /> {resultsView === 'quarterly' ? 'Quarterly' : 'Yearly'} Performance (₹ Cr)</span>}
                                 action={
                                     <div style={{ display: 'flex', gap: '4px', background: 'var(--color-surface)', padding: '2px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)' }}>
                                         <button onClick={() => setResultsView('quarterly')} style={{ background: resultsView === 'quarterly' ? 'var(--color-surface-alt)' : 'transparent', color: resultsView === 'quarterly' ? 'var(--color-text)' : 'var(--color-text-dim)', border: 'none', padding: '4px 10px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}>Quarterly</button>
@@ -769,184 +861,294 @@ function StockAnalysis() {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {resultsData?.rows
-                                                ?.filter(row => !row[0].toLowerCase().includes('promoter'))
-                                                .map((row, i) => {
-                                                    const isSales = String(row[0] || '').toLowerCase().includes('sales');
-                                                    return (
-                                                        <tr key={i}>
-                                                            {row.map((cell, j) => {
-                                                                let growthContent = null;
-                                                                if (isSales && j > 1) {
-                                                                    const currentStr = String(cell || '').replace(/,/g, '');
-                                                                    const prevStr = String(row[j - 1] || '').replace(/,/g, '');
-                                                                    const current = parseFloat(currentStr);
-                                                                    const prev = parseFloat(prevStr);
-                                                                    if (!isNaN(current) && !isNaN(prev) && prev !== 0) {
-                                                                        const pct = ((current - prev) / Math.abs(prev)) * 100;
-                                                                        const color = pct > 0 ? '#4ade80' : pct < -0 ? '#f87171' : 'var(--color-text-dim)';
-                                                                        const sign = pct > 0 ? '+' : '';
-                                                                        if (Math.abs(pct) >= 0.01) {
-                                                                            growthContent = <span style={{ color, fontSize: '0.75em', marginLeft: '6px', whiteSpace: 'nowrap' }}>{sign}{pct.toFixed(2)}%</span>;
-                                                                        }
-                                                                    }
-                                                                }
-                                                                return (
-                                                                    <td key={j} style={{ fontWeight: j === 0 ? 600 : 400, color: j === 0 ? 'var(--color-text)' : 'var(--color-text-dim)' }}>
-                                                                        {cell}
-                                                                        {growthContent}
-                                                                    </td>
-                                                                );
-                                                            })}
-                                                        </tr>
-                                                    );
-                                                })}
+                                            {resultsData?.rows?.map((row, i) => {
+                                                const labelLower = String(row[0] || '').toLowerCase();
+                                                const isGrowthRow = labelLower.includes('growth');
+                                                const isMarginRow = labelLower.includes('margin');
+                                                const isKeyRow = labelLower.includes('ebitda') || labelLower.includes('sales') || labelLower.includes('net profit');
+                                                return (
+                                                    <tr key={i} style={isGrowthRow || isMarginRow ? { background: 'rgba(255,255,255,0.015)' } : undefined}>
+                                                        {row.map((cell, j) => {
+                                                            let cellColor = j === 0 ? 'var(--color-text)' : 'var(--color-text-dim)';
+                                                            if (j > 0 && isGrowthRow && cell !== '—') {
+                                                                cellColor = String(cell).startsWith('-') ? '#f87171' : '#4ade80';
+                                                            } else if (j > 0 && isMarginRow && cell !== '—') {
+                                                                cellColor = '#38bdf8';
+                                                            }
+                                                            return (
+                                                                <td
+                                                                    key={j}
+                                                                    style={{
+                                                                        fontWeight: j === 0 ? (isKeyRow ? 700 : 600) : (isGrowthRow || isMarginRow ? 600 : 400),
+                                                                        color: cellColor,
+                                                                    }}
+                                                                >
+                                                                    {cell}
+                                                                </td>
+                                                            );
+                                                        })}
+                                                    </tr>
+                                                );
+                                            })}
                                         </tbody>
                                     </table>
                                 </div>
                             </SectionCard>
-                        )
+                        );
                     })()}
 
                     {reportTab === 'financials' && !(data.quarterly?.rows?.length > 0 || data.annual?.rows?.length > 0) && (
                         <div className="card" style={{ padding: 'var(--space-lg)', color: 'var(--color-text-dim)', fontSize: '0.86rem' }}>
-                            Financial statements are currently unavailable for this company on Screener.in.
+                            Quarterly & yearly financial statements are currently unavailable for this symbol.
                         </div>
                     )}
 
-                    {/* TAB 3: SHAREHOLDING */}
-                    {reportTab === 'shareholding' && data.shareholding?.rows?.length > 0 && (() => {
-                        let displayShareholding = data.shareholding;
-
-                        if (shareholdingView === 'yearly') {
-                            const years = {};
-                            data.shareholding.headers.forEach((h, i) => {
-                                if (i === 0) return;
-                                const match = h.match(/([A-Za-z]+)\s+(\d{4})/);
-                                if (match) years[match[2]] = i;
-                                else {
-                                    const year = h.replace(/[^0-9]/g, '');
-                                    if (year.length >= 4) years[year.substring(year.length - 4)] = i;
-                                }
-                            });
-                            const indicesToKeep = [0, ...Object.values(years)];
-                            displayShareholding = {
-                                headers: indicesToKeep.map(i => data.shareholding.headers[i]),
-                                rows: data.shareholding.rows.map(row => indicesToKeep.map(i => row[i]))
-                            };
-                        }
-
-                        // Build latest-quarter visual split bar from the last column
-                        const latestSlices = data.shareholding.rows
-                            .filter(r => !String(r[0] || '').toLowerCase().includes('no. of'))
-                            .map(r => {
-                                const label = String(r[0] || '').replace(/\+/g, '').trim();
-                                const rawVal = String(r[r.length - 1] || '').replace(/[^0-9.]/g, '');
-                                const pct = parseFloat(rawVal);
-                                return (!isNaN(pct) && pct > 0) ? { label, pct, color: getHolderColor(label) } : null;
-                            })
-                            .filter(Boolean);
-
-                        return (
-                            <SectionCard
-                                title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Landmark size={18} /> Shareholding Pattern Trends</span>}
-                                action={
-                                    <div style={{ display: 'flex', gap: '4px', background: 'var(--color-surface)', padding: '2px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)' }}>
-                                        <button onClick={() => setShareholdingView('quarterly')} style={{ background: shareholdingView === 'quarterly' ? 'var(--color-surface-alt)' : 'transparent', color: shareholdingView === 'quarterly' ? 'var(--color-text)' : 'var(--color-text-dim)', border: 'none', padding: '4px 10px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}>Quarterly</button>
-                                        <button onClick={() => setShareholdingView('yearly')} style={{ background: shareholdingView === 'yearly' ? 'var(--color-surface-alt)' : 'transparent', color: shareholdingView === 'yearly' ? 'var(--color-text)' : 'var(--color-text-dim)', border: 'none', padding: '4px 10px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}>Yearly</button>
-                                    </div>
-                                }
-                            >
-                                {/* Latest Ownership Split Bar */}
-                                {latestSlices.length > 0 && (
-                                    <div style={{ marginBottom: 'var(--space-md)', padding: '0.9rem 1rem', background: 'var(--color-surface-alt)', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
-                                        <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '0.6rem' }}>
-                                            Latest Ownership Split ({data.shareholding.headers?.[data.shareholding.headers.length - 1] || 'Current'})
+                    {/* TAB 3: SECTOR ANALYSIS & PEER COMPARISON */}
+                    {reportTab === 'sector' && (
+                        <>
+                            <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Layers size={18} color="var(--color-gold)" /> Sector Valuation & Relative Positioning</span>}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.85rem', marginBottom: ai?.sectorAnalysis ? '1rem' : 0 }}>
+                                    <RatioCard label="Sector" value={data.sectorAnalysis?.sector || data.companyInfo?.sector} />
+                                    <RatioCard label="Industry" value={data.sectorAnalysis?.industry || data.companyInfo?.industry} />
+                                    <RatioCard label="Stock P/E" value={data.sectorAnalysis?.stockPE != null ? `${data.sectorAnalysis.stockPE}x` : '—'} />
+                                    <RatioCard label="Sector / Industry P/E" value={data.sectorAnalysis?.sectorPE != null ? `${data.sectorAnalysis.sectorPE}x` : '—'} />
+                                    <div style={{
+                                        background: 'var(--color-surface-alt)',
+                                        border: '1px solid var(--color-border)',
+                                        borderRadius: 'var(--radius-md)',
+                                        padding: '0.75rem 1rem',
+                                    }}>
+                                        <div style={{ fontSize: '0.68rem', color: 'var(--color-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' }}>
+                                            Valuation vs Sector
                                         </div>
-                                        <div style={{ display: 'flex', height: '10px', borderRadius: '999px', overflow: 'hidden', background: 'rgba(255,255,255,0.06)', marginBottom: '0.65rem' }}>
-                                            {latestSlices.map((s, idx) => (
-                                                <div key={idx} title={`${s.label}: ${s.pct}%`} style={{ width: `${Math.min(100, s.pct)}%`, background: s.color }} />
-                                            ))}
-                                        </div>
-                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem' }}>
-                                            {latestSlices.map((s, idx) => (
-                                                <span key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--color-text)' }}>
-                                                    <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: s.color, display: 'inline-block' }} />
-                                                    <span style={{ color: 'var(--color-text-dim)' }}>{s.label}:</span>
-                                                    <strong>{s.pct.toFixed(2)}%</strong>
-                                                </span>
-                                            ))}
+                                        <div style={{
+                                            fontSize: '0.94rem',
+                                            fontWeight: 700,
+                                            color: data.sectorAnalysis?.peDiffPct == null
+                                                ? 'var(--color-text)'
+                                                : data.sectorAnalysis.peDiffPct <= 0 ? '#10b981' : '#f59e0b',
+                                        }}>
+                                            {data.sectorAnalysis?.peDiffPct != null
+                                                ? `${data.sectorAnalysis.peDiffPct > 0 ? `+${data.sectorAnalysis.peDiffPct}% Premium` : `${data.sectorAnalysis.peDiffPct}% Discount`}`
+                                                : '—'}
                                         </div>
                                     </div>
-                                )}
-
-                                {/* AI Insights on Shareholding */}
-                                {ai && ai.shareholdingAnalysis && (
-                                    <div style={{ background: 'var(--color-surface-alt)', borderLeft: '3px solid var(--color-gold)', borderRadius: 'var(--radius-md)', padding: '0.8rem 1rem', marginBottom: 'var(--space-md)', fontSize: '0.85rem', color: 'var(--color-text)' }}>
-                                        <div style={{ fontSize: '0.68rem', color: 'var(--color-text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' }}>Institutional & Public Activity</div>
-                                        {ai.shareholdingAnalysis}
-                                    </div>
-                                )}
-
-                                {/* Shareholding Trend Table */}
-                                <div className="table-container">
-                                    <table className="data-table">
-                                        <thead>
-                                            <tr>
-                                                {displayShareholding.headers.map((h, i) => <th key={i}>{h}</th>)}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {displayShareholding.rows.map((row, i) => (
-                                                <tr key={i}>
-                                                    {row.map((cell, j) => {
-                                                        let cellColor = j === 0 ? 'var(--color-text)' : 'var(--color-text-dim)';
-                                                        let changeContent = null;
-
-                                                        // Highlight trends starting from the second data column (j > 1)
-                                                        if (j > 1) {
-                                                            const currentStr = String(cell || '').replace(/[^0-9.-]/g, '');
-                                                            const prevStr = String(row[j - 1] || '').replace(/[^0-9.-]/g, '');
-                                                            const current = parseFloat(currentStr);
-                                                            const prev = parseFloat(prevStr);
-                                                            if (!isNaN(current) && !isNaN(prev)) {
-                                                                const diff = current - prev;
-                                                                if (diff > 0.009) {
-                                                                    cellColor = '#4ade80'; // Green
-                                                                    changeContent = <span style={{ fontSize: '0.75em', marginLeft: '6px', whiteSpace: 'nowrap' }}>(+{diff.toFixed(2)}%)</span>;
-                                                                } else if (diff < -0.009) {
-                                                                    cellColor = '#f87171'; // Red
-                                                                    changeContent = <span style={{ fontSize: '0.75em', marginLeft: '6px', whiteSpace: 'nowrap' }}>({diff.toFixed(2)}%)</span>;
-                                                                }
-                                                            }
-                                                        }
-
-                                                        return (
-                                                            <td key={j} style={{ fontWeight: j === 0 ? 600 : 400, color: cellColor }}>
-                                                                {cell}
-                                                                {changeContent}
-                                                            </td>
-                                                        );
-                                                    })}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
                                 </div>
-                            </SectionCard>
-                        )
-                    })()}
 
-                    {reportTab === 'shareholding' && !(data.shareholding?.rows?.length > 0) && (
-                        <div className="card" style={{ padding: 'var(--space-lg)', color: 'var(--color-text-dim)', fontSize: '0.86rem' }}>
-                            Shareholding breakdown is currently unavailable for this company.
-                        </div>
+                                {ai?.sectorAnalysis && (
+                                    <div style={{ background: 'var(--color-surface-alt)', borderLeft: '3px solid #38bdf8', borderRadius: 'var(--radius-md)', padding: '0.9rem 1rem', fontSize: '0.86rem', lineHeight: 1.7, color: 'var(--color-text)' }}>
+                                        <div style={{ fontSize: '0.7rem', color: '#38bdf8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.35rem' }}>
+                                            Sector Desk Note
+                                        </div>
+                                        {ai.sectorAnalysis}
+                                    </div>
+                                )}
+                            </SectionCard>
+
+                            {data.sectorAnalysis?.peers?.length > 0 && (
+                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><TrendingUp size={18} /> Listed Sector Peers (Click to Compare)</span>}>
+                                    <div className="table-container">
+                                        <table className="data-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Company</th>
+                                                    <th style={{ textAlign: 'right' }}>Market Cap</th>
+                                                    <th style={{ textAlign: 'right' }}>P/E Ratio</th>
+                                                    <th style={{ textAlign: 'right' }}>P/B Ratio</th>
+                                                    <th style={{ textAlign: 'right' }}>52W Range</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {data.sectorAnalysis.peers.map((peer) => (
+                                                    <tr
+                                                        key={peer.symbol}
+                                                        onClick={() => triggerSearch(peer.symbol)}
+                                                        style={{ cursor: 'pointer' }}
+                                                        title={`Click to analyse ${peer.name}`}
+                                                    >
+                                                        <td>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                                <StockLogo symbol={peer.symbol} size={26} />
+                                                                <div>
+                                                                    <div style={{ fontWeight: 700, color: 'var(--color-text)', fontSize: '0.85rem' }}>{peer.name}</div>
+                                                                    <div style={{ fontSize: '0.72rem', color: 'var(--color-gold)' }}>{peer.symbol}</div>
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                        <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                                                            {peer.marketCapCr != null ? `₹${Math.round(peer.marketCapCr).toLocaleString('en-IN')} Cr` : '—'}
+                                                        </td>
+                                                        <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                                                            {peer.peRatio != null ? `${peer.peRatio.toFixed(1)}x` : '—'}
+                                                        </td>
+                                                        <td style={{ textAlign: 'right' }}>
+                                                            {peer.pbRatio != null ? `${peer.pbRatio.toFixed(2)}x` : '—'}
+                                                        </td>
+                                                        <td style={{ textAlign: 'right', fontSize: '0.8rem', color: 'var(--color-text-dim)' }}>
+                                                            {(peer.yearLow != null && peer.yearHigh != null)
+                                                                ? `₹${Number(peer.yearLow).toLocaleString('en-IN')} – ₹${Number(peer.yearHigh).toLocaleString('en-IN')}`
+                                                                : '—'}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </SectionCard>
+                            )}
+                        </>
                     )}
 
-                    <a href={data.screenerUrl} target="_blank" rel="noreferrer"
-                        style={{ fontSize: '0.82rem', color: 'var(--color-gold)', alignSelf: 'flex-start', textDecoration: 'none' }}>
-                        View full report on Screener.in ↗
-                    </a>
+                    {/* TAB 4: SHAREHOLDING, DIVIDENDS & IMPORTANT DATES */}
+                    {reportTab === 'shareholding' && (
+                        <>
+                            {data.corporateEvents && (
+                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Calendar size={18} color="var(--color-gold)" /> Dividends & Important Corporate Dates</span>}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '0.75rem' }}>
+                                        <RatioCard label="Dividend Yield" value={data.corporateEvents.dividendYield} />
+                                        <RatioCard label="Annual Dividend" value={data.corporateEvents.dividendRate} />
+                                        <RatioCard label="Payout Ratio" value={data.corporateEvents.payoutRatio} />
+                                        <RatioCard label="Ex-Dividend Date" value={data.corporateEvents.exDividendDate} />
+                                        <RatioCard label="Next Earnings Window" value={data.corporateEvents.nextEarningsDate} />
+                                        <RatioCard label="Last Stock Split" value={data.corporateEvents.lastSplitFactor !== '—' ? `${data.corporateEvents.lastSplitFactor} (${data.corporateEvents.lastSplitDate})` : '—'} />
+                                    </div>
+                                </SectionCard>
+                            )}
+
+                            {data.shareholding?.rows?.length > 0 ? (() => {
+                                let displayShareholding = data.shareholding;
+
+                                // Build latest-quarter visual split bar from the last column
+                                const latestSlices = data.shareholding.rows
+                                    .filter(r => !String(r[0] || '').toLowerCase().includes('no. of'))
+                                    .map(r => {
+                                        const label = String(r[0] || '').replace(/\+/g, '').trim();
+                                        const rawVal = String(r[r.length - 1] || '').replace(/[^0-9.]/g, '');
+                                        const pct = parseFloat(rawVal);
+                                        return (!isNaN(pct) && pct > 0) ? { label, pct, color: getHolderColor(label) } : null;
+                                    })
+                                    .filter(Boolean);
+
+                                return (
+                                    <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Landmark size={18} /> Shareholding Pattern Trends</span>}>
+                                        {latestSlices.length > 0 && (
+                                            <div style={{ marginBottom: 'var(--space-md)', padding: '0.9rem 1rem', background: 'var(--color-surface-alt)', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
+                                                <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '0.6rem' }}>
+                                                    Latest Ownership Split ({data.shareholding.headers?.[data.shareholding.headers.length - 1] || 'Current'})
+                                                </div>
+                                                <div style={{ display: 'flex', height: '10px', borderRadius: '999px', overflow: 'hidden', background: 'rgba(255,255,255,0.06)', marginBottom: '0.65rem' }}>
+                                                    {latestSlices.map((s, idx) => (
+                                                        <div key={idx} title={`${s.label}: ${s.pct}%`} style={{ width: `${Math.min(100, s.pct)}%`, background: s.color }} />
+                                                    ))}
+                                                </div>
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem' }}>
+                                                    {latestSlices.map((s, idx) => (
+                                                        <span key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--color-text)' }}>
+                                                            <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: s.color, display: 'inline-block' }} />
+                                                            <span style={{ color: 'var(--color-text-dim)' }}>{s.label}:</span>
+                                                            <strong>{s.pct.toFixed(2)}%</strong>
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {ai && ai.shareholdingAnalysis && (
+                                            <div style={{ background: 'var(--color-surface-alt)', borderLeft: '3px solid var(--color-gold)', borderRadius: 'var(--radius-md)', padding: '0.8rem 1rem', marginBottom: 'var(--space-md)', fontSize: '0.85rem', color: 'var(--color-text)' }}>
+                                                <div style={{ fontSize: '0.68rem', color: 'var(--color-text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' }}>Institutional & Promoter Activity</div>
+                                                {ai.shareholdingAnalysis}
+                                            </div>
+                                        )}
+
+                                        <div className="table-container">
+                                            <table className="data-table">
+                                                <thead>
+                                                    <tr>
+                                                        {displayShareholding.headers.map((h, i) => <th key={i}>{h}</th>)}
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {displayShareholding.rows.map((row, i) => (
+                                                        <tr key={i}>
+                                                            {row.map((cell, j) => {
+                                                                let cellColor = j === 0 ? 'var(--color-text)' : 'var(--color-text-dim)';
+                                                                let changeContent = null;
+
+                                                                if (j > 1) {
+                                                                    const currentStr = String(cell || '').replace(/[^0-9.-]/g, '');
+                                                                    const prevStr = String(row[j - 1] || '').replace(/[^0-9.-]/g, '');
+                                                                    const current = parseFloat(currentStr);
+                                                                    const prev = parseFloat(prevStr);
+                                                                    if (!isNaN(current) && !isNaN(prev)) {
+                                                                        const diff = current - prev;
+                                                                        if (diff > 0.009) {
+                                                                            cellColor = '#4ade80';
+                                                                            changeContent = <span style={{ fontSize: '0.75em', marginLeft: '6px', whiteSpace: 'nowrap' }}>(+{diff.toFixed(2)}%)</span>;
+                                                                        } else if (diff < -0.009) {
+                                                                            cellColor = '#f87171';
+                                                                            changeContent = <span style={{ fontSize: '0.75em', marginLeft: '6px', whiteSpace: 'nowrap' }}>({diff.toFixed(2)}%)</span>;
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                return (
+                                                                    <td key={j} style={{ fontWeight: j === 0 ? 600 : 400, color: cellColor }}>
+                                                                        {cell}
+                                                                        {changeContent}
+                                                                    </td>
+                                                                );
+                                                            })}
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </SectionCard>
+                                );
+                            })() : (
+                                <div className="card" style={{ padding: 'var(--space-lg)', color: 'var(--color-text-dim)', fontSize: '0.86rem' }}>
+                                    Shareholding breakdown is currently unavailable for this company.
+                                </div>
+                            )}
+
+                            {data.fundsInvested?.length > 0 && (
+                                <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><PieChart size={18} color="#34d399" /> Top Mutual Funds Invested</span>}>
+                                    <div className="table-container">
+                                        <table className="data-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Mutual Fund Scheme</th>
+                                                    <th style={{ textAlign: 'right' }}>AUM %</th>
+                                                    <th style={{ textAlign: 'right' }}>1Y Return</th>
+                                                    <th style={{ textAlign: 'right' }}>3Y Return</th>
+                                                    <th style={{ textAlign: 'right' }}>5Y Return</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {data.fundsInvested.map((f, idx) => (
+                                                    <tr key={idx}>
+                                                        <td style={{ fontWeight: 600, color: 'var(--color-text)' }}>{f.name}</td>
+                                                        <td style={{ textAlign: 'right', color: 'var(--color-gold)', fontWeight: 700 }}>
+                                                            {f.investedAumPercent != null ? `${f.investedAumPercent}%` : '—'}
+                                                        </td>
+                                                        <td style={{ textAlign: 'right', color: (f.return1y ?? 0) >= 0 ? '#4ade80' : '#f87171' }}>
+                                                            {f.return1y != null ? `${f.return1y.toFixed(1)}%` : '—'}
+                                                        </td>
+                                                        <td style={{ textAlign: 'right' }}>
+                                                            {f.return3y != null ? `${f.return3y.toFixed(1)}%` : '—'}
+                                                        </td>
+                                                        <td style={{ textAlign: 'right' }}>
+                                                            {f.return5y != null ? `${f.return5y.toFixed(1)}%` : '—'}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </SectionCard>
+                            )}
+                        </>
+                    )}
                 </div>
             )}
 
@@ -1389,7 +1591,7 @@ export default function Analysis() {
             <div className="page__header">
                 <div>
                     <h2 className="page__title">Stock Research</h2>
-                    <p className="page__subtitle">Live data from Screener.in · Factual AI summary · Your private notes</p>
+                    <p className="page__subtitle">Institutional fundamentals, charts, sector valuation & shareholding · Your private notes</p>
                 </div>
             </div>
 

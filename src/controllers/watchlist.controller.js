@@ -59,30 +59,59 @@ export const removeWatchlistSymbol = async (req, res) => {
     }
 };
 
-// Search stocks using Screener.in API (no auth scoping needed — public search)
+// Search stocks using Groww public JSON search with Yahoo Finance fallback
 export const searchStocks = async (req, res) => {
     const { q } = req.query;
     if (!q) return res.json({ success: true, data: [] });
 
     try {
-        const searchRes = await fetch(
-            `https://www.screener.in/api/company/search/?q=${encodeURIComponent(q)}&v=3&fts=1`,
-            { headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120' } }
+        // Tier 1: Groww Equity Search JSON
+        try {
+            const growwRes = await fetch(
+                `https://groww.in/v1/api/search/v1/entity?app=false&page=0&q=${encodeURIComponent(q)}&size=10`,
+                {
+                    headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120' },
+                    signal: AbortSignal.timeout(4000)
+                }
+            );
+            if (growwRes.ok) {
+                const json = await growwRes.json();
+                const mapped = (json.content || [])
+                    .filter(r => r.entity_type === 'Stocks' && (r.nse_scrip_code || r.bse_scrip_code))
+                    .map(r => {
+                        const code = r.nse_scrip_code || r.bse_scrip_code;
+                        const prefix = r.nse_scrip_code ? 'NSE' : 'BSE';
+                        return {
+                            name: r.title || r.company_short_name || code,
+                            symbol: `${prefix}:${code}`,
+                            searchId: r.search_id,
+                        };
+                    });
+                if (mapped.length > 0) {
+                    return res.json({ success: true, data: mapped });
+                }
+            }
+        } catch (_) {}
+
+        // Tier 2: Yahoo Finance Search JSON Fallback
+        const yRes = await fetch(
+            `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0`,
+            { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(4000) }
         );
+        if (!yRes.ok) throw new Error('Stock search failed');
+        const yJson = await yRes.json();
+        const mappedYahoo = (yJson.quotes || [])
+            .filter(item => item.exchange === 'NSI' || item.exchange === 'BSE' || item.exchange === 'BOM')
+            .map(item => {
+                const clean = String(item.symbol || '').replace(/\.(NS|BO)$/i, '');
+                const prefix = item.exchange === 'NSI' ? 'NSE' : 'BSE';
+                return {
+                    name: item.shortname || item.longname || clean,
+                    symbol: `${prefix}:${clean}`,
+                };
+            });
 
-        if (!searchRes.ok) throw new Error('Screener search failed');
-        const results = await searchRes.json();
-
-        const mappedResults = results
-            .filter(r => r.id !== null && r.url)
-            .map(r => {
-                const match = r.url.match(/\/company\/([^/]+)/);
-                const symbol = match ? match[1] : null;
-                return { name: r.name, symbol: symbol ? `NSE:${symbol}` : null };
-            })
-            .filter(r => r.symbol !== null);
-
-        res.json({ success: true, data: mappedResults });
+        res.json({ success: true, data: mappedYahoo });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to search stocks' });
     }

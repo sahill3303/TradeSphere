@@ -1,150 +1,373 @@
-import * as cheerio from 'cheerio';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { fetchStockPrice, normalizeSymbol } from '../services/screenerPrice.service.js';
 
 const cache = new Map();
 const CACHE_TTL = 15 * 60 * 1000; // 15 min
 
-const HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': 'https://www.screener.in/'
+let yahooAuthCache = { cookie: '', crumb: '', ts: 0 };
+const YAHOO_AUTH_TTL = 30 * 60 * 1000;
+
+const COMMON_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Accept': 'application/json',
 };
 
-// Step 1: resolve the correct Screener slug from a symbol/name query
-async function resolveScreenerUrl(query) {
-    const searchRes = await fetch(
-        `https://www.screener.in/api/company/search/?q=${encodeURIComponent(query)}&v=3&fts=1`,
-        { headers: { ...HEADERS, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }
-    );
-    if (!searchRes.ok) throw new Error('Screener.in search failed.');
-    const results = await searchRes.json();
-    // Find first real company result (id !== null)
-    const match = results.find(r => r.id !== null && r.url);
-    if (!match) throw new Error(`No stock found for "${query}" on Screener.in. Try the exact NSE/BSE symbol.`);
-    return { name: match.name, url: `https://www.screener.in${match.url}` };
+function formatCr(rawInr) {
+    if (rawInr == null || isNaN(rawInr)) return null;
+    const cr = Number(rawInr) / 1e7;
+    if (Math.abs(cr) >= 100) return `₹${Math.round(cr).toLocaleString('en-IN')} Cr`;
+    return `₹${cr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr`;
 }
 
-// Step 2: scrape the resolved URL
-async function scrapeScreener(url) {
-    const res = await fetch(url, { headers: HEADERS });
-    if (!res.ok) throw new Error(`Failed to load Screener page (HTTP ${res.status}).`);
-    return res.text();
+function formatCrCell(rawInr) {
+    if (rawInr == null || isNaN(rawInr)) return '—';
+    const cr = Number(rawInr) / 1e7;
+    return Math.abs(cr) >= 10
+        ? Math.round(cr).toLocaleString('en-IN')
+        : cr.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-// Step 3: extract structured data from HTML
-function parseScreenerHtml(html) {
-    const $ = cheerio.load(html);
+function parseNumeric(val) {
+    if (val == null) return null;
+    if (typeof val === 'number') return isNaN(val) ? null : val;
+    const cleaned = String(val).replace(/[₹,%\sCr]/gi, '').trim();
+    const num = parseFloat(cleaned);
+    return isNaN(num) ? null : num;
+}
 
-    // Company name
-    const name = $('h1.h2').first().text().trim() || $('h1').first().text().trim();
+function formatEpochDate(epochSec) {
+    if (!epochSec) return null;
+    try {
+        const d = new Date(Number(epochSec) * 1000);
+        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+    } catch (_) {
+        return null;
+    }
+}
 
-    // Key ratios from #top-ratios
-    const ratios = {};
-    $('#top-ratios li').each((_, el) => {
-        const label = $(el).find('.name').text().trim();
-        const value = $(el).find('.value, .number').first().text().trim().replace(/\s+/g, ' ');
-        if (label && value) ratios[label] = value;
+async function getYahooAuth(force = false) {
+    if (!force && yahooAuthCache.crumb && Date.now() - yahooAuthCache.ts < YAHOO_AUTH_TTL) {
+        return yahooAuthCache;
+    }
+    const cRes = await fetch('https://fc.yahoo.com', {
+        headers: { 'User-Agent': COMMON_HEADERS['User-Agent'] },
+        signal: AbortSignal.timeout(4500),
     });
+    const setCookie = cRes.headers.get('set-cookie') || '';
+    const cookie = setCookie.split(';')[0];
 
-    // About
-    const about = $('div.about p').first().text().trim();
+    const crumbRes = await fetch('https://query1.finance.yahoo.com/v1/test/getcrumb', {
+        headers: { 'User-Agent': COMMON_HEADERS['User-Agent'], Cookie: cookie },
+        signal: AbortSignal.timeout(4500),
+    });
+    if (!crumbRes.ok) throw new Error('Failed to obtain Yahoo session crumb');
+    const crumb = (await crumbRes.text()).trim();
+    yahooAuthCache = { cookie, crumb, ts: Date.now() };
+    return yahooAuthCache;
+}
 
-    // Pros
+async function fetchGrowwCompanyData(querySym) {
+    const clean = normalizeSymbol(querySym);
+    try {
+        const searchRes = await fetch(
+            `https://groww.in/v1/api/search/v1/entity?app=false&page=0&q=${encodeURIComponent(clean)}&size=10`,
+            { headers: COMMON_HEADERS, signal: AbortSignal.timeout(4500) }
+        );
+        if (!searchRes.ok) return null;
+        const searchJson = await searchRes.json();
+        const stockMatches = (searchJson.content || []).filter(item => item.entity_type === 'Stocks' && item.search_id);
+        if (stockMatches.length === 0) return null;
+
+        const exactMatch = stockMatches.find(m =>
+            String(m.nse_scrip_code || '').toUpperCase() === clean ||
+            String(m.bse_scrip_code || '').toUpperCase() === clean
+        ) || stockMatches[0];
+
+        const detailRes = await fetch(
+            `https://groww.in/v1/api/stocks_data/v1/company/search_id/${encodeURIComponent(exactMatch.search_id)}?fields=ALL`,
+            { headers: COMMON_HEADERS, signal: AbortSignal.timeout(5500) }
+        );
+        if (!detailRes.ok) return null;
+        const detail = await detailRes.json();
+        return { searchMatch: exactMatch, detail };
+    } catch (_) {
+        return null;
+    }
+}
+
+async function fetchYahooQuoteSummary(symbolCandidates) {
+    const modules = [
+        'assetProfile',
+        'summaryDetail',
+        'defaultKeyStatistics',
+        'financialData',
+        'calendarEvents',
+        'majorHoldersBreakdown',
+        'price',
+    ].join(',');
+
+    for (const ticker of symbolCandidates) {
+        try {
+            let auth = await getYahooAuth();
+            let url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=${modules}&crumb=${encodeURIComponent(auth.crumb)}`;
+            let res = await fetch(url, {
+                headers: { 'User-Agent': COMMON_HEADERS['User-Agent'], Cookie: auth.cookie },
+                signal: AbortSignal.timeout(5500),
+            });
+            if (res.status === 401 || res.status === 403) {
+                auth = await getYahooAuth(true);
+                url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=${modules}&crumb=${encodeURIComponent(auth.crumb)}`;
+                res = await fetch(url, {
+                    headers: { 'User-Agent': COMMON_HEADERS['User-Agent'], Cookie: auth.cookie },
+                    signal: AbortSignal.timeout(5500),
+                });
+            }
+            if (!res.ok) continue;
+            const json = await res.json();
+            const result = json?.quoteSummary?.result?.[0];
+            if (result) return { ticker, data: result };
+        } catch (_) {}
+    }
+    return null;
+}
+
+async function fetchYahooTimeseries(symbolCandidates) {
+    const types = [
+        'quarterlyTotalRevenue',
+        'quarterlyEBITDA',
+        'quarterlyOperatingIncome',
+        'quarterlyNetIncome',
+        'annualTotalRevenue',
+        'annualEBITDA',
+        'annualOperatingIncome',
+        'annualNetIncome',
+    ].join(',');
+
+    const period1 = Math.floor(Date.now() / 1000) - 5 * 365 * 24 * 3600;
+    const period2 = Math.floor(Date.now() / 1000) + 86400;
+
+    for (const ticker of symbolCandidates) {
+        try {
+            const url = `https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(ticker)}?type=${types}&period1=${period1}&period2=${period2}`;
+            const res = await fetch(url, { headers: COMMON_HEADERS, signal: AbortSignal.timeout(5500) });
+            if (!res.ok) continue;
+            const json = await res.json();
+            const items = json?.timeseries?.result || [];
+            if (items.length > 0) return { ticker, items };
+        } catch (_) {}
+    }
+    return null;
+}
+
+function buildFinancialTable(seriesItems, isQuarterly) {
+    const prefix = isQuarterly ? 'quarterly' : 'annual';
+    const byDate = new Map();
+
+    const metricMap = {
+        [`${prefix}TotalRevenue`]: 'revenue',
+        [`${prefix}EBITDA`]: 'ebitda',
+        [`${prefix}OperatingIncome`]: 'ebit',
+        [`${prefix}NetIncome`]: 'netIncome',
+    };
+
+    for (const item of seriesItems || []) {
+        const typeKey = item?.meta?.type?.[0];
+        const field = metricMap[typeKey];
+        if (!field) continue;
+
+        for (const point of item[typeKey] || []) {
+            const d = point?.asOfDate;
+            const v = point?.reportedValue?.raw;
+            if (!d || v == null || isNaN(v)) continue;
+            if (!byDate.has(d)) byDate.set(d, { date: d });
+            byDate.get(d)[field] = Number(v);
+        }
+    }
+
+    const sortedPeriods = Array.from(byDate.values())
+        .filter(p => p.revenue != null || p.netIncome != null)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(isQuarterly ? -6 : -5);
+
+    if (sortedPeriods.length === 0) {
+        return { headers: [], rows: [], latestGrowthPct: null, latestEbitdaMarginPct: null };
+    }
+
+    const formatPeriodLabel = (dateStr) => {
+        const [y, m] = dateStr.split('-');
+        if (!isQuarterly) {
+            return `FY${y.slice(2)}`;
+        }
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const mLabel = months[Math.max(0, parseInt(m, 10) - 1)] || m;
+        return `${mLabel} '${y.slice(2)}`;
+    };
+
+    const headers = ['Metric (₹ Cr)', ...sortedPeriods.map(p => formatPeriodLabel(p.date))];
+
+    const salesRow = ['Sales / Revenue', ...sortedPeriods.map(p => formatCrCell(p.revenue))];
+    const growthRow = [
+        isQuarterly ? 'Sales Growth (QoQ %)' : 'Sales Growth (YoY %)',
+        ...sortedPeriods.map((p, idx) => {
+            if (idx === 0 || p.revenue == null || sortedPeriods[idx - 1].revenue == null || sortedPeriods[idx - 1].revenue === 0) {
+                return '—';
+            }
+            const g = ((p.revenue - sortedPeriods[idx - 1].revenue) / Math.abs(sortedPeriods[idx - 1].revenue)) * 100;
+            return `${g >= 0 ? '+' : ''}${g.toFixed(1)}%`;
+        }),
+    ];
+    const ebitdaRow = ['EBITDA', ...sortedPeriods.map(p => formatCrCell(p.ebitda))];
+    const ebitdaMarginRow = [
+        'EBITDA Margin %',
+        ...sortedPeriods.map(p => {
+            if (p.ebitda == null || !p.revenue) return '—';
+            return `${((p.ebitda / p.revenue) * 100).toFixed(1)}%`;
+        }),
+    ];
+    const opRow = ['Operating Profit (EBIT)', ...sortedPeriods.map(p => formatCrCell(p.ebit))];
+    const patRow = ['Net Profit (PAT)', ...sortedPeriods.map(p => formatCrCell(p.netIncome))];
+    const patMarginRow = [
+        'Net Profit Margin %',
+        ...sortedPeriods.map(p => {
+            if (p.netIncome == null || !p.revenue) return '—';
+            return `${((p.netIncome / p.revenue) * 100).toFixed(1)}%`;
+        }),
+    ];
+
+    const last = sortedPeriods[sortedPeriods.length - 1];
+    const prev = sortedPeriods.length > 1 ? sortedPeriods[sortedPeriods.length - 2] : null;
+    const latestGrowthPct = (last?.revenue != null && prev?.revenue)
+        ? Number((((last.revenue - prev.revenue) / Math.abs(prev.revenue)) * 100).toFixed(2))
+        : null;
+    const latestEbitdaMarginPct = (last?.ebitda != null && last?.revenue)
+        ? Number(((last.ebitda / last.revenue) * 100).toFixed(2))
+        : null;
+
+    return {
+        headers,
+        rows: [salesRow, growthRow, ebitdaRow, ebitdaMarginRow, opRow, patRow, patMarginRow],
+        latestGrowthPct,
+        latestEbitdaMarginPct,
+        latestEbitdaCr: last?.ebitda != null ? Number((last.ebitda / 1e7).toFixed(2)) : null,
+    };
+}
+
+function buildShareholdingTable(shareHoldingPattern) {
+    if (!shareHoldingPattern || typeof shareHoldingPattern !== 'object') {
+        return { headers: [], rows: [] };
+    }
+    const quarters = Object.keys(shareHoldingPattern);
+    if (quarters.length === 0) return { headers: [], rows: [] };
+
+    // Chronological order (oldest -> newest left-to-right)
+    const orderedQuarters = [...quarters].reverse();
+    const headers = ['Category', ...orderedQuarters];
+
+    const calcPromoters = (q) => {
+        const p = q?.promoters;
+        if (!p) return 0;
+        return (p.individual?.percent || 0) + (p.government?.percent || 0) + (p.corporation?.percent || 0);
+    };
+    const calcOtherDii = (q) => {
+        const d = q?.otherDomesticInstitutions;
+        if (!d) return 0;
+        return (d.insurance?.percent || 0) + (d.otherFirms?.percent || 0);
+    };
+
+    const categories = [
+        { label: 'Promoters', getter: calcPromoters },
+        { label: 'Foreign Institutions (FII)', getter: (q) => q?.foreignInstitutions?.percent || 0 },
+        { label: 'Mutual Funds', getter: (q) => q?.mutualFunds?.percent || 0 },
+        { label: 'Other DIIs & Insurance', getter: calcOtherDii },
+        { label: 'Retail & Public', getter: (q) => q?.retailAndOthers?.percent || 0 },
+    ];
+
+    const rows = categories.map(cat => [
+        cat.label,
+        ...orderedQuarters.map(qName => `${cat.getter(shareHoldingPattern[qName]).toFixed(2)}%`),
+    ]);
+
+    return { headers, rows };
+}
+
+function buildInstitutionalCheckpoints({ stockPE, sectorPE, roePct, debtToEquity, ebitdaMarginPct, salesGrowthPct, freeCashflowInr, promoterPct, institutionalPct }) {
     const pros = [];
-    $('div.pros li').each((_, el) => {
-        const t = $(el).text().trim();
-        if (t) pros.push(t);
-    });
-
-    // Cons
     const cons = [];
-    $('div.cons li').each((_, el) => {
-        const t = $(el).text().trim();
-        if (t) cons.push(t);
-    });
 
-    // Quarterly results (last 4 quarters)
-    const quarterly = { headers: [], rows: [] };
-    const qSection = $('section#quarters');
-    if (qSection.length) {
-        qSection.find('thead th').each((_, th) => quarterly.headers.push($(th).text().trim()));
-        qSection.find('tbody tr').slice(0, 6).each((_, tr) => {
-            const cells = [];
-            $(tr).find('td').each((_, td) => cells.push($(td).text().trim().replace(/\s+/g, ' ')));
-            if (cells.length > 1) quarterly.rows.push(cells);
-        });
+    if (stockPE != null && sectorPE != null && sectorPE > 0 && stockPE > 0) {
+        const diffPct = ((stockPE - sectorPE) / sectorPE) * 100;
+        if (diffPct <= -10) {
+            pros.push(`Trading at an attractive valuation (P/E ${stockPE.toFixed(1)}x vs Sector P/E ${sectorPE.toFixed(1)}x — ${Math.abs(diffPct).toFixed(0)}% discount).`);
+        } else if (diffPct >= 35) {
+            cons.push(`Rich valuation multiple (P/E ${stockPE.toFixed(1)}x vs Sector P/E ${sectorPE.toFixed(1)}x — +${diffPct.toFixed(0)}% premium).`);
+        }
     }
 
-    // Annual P&L (last 5 years)
-    const annual = { headers: [], rows: [] };
-    const plSection = $('section#profit-loss');
-    if (plSection.length) {
-        plSection.find('thead th').each((_, th) => annual.headers.push($(th).text().trim()));
-        plSection.find('tbody tr').slice(0, 6).each((_, tr) => {
-            const cells = [];
-            $(tr).find('td').each((_, td) => cells.push($(td).text().trim().replace(/\s+/g, ' ')));
-            if (cells.length > 1) annual.rows.push(cells);
-        });
+    if (roePct != null) {
+        if (roePct >= 18) pros.push(`Strong capital efficiency with ROE of ${roePct.toFixed(1)}% (well above 15% institutional threshold).`);
+        else if (roePct >= 12) pros.push(`Healthy Return on Equity (ROE) at ${roePct.toFixed(1)}%.`);
+        else if (roePct < 8) cons.push(`Subdued capital efficiency with ROE at ${roePct.toFixed(1)}%.`);
     }
 
-    // Shareholding (first table only to avoid standalone vs consolidated duplication)
-    const shareholding = { headers: [], rows: [] };
-    const sSection = $('section#shareholding');
-    if (sSection.length) {
-        const firstTable = sSection.find('table').first();
-        firstTable.find('thead th').each((_, th) => shareholding.headers.push($(th).text().trim()));
-        firstTable.find('tbody tr').each((_, tr) => {
-            const cells = [];
-            $(tr).find('td').each((_, td) => cells.push($(td).text().trim().replace(/\s+/g, ' ')));
-            if (cells.length > 1) shareholding.rows.push(cells);
-        });
+    if (debtToEquity != null) {
+        if (debtToEquity <= 0.3) pros.push(`Virtually debt-free / conservative balance sheet (Debt-to-Equity: ${debtToEquity.toFixed(2)}).`);
+        else if (debtToEquity > 1.2) cons.push(`Elevated balance-sheet leverage (Debt-to-Equity: ${debtToEquity.toFixed(2)}).`);
     }
 
-    return { name, ratios, about, pros, cons, quarterly, annual, shareholding };
+    if (ebitdaMarginPct != null) {
+        if (ebitdaMarginPct >= 20) pros.push(`Strong operating profitability with EBITDA Margin of ${ebitdaMarginPct.toFixed(1)}%.`);
+        else if (ebitdaMarginPct < 8) cons.push(`Thin operating profitability (EBITDA Margin: ${ebitdaMarginPct.toFixed(1)}%).`);
+    }
+
+    if (salesGrowthPct != null) {
+        if (salesGrowthPct >= 15) pros.push(`Strong top-line momentum with ${salesGrowthPct.toFixed(1)}% revenue expansion.`);
+        else if (salesGrowthPct < 0) cons.push(`Top-line contraction (${salesGrowthPct.toFixed(1)}% revenue change).`);
+    }
+
+    if (freeCashflowInr != null) {
+        if (freeCashflowInr > 0) pros.push(`Positive Free Cash Flow generation (${formatCr(freeCashflowInr)}).`);
+        else if (freeCashflowInr < 0) cons.push(`Negative Free Cash Flow (${formatCr(freeCashflowInr)}), indicating heavy capex or working capital absorption.`);
+    }
+
+    if (promoterPct != null) {
+        if (promoterPct >= 50) pros.push(`High promoter skin-in-the-game holding ${promoterPct.toFixed(1)}% equity.`);
+        else if (promoterPct > 0 && promoterPct < 25) cons.push(`Relatively low promoter stake (${promoterPct.toFixed(1)}%).`);
+    }
+
+    if (institutionalPct != null && institutionalPct >= 15) {
+        pros.push(`Strong institutional participation (FII + DII holding: ${institutionalPct.toFixed(1)}%).`);
+    }
+
+    return { pros, cons };
 }
 
-// Step 4: AI factual summary (no buy/sell verdict)
-async function generateAISummary(stockData, symbol, horizon, apiKey) {
+async function generateAISummary(payload, symbol, apiKey) {
     try {
         const genAI = new GoogleGenerativeAI(apiKey);
+        const prompt = `You are TradeSphere Institutional Research Desk. Provide a crisp, strictly factual, data-driven institutional note for this Indian equity. Do NOT provide buy/sell/hold advice or price targets.
 
-        const horizonContext = horizon
-            ? `\nThe user is analysing this stock for: **${horizon}** purpose.`
-            : '';
+Company: ${payload.name} (${symbol})
+Sector / Industry: ${payload.companyInfo?.sector || 'N/A'} / ${payload.companyInfo?.industry || 'N/A'}
+Valuation: CMP ₹${payload.valuation?.cmp || 'N/A'}, Market Cap ${payload.ratios?.['Market Cap'] || 'N/A'}, Stock P/E ${payload.valuation?.stockPE ?? 'N/A'}, Sector P/E ${payload.valuation?.sectorPE ?? 'N/A'}
+Margins & Growth: EBITDA ${payload.ratios?.['EBITDA'] || 'N/A'}, EBITDA Margin ${payload.ratios?.['EBITDA Margin'] || 'N/A'}, Sales Growth ${payload.ratios?.['Sales Growth'] || 'N/A'}, ROE ${payload.ratios?.['ROE'] || 'N/A'}, Debt/Equity ${payload.ratios?.['Debt to Equity'] || 'N/A'}
+Shareholding: ${JSON.stringify(payload.shareholding?.rows || [])}
+Peers: ${JSON.stringify((payload.sectorAnalysis?.peers || []).slice(0, 5).map(p => ({ name: p.name, pe: p.peRatio, mcapCr: p.marketCapCr })))}
+Business Summary: ${(payload.about || '').slice(0, 500)}
 
-        const prompt = `You are TradeSphere AI, a financial data analyst. Provide a 100% factual, data-driven summary of this stock. Do NOT give any buy/sell/hold recommendations or price targets.${horizonContext}
-
-Stock: ${stockData.name || symbol}
-Key Ratios: ${JSON.stringify(stockData.ratios)}
-Shareholding Data (Quarterly Trend): ${JSON.stringify(stockData.shareholding)}
-Pros from Screener: ${stockData.pros.join('; ')}
-Cons from Screener: ${stockData.cons.join('; ')}
-About: ${stockData.about?.substring(0, 300)}
-
-Provide response in this EXACT JSON format (no markdown):
+Respond ONLY in valid JSON (no markdown fences):
 {
-  "summary": "3-4 sentence factual business and financial summary. Mention key metrics. No opinion.",
-  "horizonContext": "${horizon ? `Factual observations specifically relevant for ${horizon} analysis (2-3 sentences, no advice)` : ''}",
-  "shareholdingAnalysis": "Analyze the shareholding trend (last few columns). Specifically mention if FII, DII, or Public are adding or removing shares. (2-3 sentences)",
-  "futurePotential": "Analyze future potential and risks considering current global market conditions (e.g. impact of war, geopolitical tensions, or international economic shifts). (3-4 sentences)",
-  "keyMetrics": [
-    {"label": "metric name", "value": "value", "context": "what this means factually (1 line)"}
-  ],
-  "watchPoints": ["factual data point to watch 1", "factual data point to watch 2", "factual data point 3"]
-}
-
-Return ONLY valid JSON.`;
+  "summary": "3-4 sentence institutional business & financial assessment citing exact numbers.",
+  "sectorAnalysis": "2-3 sentence objective sector & relative valuation analysis comparing Stock P/E vs Sector P/E and listed peers.",
+  "shareholdingAnalysis": "2-3 sentence factual breakdown of Promoter, FII, Mutual Fund, and Public ownership trends.",
+  "futurePotential": "2-3 sentence factual outlook on key business catalysts, operating leverage, and macro/competitive risks.",
+  "watchPoints": ["specific metric/catalyst to track 1", "specific metric/catalyst to track 2", "specific metric/catalyst to track 3"]
+}`;
 
         const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-
         const result = await model.generateContent({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }]
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
         });
-
-        const response = await result.response;
-        let text = response.text().trim()
-            .replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+        const text = result.response.text().trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
         return JSON.parse(text);
     } catch (e) {
         console.error('AI summary error:', e.message);
@@ -154,45 +377,268 @@ Return ONLY valid JSON.`;
 
 export const analyzeStock = async (req, res) => {
     const { symbol } = req.params;
-    const horizon = req.query.horizon || ''; // intraday | swing | long-term
+    const horizon = req.query.horizon || '';
 
     if (!symbol) return res.status(400).json({ success: false, message: 'Stock symbol required.' });
 
+    const cleanSym = normalizeSymbol(symbol);
     try {
-        const cacheKey = `${symbol.toUpperCase()}_${horizon}`;
+        const cacheKey = `${cleanSym}_${horizon}`;
         const cached = cache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
             return res.json({ success: true, cached: true, data: cached.data });
         }
 
-        // Resolve correct screener URL via search
-        const { name: resolvedName, url } = await resolveScreenerUrl(symbol);
+        // Step 1: Resolve company identity & fundamentals via Groww JSON + Live Quote
+        const [growwRes, quoteRes] = await Promise.all([
+            fetchGrowwCompanyData(cleanSym),
+            fetchStockPrice(cleanSym).catch(() => null),
+        ]);
 
-        // Scrape
-        const html = await scrapeScreener(url);
-        const stockData = parseScreenerHtml(html);
+        const gHeader = growwRes?.detail?.header || {};
+        const gDetails = growwRes?.detail?.details || {};
+        const gFundamentalsList = growwRes?.detail?.fundamentals || [];
+        const gPriceData = growwRes?.detail?.priceData || {};
 
-        // If name not found from scrape, use resolved name
-        if (!stockData.name && resolvedName) stockData.name = resolvedName;
+        const nseCode = gHeader.nseScriptCode || growwRes?.searchMatch?.nse_scrip_code || (/^\d+$/.test(cleanSym) ? null : cleanSym);
+        const bseCode = gHeader.bseScriptCode || growwRes?.searchMatch?.bse_scrip_code || (/^\d+$/.test(cleanSym) ? cleanSym : null);
 
-        // AI Summary
-        const apiKey = process.env.GEMINI_API_KEY;
-        const aiSummary = apiKey ? await generateAISummary(stockData, symbol, horizon, apiKey) : null;
+        const yahooCandidates = [];
+        if (nseCode) yahooCandidates.push(`${nseCode}.NS`);
+        if (bseCode) yahooCandidates.push(`${bseCode}.BO`);
+        if (!nseCode && !bseCode) yahooCandidates.push(`${cleanSym}.NS`, `${cleanSym}.BO`);
 
-        const result = {
-            symbol: symbol.toUpperCase(),
-            resolvedName,
-            screenerUrl: url,
-            horizon,
-            ...stockData,
-            aiSummary
+        // Step 2: Fetch Yahoo quoteSummary + Yahoo fundamentals-timeseries in parallel
+        const [ySummaryRes, yTimeseriesRes] = await Promise.all([
+            fetchYahooQuoteSummary(yahooCandidates),
+            fetchYahooTimeseries(yahooCandidates),
+        ]);
+
+        if (!growwRes && !ySummaryRes) {
+            return res.status(404).json({
+                success: false,
+                message: `No equity data found for "${cleanSym}". Try selecting a stock from the search suggestions.`,
+            });
+        }
+
+        const ys = ySummaryRes?.data || {};
+        const yProfile = ys.assetProfile || {};
+        const yDetail = ys.summaryDetail || {};
+        const yStats = ys.defaultKeyStatistics || {};
+        const yFin = ys.financialData || {};
+        const yCal = ys.calendarEvents || {};
+        const yHolders = ys.majorHoldersBreakdown || {};
+        const yPrice = ys.price || {};
+
+        // Map Groww fundamentals array into lookup
+        const gFundMap = {};
+        for (const item of gFundamentalsList) {
+            if (item?.name) gFundMap[item.name] = item.value;
+        }
+
+        const displayName = gDetails.fullName || gHeader.displayName || yPrice.longName || yPrice.shortName || cleanSym;
+        const primarySymbol = nseCode || bseCode || cleanSym;
+
+        // Build Quarterly & Yearly P&L tables with Sales Growth & EBITDA Margin
+        const quarterly = buildFinancialTable(yTimeseriesRes?.items || [], true);
+        const annual = buildFinancialTable(yTimeseriesRes?.items || [], false);
+
+        // Extract core institutional metrics
+        const cmp = quoteRes?.price
+            ? Number(quoteRes.price)
+            : (yFin.currentPrice?.raw ?? yPrice.regularMarketPrice?.raw ?? null);
+
+        const marketCapVal = gFundMap['Market Cap'] || formatCr(yDetail.marketCap?.raw || yPrice.marketCap?.raw);
+        const stockPE = parseNumeric(gFundMap['P/E Ratio(TTM)']) ?? (yDetail.trailingPE?.raw != null ? Number(yDetail.trailingPE.raw.toFixed(2)) : null);
+        const sectorPE = parseNumeric(gFundMap['Industry P/E']);
+        const faceValue = gFundMap['Face Value'] || '—';
+        const roePct = parseNumeric(gFundMap['ROE']) ?? (yFin.returnOnEquity?.raw != null ? Number((yFin.returnOnEquity.raw * 100).toFixed(2)) : null);
+        const debtToEquity = parseNumeric(gFundMap['Debt to Equity']) ?? (yFin.debtToEquity?.raw != null ? Number((yFin.debtToEquity.raw / 100).toFixed(2)) : null);
+        const pbRatio = parseNumeric(gFundMap['P/B Ratio']) ?? (yStats.priceToBook?.raw != null ? Number(yStats.priceToBook.raw.toFixed(2)) : null);
+        const bookValue = parseNumeric(gFundMap['Book Value']) ?? (yStats.bookValue?.raw != null ? Number(yStats.bookValue.raw.toFixed(2)) : null);
+        const epsTTM = parseNumeric(gFundMap['EPS(TTM)']) ?? (yStats.trailingEps?.raw != null ? Number(yStats.trailingEps.raw.toFixed(2)) : null);
+
+        const ebitdaInr = yFin.ebitda?.raw ?? (annual.latestEbitdaCr != null ? annual.latestEbitdaCr * 1e7 : null);
+        const ebitdaMarginPct = yFin.ebitdaMargins?.raw != null
+            ? Number((yFin.ebitdaMargins.raw * 100).toFixed(2))
+            : (annual.latestEbitdaMarginPct ?? quarterly.latestEbitdaMarginPct);
+        const salesGrowthPct = yFin.revenueGrowth?.raw != null
+            ? Number((yFin.revenueGrowth.raw * 100).toFixed(2))
+            : (annual.latestGrowthPct ?? quarterly.latestGrowthPct);
+        const operatingMarginPct = yFin.operatingMargins?.raw != null
+            ? Number((yFin.operatingMargins.raw * 100).toFixed(2))
+            : null;
+        const netProfitMarginPct = yFin.profitMargins?.raw != null
+            ? Number((yFin.profitMargins.raw * 100).toFixed(2))
+            : null;
+
+        const dividendYieldPct = parseNumeric(gFundMap['Dividend Yield'])
+            ?? (yDetail.dividendYield?.raw != null ? Number((yDetail.dividendYield.raw * 100).toFixed(2)) : 0);
+
+        const week52High = gPriceData.nse?.yearHighPrice ?? gPriceData.bse?.yearHighPrice ?? yDetail.fiftyTwoWeekHigh?.raw ?? null;
+        const week52Low = gPriceData.nse?.yearLowPrice ?? gPriceData.bse?.yearLowPrice ?? yDetail.fiftyTwoWeekLow?.raw ?? null;
+
+        const ratios = {
+            'Market Cap': marketCapVal || '—',
+            'Current Price': cmp != null ? `₹${cmp.toLocaleString('en-IN')}` : '—',
+            '52W High / Low': (week52High != null && week52Low != null) ? `₹${Number(week52High).toLocaleString('en-IN')} / ₹${Number(week52Low).toLocaleString('en-IN')}` : '—',
+            'Stock P/E': stockPE != null ? `${stockPE}` : '—',
+            'Sector P/E': sectorPE != null ? `${sectorPE}` : '—',
+            'Face Value': faceValue !== '—' ? `₹${faceValue}` : '—',
+            'EBITDA': ebitdaInr != null ? formatCr(ebitdaInr) : '—',
+            'EBITDA Margin': ebitdaMarginPct != null ? `${ebitdaMarginPct}%` : '—',
+            'Sales Growth': salesGrowthPct != null ? `${salesGrowthPct >= 0 ? '+' : ''}${salesGrowthPct}%` : '—',
+            'Operating Margin': operatingMarginPct != null ? `${operatingMarginPct}%` : '—',
+            'Net Margin': netProfitMarginPct != null ? `${netProfitMarginPct}%` : '—',
+            'ROE': roePct != null ? `${roePct}%` : '—',
+            'P/B Ratio': pbRatio != null ? `${pbRatio}` : '—',
+            'Book Value': bookValue != null ? `₹${bookValue}` : '—',
+            'EPS (TTM)': epsTTM != null ? `₹${epsTTM}` : '—',
+            'Dividend Yield': `${dividendYieldPct ?? 0}%`,
+            'Debt to Equity': debtToEquity != null ? `${debtToEquity}` : '—',
+            'EV / EBITDA': yStats.enterpriseToEbitda?.raw != null ? `${yStats.enterpriseToEbitda.raw.toFixed(2)}x` : '—',
+            'Free Cash Flow': yFin.freeCashflow?.raw != null ? formatCr(yFin.freeCashflow.raw) : '—',
+            'Current Ratio': yFin.currentRatio?.raw != null ? `${yFin.currentRatio.raw.toFixed(2)}` : '—',
         };
 
-        cache.set(cacheKey, { data: result, timestamp: Date.now() });
-        res.json({ success: true, data: result });
+        // Build Shareholding table (fallback to Yahoo majorHolders if Groww didn't have quarterly breakdown)
+        let shareholding = buildShareholdingTable(growwRes?.detail?.shareHoldingPattern);
+        if (shareholding.rows.length === 0 && (yHolders.insidersPercentHeld?.raw != null || yHolders.institutionsPercentHeld?.raw != null)) {
+            const ins = (yHolders.insidersPercentHeld?.raw || 0) * 100;
+            const inst = (yHolders.institutionsPercentHeld?.raw || 0) * 100;
+            const pub = Math.max(0, 100 - ins - inst);
+            shareholding = {
+                headers: ['Category', 'Current'],
+                rows: [
+                    ['Promoters / Insiders', `${ins.toFixed(2)}%`],
+                    ['Institutions (FII + DII)', `${inst.toFixed(2)}%`],
+                    ['Public & Others', `${pub.toFixed(2)}%`],
+                ],
+            };
+        }
 
+        // Compute promoter & institutional %, for checkpoints
+        const latestShareRowVal = (labelPart) => {
+            const r = shareholding.rows.find(row => String(row[0] || '').toLowerCase().includes(labelPart));
+            return r ? parseNumeric(r[r.length - 1]) : null;
+        };
+        const promoterPct = latestShareRowVal('promoter');
+        const institutionalPct = (latestShareRowVal('fii') || 0) + (latestShareRowVal('mutual') || 0) + (latestShareRowVal('other dii') || 0) || latestShareRowVal('institution');
+
+        const { pros, cons } = buildInstitutionalCheckpoints({
+            stockPE,
+            sectorPE,
+            roePct,
+            debtToEquity,
+            ebitdaMarginPct,
+            salesGrowthPct,
+            freeCashflowInr: yFin.freeCashflow?.raw ?? null,
+            promoterPct,
+            institutionalPct,
+        });
+
+        // Sector peers & relative valuation
+        const peers = (growwRes?.detail?.similarAssets?.peerList || []).map(peer => ({
+            symbol: peer.companyHeader?.nseScriptCode || peer.companyHeader?.bseScriptCode,
+            name: peer.companyHeader?.displayName || peer.companyHeader?.shortName,
+            marketCapCr: peer.marketCap != null ? Number(peer.marketCap) : null,
+            peRatio: peer.peRatio != null ? Number(peer.peRatio) : null,
+            pbRatio: peer.pbRatio != null ? Number(peer.pbRatio) : null,
+            yearLow: peer.nseYearLow ?? peer.bseYearLow ?? null,
+            yearHigh: peer.nseYearHigh ?? peer.bseYearHigh ?? null,
+        })).filter(p => p.symbol);
+
+        const peDiffPct = (stockPE != null && sectorPE != null && sectorPE > 0)
+            ? Number((((stockPE - sectorPE) / sectorPE) * 100).toFixed(1))
+            : null;
+
+        const sectorName = gHeader.industryName || yProfile.sector || 'Equity';
+        const industryName = yProfile.industry || gHeader.industryName || '—';
+
+        const corporateEvents = {
+            dividendYield: `${dividendYieldPct ?? 0}%`,
+            dividendRate: yDetail.dividendRate?.raw != null ? `₹${yDetail.dividendRate.raw}/sh` : '—',
+            payoutRatio: yDetail.payoutRatio?.raw != null ? `${(yDetail.payoutRatio.raw * 100).toFixed(1)}%` : '—',
+            exDividendDate: yCal.exDividendDate?.fmt || formatEpochDate(yDetail.exDividendDate?.raw) || '—',
+            dividendDate: yCal.dividendDate?.fmt || formatEpochDate(yCal.dividendDate?.raw) || '—',
+            nextEarningsDate: (yCal.earnings?.earningsDate || []).map(d => d.fmt).filter(Boolean).join(' – ') || '—',
+            lastSplitFactor: yStats.lastSplitFactor || '—',
+            lastSplitDate: formatEpochDate(yStats.lastSplitDate?.raw) || yStats.lastSplitDate?.fmt || '—',
+            week52High,
+            week52Low,
+        };
+
+        const companyInfo = {
+            symbol: primarySymbol,
+            name: displayName,
+            isin: gHeader.isin || '—',
+            nseCode: nseCode || '—',
+            bseCode: bseCode || '—',
+            sector: sectorName,
+            industry: industryName,
+            ceo: gDetails.ceo || yProfile.companyOfficers?.[0]?.name || '—',
+            managingDirector: gDetails.managingDirector || '—',
+            foundedYear: gDetails.foundedYear || '—',
+            employees: yProfile.fullTimeEmployees ? Number(yProfile.fullTimeEmployees).toLocaleString('en-IN') : '—',
+            headquarters: gDetails.headquarters || [yProfile.city, yProfile.country].filter(Boolean).join(', ') || '—',
+            website: gDetails.websiteUrl || yProfile.website || null,
+            fnoEnabled: Boolean(gHeader.isFnoEnabled),
+        };
+
+        const fundsInvested = (growwRes?.detail?.fundsInvested || []).slice(0, 6).map(f => ({
+            name: f.name,
+            investedAumPercent: f.investedAumPercent != null ? Number(f.investedAumPercent.toFixed(2)) : null,
+            return1y: f.return1y,
+            return3y: f.return3y,
+            return5y: f.return5y,
+        }));
+
+        const payload = {
+            symbol: primarySymbol,
+            name: displayName,
+            resolvedName: displayName,
+            dataSource: 'NSE/BSE Multi-Provider Exchange & Fundamental Feeds (Yahoo Finance + Groww JSON)',
+            horizon,
+            companyInfo,
+            valuation: {
+                cmp,
+                change: quoteRes?.change ? Number(quoteRes.change) : null,
+                percentChange: quoteRes?.percentChange ? Number(quoteRes.percentChange) : null,
+                marketCap: marketCapVal,
+                stockPE,
+                sectorPE,
+                peDiffPct,
+                faceValue,
+                ebitda: ebitdaInr != null ? formatCr(ebitdaInr) : null,
+                ebitdaMarginPct,
+                salesGrowthPct,
+            },
+            ratios,
+            about: gDetails.businessSummary || yProfile.longBusinessSummary || '',
+            pros,
+            cons,
+            quarterly,
+            annual,
+            shareholding,
+            fundsInvested,
+            sectorAnalysis: {
+                sector: sectorName,
+                industry: industryName,
+                stockPE,
+                sectorPE,
+                peDiffPct,
+                peers,
+            },
+            corporateEvents,
+        };
+
+        const apiKey = process.env.GEMINI_API_KEY;
+        payload.aiSummary = apiKey ? await generateAISummary(payload, primarySymbol, apiKey) : null;
+
+        cache.set(cacheKey, { data: payload, timestamp: Date.now() });
+        res.json({ success: true, data: payload });
     } catch (err) {
-        console.error('Screener error:', err.message);
-        res.status(500).json({ success: false, message: err.message });
+        console.error('Research analyzeStock error:', err.message);
+        res.status(500).json({ success: false, message: err.message || 'Failed to analyse stock' });
     }
 };
