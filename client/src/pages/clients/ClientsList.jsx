@@ -2,12 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useConfirm } from '../../context/ConfirmContext';
 import { Link, useSearchParams } from 'react-router-dom';
-import { X, Eye, Pencil, Trash2, RotateCcw, Loader2, Shield, Users, Briefcase, Landmark } from 'lucide-react';
+import { X, Eye, Pencil, Trash2, RotateCcw, Loader2, Shield, Users, Briefcase, Landmark, LayoutGrid, Table as TableIcon, Calendar, ArrowUpRight } from 'lucide-react';
 import api from '../../api/axios';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
-import { TableSkeleton } from '../../components/common/Skeleton';
+import { TableSkeleton, CardSkeleton } from '../../components/common/Skeleton';
+import '../trades/PaperTrade.css';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const STATUS_BADGE = {
@@ -108,6 +109,7 @@ export default function ClientsList() {
     const confirmAction = useConfirm();
     const [searchParams, setSearchParams] = useSearchParams();
     const [activeTab, setActiveTab] = useState('active');
+    const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'table'
 
     const [clients, setClients] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -357,22 +359,49 @@ export default function ClientsList() {
 
             <button className="fab show-mobile" onClick={openAddModal} title="Add Account">+</button>
 
-            <div style={{ display: 'flex', borderBottom: '1px solid var(--color-border)', marginBottom: 'var(--space-sm)' }}>
-                <TabBtn active={activeTab === 'active'} onClick={() => setActiveTab('active')}>Active Accounts</TabBtn>
-                <TabBtn active={activeTab === 'deleted'} onClick={() => setActiveTab('deleted')}>Recently Deleted</TabBtn>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--color-border)', marginBottom: 'var(--space-sm)', gap: '0.75rem', flexWrap: 'wrap', paddingBottom: '0.25rem' }}>
+                <div style={{ display: 'flex' }}>
+                    <TabBtn active={activeTab === 'active'} onClick={() => setActiveTab('active')}>Active Accounts</TabBtn>
+                    <TabBtn active={activeTab === 'deleted'} onClick={() => setActiveTab('deleted')}>Recently Deleted</TabBtn>
+                </div>
+
+                {activeTab === 'active' && (
+                    <div className="view-mode-toggle" style={{ margin: '0 0 0.25rem 0' }}>
+                        <button
+                            type="button"
+                            className={`view-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
+                            onClick={() => setViewMode('cards')}
+                            title="Cards view"
+                        >
+                            <LayoutGrid size={15} /> Cards
+                        </button>
+                        <button
+                            type="button"
+                            className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`}
+                            onClick={() => setViewMode('table')}
+                            title="Table view"
+                        >
+                            <TableIcon size={15} /> Table
+                        </button>
+                    </div>
+                )}
             </div>
 
             {activeTab === 'active' && (
                 <>
                     {loading && (
-                        <Card style={{ padding: '0.85rem', overflow: 'hidden' }}>
-                            <TableSkeleton
-                                rows={5}
-                                cols={6}
-                                caption="Loading your Demat accounts..."
-                                subcaption="Retrieving account holder details, brokers and allocated capital"
-                            />
-                        </Card>
+                        viewMode === 'cards' ? (
+                            <CardSkeleton count={3} caption="Loading your Demat accounts..." subcaption="Retrieving account holder details, brokers and allocated capital" />
+                        ) : (
+                            <Card style={{ padding: '0.85rem', overflow: 'hidden' }}>
+                                <TableSkeleton
+                                    rows={5}
+                                    cols={6}
+                                    caption="Loading your Demat accounts..."
+                                    subcaption="Retrieving account holder details, brokers and allocated capital"
+                                />
+                            </Card>
+                        )
                     )}
                     {error && <div className="alert alert--error">{error}</div>}
 
@@ -396,7 +425,120 @@ export default function ClientsList() {
                         </Card>
                     )}
 
-                    {!loading && !error && clients.length > 0 && (
+                    {!loading && !error && clients.length > 0 && viewMode === 'cards' && (
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                            gap: '1rem',
+                        }}>
+                            {clients.map((client) => (
+                                <Card
+                                    key={client.client_id}
+                                    style={{
+                                        padding: '1.15rem 1.25rem',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '0.85rem',
+                                        justifyContent: 'space-between',
+                                    }}
+                                >
+                                    <div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                                <div style={{
+                                                    width: '38px',
+                                                    height: '38px',
+                                                    borderRadius: '10px',
+                                                    background: 'var(--color-gold-soft)',
+                                                    border: '1px solid rgba(212, 175, 55, 0.25)',
+                                                    color: 'var(--color-gold)',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontWeight: 800,
+                                                    fontSize: '0.95rem',
+                                                    flexShrink: 0,
+                                                }}>
+                                                    {String(client.name || '?').trim().charAt(0).toUpperCase()}
+                                                </div>
+                                                <div style={{ minWidth: 0 }}>
+                                                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                        {client.name}
+                                                    </div>
+                                                    <div style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)', marginTop: '2px' }}>
+                                                        {client.broker ? `Broker: ${client.broker}` : 'Broker not specified'}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <span className={`badge ${STATUS_BADGE[client.status] ?? ''}`} style={{ fontSize: '0.66rem', flexShrink: 0 }}>
+                                                {client.status === 'ACTIVE' ? 'ACTIVE' : client.status || 'INACTIVE'}
+                                            </span>
+                                        </div>
+
+                                        <div style={{
+                                            background: 'var(--color-surface-alt)',
+                                            border: '1px solid var(--color-border)',
+                                            borderRadius: '10px',
+                                            padding: '0.75rem 0.9rem',
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            gap: '0.75rem',
+                                        }}>
+                                            <div>
+                                                <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '2px' }}>
+                                                    Capital Allocated
+                                                </div>
+                                                <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-gold)' }}>
+                                                    {fmtLakhs(client.capital_invested)}
+                                                </div>
+                                                <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
+                                                    ₹{Number(client.capital_invested || 0).toLocaleString('en-IN')}
+                                                </div>
+                                            </div>
+                                            {client.join_date && (
+                                                <div style={{ textAlign: 'right' }}>
+                                                    <div style={{ fontSize: '0.68rem', color: 'var(--color-text-dim)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                        <Calendar size={11} /> Started
+                                                    </div>
+                                                    <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-text)' }}>
+                                                        {toDateInput(client.join_date)}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--color-border)', paddingTop: '0.75rem', gap: '0.5rem' }}>
+                                        <Link
+                                            to={`/clients/${client.client_id}`}
+                                            style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                                fontSize: '0.78rem',
+                                                fontWeight: 600,
+                                                color: 'var(--color-gold)',
+                                                textDecoration: 'none',
+                                            }}
+                                        >
+                                            View Portfolio <ArrowUpRight size={14} />
+                                        </Link>
+                                        <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                                            <button onClick={() => openEditModal(client)} className="table-btn-icon" title="Edit">
+                                                <Pencil size={15} />
+                                            </button>
+                                            <button onClick={() => handleDelete(client.client_id, client.name)} disabled={deletingId === client.client_id} className="table-btn-icon danger" title="Delete">
+                                                {deletingId === client.client_id ? <Loader2 size={15} className="spin" /> : <Trash2 size={15} />}
+                                            </button>
+                                        </div>
+                                    </div>
+                                </Card>
+                            ))}
+                        </div>
+                    )}
+
+                    {!loading && !error && clients.length > 0 && viewMode === 'table' && (
                         <Card style={{ padding: 0, overflow: 'hidden' }}>
                             <div className="table-container">
                                 <table className="data-table">

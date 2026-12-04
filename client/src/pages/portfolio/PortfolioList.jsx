@@ -881,25 +881,6 @@ export default function PortfolioList() {
                 </div>
 
                 <div className="portfolio-header__actions">
-                    <div className="view-mode-toggle" style={{ margin: 0 }}>
-                        <button
-                            type="button"
-                            className={`view-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
-                            onClick={() => setViewMode('cards')}
-                            title="Cards view"
-                        >
-                            <LayoutGrid size={15} /> Cards
-                        </button>
-                        <button
-                            type="button"
-                            className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`}
-                            onClick={() => setViewMode('table')}
-                            title="Table view"
-                        >
-                            <TableIcon size={15} /> Table
-                        </button>
-                    </div>
-
                     <button
                         type="button"
                         className="btn-open-position"
@@ -1430,6 +1411,25 @@ export default function PortfolioList() {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                    <div className="view-mode-toggle" style={{ margin: 0 }}>
+                        <button
+                            type="button"
+                            className={`view-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
+                            onClick={() => setViewMode('cards')}
+                            title="Cards view"
+                        >
+                            <LayoutGrid size={15} /> Cards
+                        </button>
+                        <button
+                            type="button"
+                            className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`}
+                            onClick={() => setViewMode('table')}
+                            title="Table view"
+                        >
+                            <TableIcon size={15} /> Table
+                        </button>
+                    </div>
+
                     {/* Symbol Search */}
                     <div className="portfolio-search-box">
                         <Search size={15} color="#94a3b8" />

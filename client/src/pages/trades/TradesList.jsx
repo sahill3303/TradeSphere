@@ -147,8 +147,8 @@ export default function TradesList() {
     const navigate = useNavigate();
     const confirmAction = useConfirm();
 
-    // Active Section Tab: 'TRADING' | 'INVESTMENT' | 'CLOSED' | 'ALL' | 'DELETED'
-    const [activeTab, setActiveTab] = useState('TRADING');
+    // Active Section Tab: 'ALL' | 'TRADING' | 'CLOSED' | 'DELETED'
+    const [activeTab, setActiveTab] = useState('ALL');
     const [portfolioViewMode, setPortfolioViewMode] = useState('cards'); // 'cards' | 'table'
 
     const [trades, setTrades] = useState([]);
@@ -1499,6 +1499,15 @@ export default function TradesList() {
                 <div className="workspace-nav-bar">
                     <div className="tab-group">
                         <button
+                            className={`paper-tab-btn ${activeTab === 'ALL' ? 'active' : ''}`}
+                            onClick={() => setActiveTab('ALL')}
+                        >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Layers size={16} /> All</span>
+                            <span style={{ opacity: 0.75, fontSize: '0.8rem' }}>
+                                ({loading ? '…' : tabCounts.all})
+                            </span>
+                        </button>
+                        <button
                             className={`paper-tab-btn ${activeTab === 'TRADING' ? 'active' : ''}`}
                             onClick={() => setActiveTab('TRADING')}
                         >
@@ -1514,15 +1523,6 @@ export default function TradesList() {
                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><ScrollText size={16} /> Historical Journal Log</span>
                             <span style={{ opacity: 0.75, fontSize: '0.8rem' }}>
                                 ({loading ? '…' : tabCounts.closed})
-                            </span>
-                        </button>
-                        <button
-                            className={`paper-tab-btn ${activeTab === 'ALL' ? 'active' : ''}`}
-                            onClick={() => setActiveTab('ALL')}
-                        >
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Layers size={16} /> All</span>
-                            <span style={{ opacity: 0.75, fontSize: '0.8rem' }}>
-                                ({loading ? '…' : tabCounts.all})
                             </span>
                         </button>
                         <button

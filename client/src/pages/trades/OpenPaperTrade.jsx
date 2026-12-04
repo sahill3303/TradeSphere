@@ -117,11 +117,11 @@ export default function OpenPaperTrade() {
     const [orderForm, setOrderForm] = useState({
         stock_name: '',
         mode: 'BUY', // 'BUY' | 'SELL'
-        trade_type: 'INTRADAY', // 'INTRADAY' | 'SWING' | 'MTF' | 'LONG TERM'
+        trade_type: '', // Selected by user
         holding_type: 'TRADING', // 'TRADING' | 'INVESTMENT'
-        leverage: '5', // Default 5x for intraday
+        leverage: '1',
         entry_price: '',
-        quantity: '100',
+        quantity: '',
         target: '',
         stop_loss: '',
         strategy: DEFAULT_STRATEGIES[0],
@@ -421,7 +421,10 @@ export default function OpenPaperTrade() {
             )}
 
             <form onSubmit={handleOrderSubmit} noValidate>
-                <div className="trade-form-layout">
+                <div
+                    className="trade-form-layout"
+                    style={!orderForm.trade_type ? { gridTemplateColumns: '1fr', maxWidth: '940px', margin: '0 auto' } : undefined}
+                >
 
                     {/* ── Left Column: Controls & Setup ──────────────────────── */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
@@ -432,6 +435,11 @@ export default function OpenPaperTrade() {
                                 <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
                                     Select Product & Trade Horizon <span className="required-mark">*</span>
                                 </label>
+                                {!orderForm.trade_type && (
+                                    <span style={{ fontSize: '0.78rem', color: 'var(--color-text-dim)' }}>
+                                        Step 1 of 2 — Pick a mode to open the simulated order form
+                                    </span>
+                                )}
                             </div>
 
                             <div className="trade-type-grid">
@@ -454,43 +462,101 @@ export default function OpenPaperTrade() {
                                 ))}
                             </div>
 
-                            {/* Trade Direction / Action Selector */}
-                            <div style={{ marginTop: '0.95rem', paddingTop: '0.85rem', borderTop: '1px solid var(--color-border)' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                                    <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
-                                        Trade Direction (Action) <span className="required-mark">*</span>
-                                    </label>
-                                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
-                                        {orderForm.trade_type === 'INTRADAY' 
-                                            ? 'Intraday allows both BUY & SHORT SELL without owning' 
-                                            : `${orderForm.trade_type} is BUY only (Cash / Delivery / Pay Later)`}
-                                    </span>
-                                </div>
+                            {!orderForm.trade_type && (
+                                <p style={{
+                                    margin: '0.9rem 0 0 0',
+                                    fontSize: '0.82rem',
+                                    color: 'var(--color-text-muted)',
+                                    textAlign: 'center',
+                                    paddingTop: '0.75rem',
+                                    borderTop: '1px solid var(--color-border)'
+                                }}>
+                                    Choose <strong>INTRADAY</strong>, <strong>SWING</strong>, <strong>MTF (Pay Later)</strong>, or <strong>LONG TERM</strong> above to configure your simulated position.
+                                </p>
+                            )}
 
-                                {orderForm.trade_type === 'INTRADAY' ? (
-                                    <div className="mode-toggle-group">
-                                        <button
-                                            type="button"
-                                            className={`mode-btn mode-btn--buy ${orderForm.mode === 'BUY' ? 'active' : ''}`}
-                                            onClick={() => setOrderForm(prev => ({ ...prev, mode: 'BUY' }))}
-                                        >
-                                            <TrendingUp size={15} /> ▲ BUY (LONG)
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className={`mode-btn mode-btn--sell ${orderForm.mode === 'SELL' ? 'active' : ''}`}
-                                            onClick={() => setOrderForm(prev => ({ ...prev, mode: 'SELL' }))}
-                                        >
-                                            <TrendingDown size={15} /> ▼ SELL (SHORT SELL)
-                                        </button>
+                            {/* Trade Direction / Action Selector */}
+                            {orderForm.trade_type && (
+                                <div style={{ marginTop: '0.95rem', paddingTop: '0.85rem', borderTop: '1px solid var(--color-border)' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                        <label className="form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
+                                            Trade Direction (Action) <span className="required-mark">*</span>
+                                        </label>
+                                        <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
+                                            {orderForm.trade_type === 'INTRADAY' 
+                                                ? 'Intraday allows both BUY & SHORT SELL without owning' 
+                                                : `${orderForm.trade_type} is BUY only (Cash / Delivery / Pay Later)`}
+                                        </span>
                                     </div>
-                                ) : (
-                                    <div className="mode-locked-pill">
-                                        <TrendingUp size={14} /> ▲ BUY ONLY ({orderForm.trade_type === 'MTF' ? 'Pay Later Margin' : 'Cash Delivery CNC'})
-                                    </div>
-                                )}
-                            </div>
+
+                                    {orderForm.trade_type === 'INTRADAY' ? (
+                                        <div className="mode-toggle-group">
+                                            <button
+                                                type="button"
+                                                className={`mode-btn mode-btn--buy ${orderForm.mode === 'BUY' ? 'active' : ''}`}
+                                                onClick={() => setOrderForm(prev => ({ ...prev, mode: 'BUY' }))}
+                                            >
+                                                <TrendingUp size={15} /> ▲ BUY (LONG)
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={`mode-btn mode-btn--sell ${orderForm.mode === 'SELL' ? 'active' : ''}`}
+                                                onClick={() => setOrderForm(prev => ({ ...prev, mode: 'SELL' }))}
+                                            >
+                                                <TrendingDown size={15} /> ▼ SELL (SHORT SELL)
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="mode-locked-pill">
+                                            <TrendingUp size={14} /> ▲ BUY ONLY ({orderForm.trade_type === 'MTF' ? 'Pay Later Margin' : 'Cash Delivery CNC'})
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </Card>
+
+                        {orderForm.trade_type && (
+                        <>
+                        {/* Live Chart Overview for Selected Stock — placed ABOVE Order Specification */}
+                        {previewSymbol && (
+                            <Card>
+                                <div style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '0.75rem',
+                                    paddingBottom: showChartPreview ? '0.65rem' : 0,
+                                    marginBottom: showChartPreview ? '0.85rem' : 0,
+                                    borderBottom: showChartPreview ? '1px solid var(--color-border)' : 'none',
+                                }}>
+                                    <h3 style={{ fontSize: '0.92rem', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                                        <LineChart size={18} color="var(--color-gold)" /> {previewSymbol} Chart Overview
+                                    </h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowChartPreview(p => !p)}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '4px',
+                                            padding: '0.32rem 0.7rem',
+                                            borderRadius: '7px',
+                                            border: '1px solid var(--color-border)',
+                                            background: 'var(--color-surface-alt)',
+                                            color: 'var(--color-text-muted)',
+                                            fontSize: '0.76rem',
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        {showChartPreview ? <><ChevronUp size={14} /> Hide Chart</> : <><ChevronDown size={14} /> Show Chart</>}
+                                    </button>
+                                </div>
+                                {showChartPreview && (
+                                    <StockChart symbol={previewSymbol} height={300} />
+                                )}
+                            </Card>
+                        )}
 
                         {/* Instrument & Price Setup */}
                         <Card>
@@ -747,47 +813,6 @@ export default function OpenPaperTrade() {
                             )}
                         </Card>
 
-                        {/* Live Chart Overview for Selected Stock */}
-                        {previewSymbol && (
-                            <Card>
-                                <div style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: '0.75rem',
-                                    paddingBottom: showChartPreview ? '0.65rem' : 0,
-                                    marginBottom: showChartPreview ? '0.85rem' : 0,
-                                    borderBottom: showChartPreview ? '1px solid var(--color-border)' : 'none',
-                                }}>
-                                    <h3 style={{ fontSize: '0.92rem', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                                        <LineChart size={18} color="var(--color-gold)" /> {previewSymbol} Chart Overview
-                                    </h3>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowChartPreview(p => !p)}
-                                        style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '4px',
-                                            padding: '0.32rem 0.7rem',
-                                            borderRadius: '7px',
-                                            border: '1px solid var(--color-border)',
-                                            background: 'var(--color-surface-alt)',
-                                            color: 'var(--color-text-muted)',
-                                            fontSize: '0.76rem',
-                                            fontWeight: 600,
-                                            cursor: 'pointer',
-                                        }}
-                                    >
-                                        {showChartPreview ? <><ChevronUp size={14} /> Hide Chart</> : <><ChevronDown size={14} /> Show Chart</>}
-                                    </button>
-                                </div>
-                                {showChartPreview && (
-                                    <StockChart symbol={previewSymbol} height={300} />
-                                )}
-                            </Card>
-                        )}
-
                         {/* Strategy, Thesis & Conviction */}
                         <Card>
                             <h3 style={{ fontSize: '0.92rem', fontWeight: 700, marginBottom: '0.85rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
@@ -974,9 +999,12 @@ export default function OpenPaperTrade() {
                                 />
                             </div>
                         </Card>
+                        </>
+                        )}
                     </div>
 
                     {/* ── Right Column: Live Institutional Preview ─────────────── */}
+                    {orderForm.trade_type && (
                     <div className="trade-form-preview">
                         <Card>
                             <h3 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.85rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -1137,6 +1165,7 @@ export default function OpenPaperTrade() {
                             Cancel
                         </Button>
                     </div>
+                    )}
                 </div>
             </form>
         </div>

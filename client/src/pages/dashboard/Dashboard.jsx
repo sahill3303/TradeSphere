@@ -885,7 +885,7 @@ export default function Dashboard() {
                                 animation: 'float 3.5s ease-in-out infinite',
                                 color: '#0B0B0D',
                                 zIndex: 2
-                            }}><Crown size={24} /></div>
+                            }}><Sparkles size={26} /></div>
                         </div>
 
                         {/* Title */}

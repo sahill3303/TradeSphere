@@ -1,5 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { Search, TrendingUp, Trash2, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+    Search, TrendingUp, TrendingDown, Trash2, X, Plus,
+    RefreshCw, Rocket, Pencil, Check
+} from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import { TableSkeleton } from '../../components/common/Skeleton';
 import api from '../../api/axios';
@@ -8,7 +12,9 @@ import StockLogo from '../../components/common/StockLogo';
 import './Watchlist.css';
 
 export default function Watchlist() {
+    const navigate = useNavigate();
     const confirmAction = useConfirm();
+
     const [categories, setCategories] = useState([]);
     const [symbols, setSymbols] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
@@ -17,6 +23,7 @@ export default function Watchlist() {
     const [loading, setLoading] = useState(true);
     const [activeCategory, setActiveCategory] = useState('');
     const [selectedForAdd, setSelectedForAdd] = useState(null); // { symbol, name }
+    const [addingToCat, setAddingToCat] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [prices, setPrices] = useState({});
     const [pricesLoading, setPricesLoading] = useState(false);
@@ -24,11 +31,25 @@ export default function Watchlist() {
     // New Category Modal
     const [showNewCategoryModal, setShowNewCategoryModal] = useState(false);
     const [newCategoryName, setNewCategoryName] = useState('');
+    const [creatingCategory, setCreatingCategory] = useState(false);
 
     const searchTimeoutRef = useRef(null);
+    const searchInputRef = useRef(null);
+    const searchContainerRef = useRef(null);
 
     useEffect(() => {
         fetchData();
+    }, []);
+
+    // Close suggestions/picker when clicking outside search area
+    useEffect(() => {
+        const handleOutside = (e) => {
+            if (searchContainerRef.current && !searchContainerRef.current.contains(e.target)) {
+                setSuggestions([]);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => document.removeEventListener('mousedown', handleOutside);
     }, []);
 
     const fetchData = async () => {
@@ -54,6 +75,14 @@ export default function Watchlist() {
             setLoading(false);
         }
     };
+
+    const categoryCounts = useMemo(() => {
+        const counts = {};
+        symbols.forEach(s => {
+            counts[s.category] = (counts[s.category] || 0) + 1;
+        });
+        return counts;
+    }, [symbols]);
 
     const activeSymbols = useMemo(() => {
         return symbols.filter(s => s.category === activeCategory);
@@ -83,6 +112,20 @@ export default function Watchlist() {
         }
     };
 
+    // Market breadth summary for active watchlist
+    const listSummary = useMemo(() => {
+        let gainers = 0;
+        let losers = 0;
+        activeSymbols.forEach(item => {
+            const p = prices[item.symbol];
+            if (p && p.change !== undefined && p.change !== null) {
+                if (Number(p.change) >= 0) gainers++;
+                else losers++;
+            }
+        });
+        return { total: activeSymbols.length, gainers, losers };
+    }, [activeSymbols, prices]);
+
     const lastUpdated = useMemo(() => {
         if (activeSymbols.length === 0) return null;
         const latest = activeSymbols.reduce((latestDate, current) => {
@@ -99,10 +142,11 @@ export default function Watchlist() {
     const handleSearch = (e) => {
         const query = e.target.value;
         setSearchQuery(query);
+        setSelectedForAdd(null);
 
         if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
 
-        if (query.length < 2) {
+        if (query.trim().length < 2) {
             setSuggestions([]);
             return;
         }
@@ -110,20 +154,27 @@ export default function Watchlist() {
         searchTimeoutRef.current = setTimeout(async () => {
             try {
                 setIsSearching(true);
-                const { data } = await api.get(`/watchlist/search?q=${encodeURIComponent(query)}`);
+                const { data } = await api.get(`/watchlist/search?q=${encodeURIComponent(query.trim())}`);
                 if (data.success) {
-                    setSuggestions(data.data);
+                    setSuggestions(data.data || []);
                 }
             } catch (error) {
                 console.error('Search failed', error);
             } finally {
                 setIsSearching(false);
             }
-        }, 500);
+        }, 420);
+    };
+
+    const clearSearch = () => {
+        setSearchQuery('');
+        setSuggestions([]);
+        setSelectedForAdd(null);
     };
 
     const confirmAddSymbol = async (category) => {
-        if (!selectedForAdd) return;
+        if (!selectedForAdd || addingToCat) return;
+        setAddingToCat(true);
         try {
             const { data } = await api.post('/watchlist', {
                 symbol: selectedForAdd.symbol,
@@ -140,6 +191,8 @@ export default function Watchlist() {
             }
         } catch (error) {
             console.error('Failed to add the stock', error);
+        } finally {
+            setAddingToCat(false);
         }
     };
 
@@ -198,294 +251,425 @@ export default function Watchlist() {
 
     const createNewCategory = async (e) => {
         e.preventDefault();
-        if (!newCategoryName.trim()) return;
+        const trimmed = newCategoryName.trim();
+        if (!trimmed || creatingCategory) return;
+        setCreatingCategory(true);
         try {
-            const { data } = await api.post('/watchlist/categories', { name: newCategoryName.trim() });
+            const { data } = await api.post('/watchlist/categories', { name: trimmed });
             if (data.success) {
                 setNewCategoryName('');
                 setShowNewCategoryModal(false);
-                fetchData();
-                setActiveCategory(newCategoryName.trim());
+                await fetchData();
+                setActiveCategory(trimmed);
             }
         } catch (error) {
             console.error('Failed to create category', error);
+        } finally {
+            setCreatingCategory(false);
         }
     };
 
+    const cleanTicker = (raw) => String(raw || '').split(':').pop().trim();
+
     return (
         <div className="page watchlist-page">
+            {/* Header */}
             <header className="page__header watchlist-header">
                 <div>
-                    <h1 className="page__title">Watchlist</h1>
-                    <p className="page__subtitle">Live market data categorized by timeline</p>
+                    <h1 className="page__title" style={{ marginBottom: '0.2rem' }}>Watchlist</h1>
+                    <p className="page__subtitle" style={{ margin: 0 }}>
+                        Track live NSE/BSE prices, intraday movers, and custom curated watchlists
+                    </p>
+                </div>
+
+                <div className="watchlist-header__actions">
+                    {activeSymbols.length > 0 && (
+                        <button
+                            type="button"
+                            className="btn btn--secondary btn--small"
+                            onClick={() => fetchPrices(activeSymbols)}
+                            disabled={pricesLoading}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                        >
+                            <RefreshCw size={14} className={pricesLoading ? 'spin' : ''} />
+                            <span>{pricesLoading ? 'Refreshing...' : 'Refresh Quotes'}</span>
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="btn btn--primary"
+                        onClick={() => setShowNewCategoryModal(true)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                        <Plus size={16} />
+                        <span>New Watchlist</span>
+                    </button>
                 </div>
             </header>
 
-            <button className="fab show-mobile" onClick={() => setShowNewCategoryModal(true)} title="New Category">+</button>
-
-            <div className="watchlist-content">
-                {/* Sidebar for Search */}
-                <div className="watchlist-sidebar">
-                    <div className="watchlist-search">
+            {/* Top Command Bar: Search + List Breadth Summary */}
+            <div className="watchlist-toolbar-card">
+                <div className="watchlist-search" ref={searchContainerRef}>
+                    <div className="watchlist-search-input-wrap">
+                        <span className="watchlist-search-icon"><Search size={16} /></span>
                         <input
+                            ref={searchInputRef}
                             type="text"
-                            placeholder="Search company (e.g. Reliance)..."
+                            placeholder="Search company to add (e.g. Reliance, TCS, HDFC)..."
                             value={searchQuery}
                             onChange={handleSearch}
-                            className="form-input"
-                            autoFocus
+                            className="form-input watchlist-search__input"
                         />
-                        {isSearching && <div className="watchlist-search__loader"></div>}
-
-                        {suggestions.length > 0 && !selectedForAdd && (
-                            <div className="watchlist-suggestions">
-                                {suggestions.map((s, i) => (
-                                    <button key={i} onClick={() => setSelectedForAdd(s)} className="watchlist-suggestion-btn">
-                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                                            <StockLogo symbol={s.symbol} size={22} />
-                                            <span className="watchlist-suggestion-name">{s.name}</span>
-                                        </span>
-                                        <span className="watchlist-suggestion-symbol">{s.symbol}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-
-                        {/* Category Selection Modal/Overlay */}
-                        {selectedForAdd && (
-                            <div className="watchlist-add-modal">
-                                <h4>Add to Category</h4>
-                                <p className="watchlist-add-stock-name" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <StockLogo symbol={selectedForAdd.symbol} size={26} />
-                                    <span>{selectedForAdd.name}</span>
-                                </p>
-                                <div className="watchlist-add-options">
-                                    {categories.length === 0 ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setSelectedForAdd(null);
-                                                setShowNewCategoryModal(true);
-                                            }}
-                                            className="btn btn--primary"
-                                        >
-                                            + Create Watchlist First
-                                        </button>
-                                    ) : (
-                                        categories.map(cat => (
-                                            <button key={cat.id} onClick={() => confirmAddSymbol(cat.name)} className="btn btn--secondary">
-                                                {cat.name}
-                                            </button>
-                                        ))
-                                    )}
-                                </div>
-                                <button className="btn btn--ghost mt-2" onClick={() => setSelectedForAdd(null)}>Cancel</button>
-                            </div>
+                        {isSearching ? (
+                            <div className="watchlist-search__loader" />
+                        ) : (searchQuery || selectedForAdd) && (
+                            <button
+                                type="button"
+                                className="watchlist-search__clear"
+                                onClick={clearSearch}
+                                title="Clear search"
+                            >
+                                <X size={15} />
+                            </button>
                         )}
                     </div>
 
-                    <div className="watchlist-sidebar-info">
-                        <div className="watchlist-sidebar-icon"><Search size={20} /></div>
-                        <p>
-                            {categories.length === 0
-                                ? 'Step 1: Create a watchlist on the right. Step 2: Search any company above (e.g. TCS, HDFC) to add it here.'
-                                : 'Type a company name above, click it from the list, and pick a watchlist to track its live price.'}
-                        </p>
+                    {suggestions.length > 0 && !selectedForAdd && (
+                        <div className="watchlist-suggestions">
+                            {suggestions.map((s, i) => (
+                                <button
+                                    key={i}
+                                    type="button"
+                                    onClick={() => {
+                                        if (categories.length === 1) {
+                                            // Directly select for the single watchlist
+                                            setSelectedForAdd(s);
+                                        } else {
+                                            setSelectedForAdd(s);
+                                        }
+                                    }}
+                                    className="watchlist-suggestion-btn"
+                                >
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                                        <StockLogo symbol={s.symbol} size={24} />
+                                        <span className="watchlist-suggestion-name">{s.name}</span>
+                                    </span>
+                                    <span className="watchlist-suggestion-symbol">{cleanTicker(s.symbol)}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* Category Picker Overlay */}
+                    {selectedForAdd && (
+                        <div className="watchlist-add-modal">
+                            <div className="watchlist-add-modal__header">
+                                <h4>Add Stock to Watchlist</h4>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedForAdd(null)}
+                                    style={{ background: 'none', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer', padding: 2 }}
+                                >
+                                    <X size={15} />
+                                </button>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <StockLogo symbol={selectedForAdd.symbol} size={26} />
+                                <div>
+                                    <p className="watchlist-add-stock-name">{selectedForAdd.name}</p>
+                                    <span style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)' }}>{selectedForAdd.symbol}</span>
+                                </div>
+                            </div>
+                            <div className="watchlist-add-options">
+                                {categories.length === 0 ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedForAdd(null);
+                                            setShowNewCategoryModal(true);
+                                        }}
+                                        className="btn btn--primary btn--small"
+                                    >
+                                        + Create Watchlist First
+                                    </button>
+                                ) : (
+                                    categories.map(cat => (
+                                        <button
+                                            key={cat.id}
+                                            type="button"
+                                            onClick={() => confirmAddSymbol(cat.name)}
+                                            disabled={addingToCat}
+                                            className={`btn btn--small ${cat.name === activeCategory ? 'btn--primary' : 'btn--secondary'}`}
+                                        >
+                                            + {cat.name}
+                                        </button>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* Live Watchlist Summary Pills */}
+                {activeCategory && (
+                    <div className="watchlist-summary-pills">
+                        <span className="watchlist-stat-pill">
+                            <span>{listSummary.total} Stock{listSummary.total === 1 ? '' : 's'}</span>
+                        </span>
+                        {listSummary.total > 0 && !pricesLoading && (
+                            <>
+                                <span className="watchlist-stat-pill watchlist-stat-pill--up">
+                                    <TrendingUp size={13} /> {listSummary.gainers} Up
+                                </span>
+                                <span className="watchlist-stat-pill watchlist-stat-pill--down">
+                                    <TrendingDown size={13} /> {listSummary.losers} Down
+                                </span>
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* Category Tabs + Main Watchlist Table */}
+            <div className="watchlist-main-wrapper">
+                <div className="watchlist-tabs-header">
+                    <div className="watchlist-tabs">
+                        {categories.map(cat => (
+                            <div key={cat.id} className="watchlist-tab-item">
+                                <button
+                                    type="button"
+                                    className={`watchlist-tab ${activeCategory === cat.name ? 'active' : ''}`}
+                                    onClick={() => setActiveCategory(cat.name)}
+                                >
+                                    <span>{cat.name}</span>
+                                    <span className="watchlist-tab__count">{categoryCounts[cat.name] || 0}</span>
+                                    {isEditing && (
+                                        <span
+                                            className="watchlist-tab__delete-btn"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleDeleteCategory(cat.name);
+                                            }}
+                                            title={`Delete "${cat.name}" watchlist`}
+                                            aria-label={`Delete "${cat.name}" watchlist`}
+                                        >
+                                            <X size={11} />
+                                        </span>
+                                    )}
+                                </button>
+                            </div>
+                        ))}
+                        <button
+                            type="button"
+                            className="watchlist-tab watchlist-tab--add"
+                            onClick={() => setShowNewCategoryModal(true)}
+                        >
+                            + New
+                        </button>
+                    </div>
+
+                    <div className="watchlist-tabs-actions">
+                        {lastUpdated && (
+                            <span className="watchlist-last-updated hide-mobile">
+                                Updated: {lastUpdated}
+                            </span>
+                        )}
+
+                        {activeCategory && (
+                            <button
+                                type="button"
+                                className="btn btn--danger btn--small"
+                                onClick={() => handleDeleteCategory(activeCategory)}
+                                title={`Delete entire "${activeCategory}" watchlist`}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                            >
+                                <Trash2 size={13} />
+                                <span>Delete List</span>
+                            </button>
+                        )}
+
+                        <button
+                            type="button"
+                            className={`btn btn--small ${isEditing ? 'btn--primary' : 'btn--secondary'}`}
+                            onClick={() => setIsEditing(!isEditing)}
+                            disabled={categories.length === 0}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                        >
+                            {isEditing ? <><Check size={13} /> Done</> : <><Pencil size={13} /> Edit</>}
+                        </button>
                     </div>
                 </div>
 
-                {/* Main Area */}
-                <div className="watchlist-main-wrapper">
-                    <div className="watchlist-tabs-header">
-                        <div className="watchlist-tabs tabs-wrap">
-                            {categories.map(cat => (
-                                <div key={cat.id} className="watchlist-tab-item">
-                                    <button
-                                        type="button"
-                                        className={`watchlist-tab ${activeCategory === cat.name ? 'active' : ''}`}
-                                        onClick={() => { setActiveCategory(cat.name); }}
-                                    >
-                                        <span>{cat.name}</span>
-                                        {isEditing && (
-                                            <span
-                                                className="watchlist-tab__delete-btn"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    handleDeleteCategory(cat.name);
-                                                }}
-                                                title={`Delete "${cat.name}" watchlist`}
-                                                aria-label={`Delete "${cat.name}" watchlist`}
-                                            >
-                                                <X size={12} />
-                                            </span>
-                                        )}
-                                    </button>
-                                </div>
-                            ))}
-                            <button className="watchlist-tab watchlist-tab--add hide-mobile" onClick={() => setShowNewCategoryModal(true)}>
-                                + New
+                <div className="watchlist-main">
+                    {loading ? (
+                        <div style={{ padding: '0.85rem' }}>
+                            <TableSkeleton
+                                rows={7}
+                                cols={5}
+                                caption="Fetching watchlist symbols & real-time market quotes..."
+                                subcaption="Synchronizing live CMP and day price changes"
+                            />
+                        </div>
+                    ) : categories.length === 0 ? (
+                        <div className="watchlist-placeholder" style={{ maxWidth: '540px', margin: '0 auto' }}>
+                            <div className="watchlist-placeholder-icon"><TrendingUp size={44} /></div>
+                            <h3 style={{ margin: '0.35rem 0', fontSize: '1.15rem', color: 'var(--color-text)' }}>
+                                Build Your First Stock Watchlist
+                            </h3>
+                            <p style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--color-text-muted)', marginBottom: '1.15rem' }}>
+                                Follow companies you are tracking and monitor their live market prices daily — before putting in real capital.
+                            </p>
+                            <div style={{
+                                width: '100%',
+                                textAlign: 'left',
+                                background: 'var(--color-surface-alt)',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: '10px',
+                                padding: '0.9rem 1.1rem',
+                                marginBottom: '1.25rem',
+                                fontSize: '0.82rem',
+                                lineHeight: 1.65,
+                                color: 'var(--color-text-dim)'
+                            }}>
+                                <div><strong style={{ color: 'var(--color-gold)' }}>Step 1:</strong> Click <strong>+ Create Your First Watchlist</strong> below (e.g. &ldquo;Top Picks&rdquo; or &ldquo;Long Term&rdquo;).</div>
+                                <div><strong style={{ color: 'var(--color-gold)' }}>Step 2:</strong> Use the search bar above to find any company (e.g. &ldquo;Reliance&rdquo; or &ldquo;Tata&rdquo;) and add it here.</div>
+                            </div>
+                            <button
+                                type="button"
+                                className="btn btn--primary"
+                                onClick={() => setShowNewCategoryModal(true)}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                            >
+                                + Create Your First Watchlist
                             </button>
                         </div>
-                        <div className="watchlist-tabs-actions">
-                            {lastUpdated && <span className="watchlist-last-updated hide-mobile">Last Updated: {lastUpdated}</span>}
-
-                            {activeCategory && (
+                    ) : activeSymbols.length === 0 ? (
+                        <div className="watchlist-placeholder" style={{ maxWidth: '500px', margin: '0 auto' }}>
+                            <div className="watchlist-placeholder-icon"><TrendingUp size={42} /></div>
+                            <h3 style={{ margin: '0.35rem 0', fontSize: '1.1rem', color: 'var(--color-text)' }}>
+                                Add Your First Stock to &ldquo;{activeCategory}&rdquo;
+                            </h3>
+                            <p style={{ fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--color-text-muted)', marginBottom: '1.25rem' }}>
+                                Search any Indian stock above (such as <strong>TCS</strong>, <strong>HDFCBANK</strong>, or <strong>RELIANCE</strong>) to add it to <strong>{activeCategory}</strong>.
+                            </p>
+                            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
                                 <button
                                     type="button"
-                                    className="btn btn--danger watchlist-action-delete"
+                                    className="btn btn--primary btn--small"
+                                    onClick={() => searchInputRef.current?.focus()}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                >
+                                    <Search size={14} /> Search &amp; Add First Stock
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn--secondary btn--small"
                                     onClick={() => handleDeleteCategory(activeCategory)}
-                                    title={`Delete entire "${activeCategory}" watchlist`}
-                                    style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                                 >
                                     <Trash2 size={13} />
                                     <span>Delete Watchlist</span>
                                 </button>
-                            )}
-
-                            <button
-                                type="button"
-                                className={`btn ${isEditing ? 'btn--primary' : 'btn--secondary'}`}
-                                onClick={() => setIsEditing(!isEditing)}
-                                disabled={categories.length === 0}
-                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem' }}
-                            >
-                                {isEditing ? 'Done' : 'Edit'}
-                            </button>
+                            </div>
                         </div>
-                    </div>
-
-                    <div className="watchlist-main">
-                        {loading ? (
-                            <div style={{ padding: '0.75rem' }}>
-                                <TableSkeleton
-                                    rows={8}
-                                    cols={6}
-                                    caption="Fetching watchlist symbols &amp; real-time market quotes..."
-                                    subcaption="Synchronizing live CMP and day price changes"
-                                />
-                            </div>
-                        ) : categories.length === 0 ? (
-                            <div className="watchlist-placeholder" style={{ padding: '2.5rem 1.5rem', maxWidth: '520px', margin: '0 auto' }}>
-                                <div className="watchlist-placeholder-icon"><TrendingUp size={46} /></div>
-                                <h3 style={{ margin: '0.5rem 0', fontSize: '1.15rem', color: 'var(--color-text)' }}>
-                                    Build Your First Stock Watchlist
-                                </h3>
-                                <p style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--color-text-muted)', marginBottom: '1.15rem' }}>
-                                    A watchlist helps you follow companies you like and track their live prices every day — without investing any money yet.
-                                </p>
-                                <div style={{
-                                    textAlign: 'left',
-                                    background: 'var(--color-surface-alt)',
-                                    border: '1px solid var(--color-border)',
-                                    borderRadius: '10px',
-                                    padding: '0.9rem 1.1rem',
-                                    marginBottom: '1.25rem',
-                                    fontSize: '0.82rem',
-                                    lineHeight: 1.65,
-                                    color: 'var(--color-text-dim)'
-                                }}>
-                                    <div><strong style={{ color: 'var(--color-gold)' }}>Step 1:</strong> Click <strong>Create Your First Watchlist</strong> below and name it (e.g. &ldquo;My Top Picks&rdquo; or &ldquo;Long Term&rdquo;).</div>
-                                    <div><strong style={{ color: 'var(--color-gold)' }}>Step 2:</strong> Search any stock on the left box (e.g. &ldquo;Reliance&rdquo; or &ldquo;Tata&rdquo;) and add it to start watching live prices.</div>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="btn btn--primary"
-                                    onClick={() => setShowNewCategoryModal(true)}
-                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-                                >
-                                    + Create Your First Watchlist
-                                </button>
-                            </div>
-                        ) : activeSymbols.length === 0 ? (
-                            <div className="watchlist-placeholder" style={{ padding: '2.5rem 1.5rem', maxWidth: '500px', margin: '0 auto' }}>
-                                <div className="watchlist-placeholder-icon"><TrendingUp size={44} /></div>
-                                <h3 style={{ margin: '0.5rem 0', fontSize: '1.1rem', color: 'var(--color-text)' }}>
-                                    Add Your First Stock to &ldquo;{activeCategory}&rdquo;
-                                </h3>
-                                <p style={{ fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--color-text-muted)', marginBottom: '1.25rem' }}>
-                                    Use the search bar on the left to find any Indian company (like <strong>TCS</strong>, <strong>HDFCBANK</strong>, or <strong>RELIANCE</strong>) and click it to add into <strong>{activeCategory}</strong>.
-                                </p>
-                                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-                                    <button
-                                        type="button"
-                                        className="btn btn--primary btn--small"
-                                        onClick={() => document.querySelector('.watchlist-search input')?.focus()}
-                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                                    >
-                                        <Search size={14} /> Search &amp; Add First Stock
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="btn btn--secondary btn--small"
-                                        onClick={() => handleDeleteCategory(activeCategory)}
-                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                                    >
-                                        <Trash2 size={13} />
-                                        <span>Delete Watchlist</span>
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="watchlist-table-container">
-                                <table className="watchlist-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Company</th>
-                                            <th className="hide-col-mobile">Symbol</th>
-                                            <th className="text-right">CMP</th>
-                                            {isEditing && <th className="text-right">Action</th>}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {activeSymbols.map(item => (
+                    ) : (
+                        <div className="watchlist-table-container">
+                            <table className="watchlist-table">
+                                <thead>
+                                    <tr>
+                                        <th>Company</th>
+                                        <th className="hide-col-mobile">Ticker</th>
+                                        <th className="text-right">CMP</th>
+                                        <th className="text-right">Day Change</th>
+                                        <th className="text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {activeSymbols.map(item => {
+                                        const quote = prices[item.symbol];
+                                        const hasChange = quote && quote.percentChange !== undefined && quote.percentChange !== null;
+                                        const isUp = hasChange && Number(quote.change) >= 0;
+                                        const ticker = cleanTicker(item.symbol);
+                                        return (
                                             <tr key={item.id}>
-                                                <td className="font-medium" style={{ fontSize: '0.85rem' }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                                        <StockLogo symbol={item.symbol} size={28} />
-                                                        <span>{item.name || item.symbol.split(':')[1]}</span>
+                                                <td>
+                                                    <div className="watchlist-company-cell">
+                                                        <StockLogo symbol={item.symbol} size={32} />
+                                                        <div>
+                                                            <div className="watchlist-company-name">{item.name || ticker}</div>
+                                                            <div className="watchlist-ticker-sub show-mobile">{ticker}</div>
+                                                        </div>
                                                     </div>
                                                 </td>
-                                                <td className="text-xs text-zinc-500 hide-col-mobile">{item.symbol}</td>
+                                                <td className="hide-col-mobile">
+                                                    <span className="watchlist-symbol-badge">{item.symbol}</span>
+                                                </td>
                                                 <td className="text-right watchlist-ltp">
                                                     {pricesLoading ? (
                                                         <span className="pulsing-text">Fetching...</span>
+                                                    ) : quote ? (
+                                                        `₹${quote.price}`
                                                     ) : (
-                                                        prices[item.symbol] ? (
-                                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
-                                                                <span style={{ fontWeight: 600 }}>₹{prices[item.symbol].price}</span>
-                                                                {prices[item.symbol].percentChange && (
-                                                                    <span style={{
-                                                                        fontSize: '0.75rem',
-                                                                        color: Number(prices[item.symbol].change) >= 0 ? 'var(--color-success)' : 'var(--color-danger)'
-                                                                    }}>
-                                                                        {Number(prices[item.symbol].change) >= 0 ? '▲' : '▼'}
-                                                                        {Math.abs(prices[item.symbol].change)} ({Math.abs(prices[item.symbol].percentChange)}%)
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        ) : <span className="opacity-50">N/A</span>
+                                                        <span className="opacity-50">N/A</span>
                                                     )}
                                                 </td>
-                                                {isEditing && (
-                                                    <td className="text-right">
-                                                        <button className="btn btn--danger btn--small" onClick={() => removeSymbol(item.id)}>Remove</button>
-                                                    </td>
-                                                )}
+                                                <td className="text-right">
+                                                    {pricesLoading ? (
+                                                        <span className="pulsing-text" style={{ fontSize: '0.78rem' }}>…</span>
+                                                    ) : hasChange ? (
+                                                        <span className={`watchlist-change-pill ${isUp ? 'watchlist-change-pill--up' : 'watchlist-change-pill--down'}`}>
+                                                            {isUp ? '▲' : '▼'} {Math.abs(quote.change)} ({Math.abs(quote.percentChange)}%)
+                                                        </span>
+                                                    ) : (
+                                                        <span className="opacity-50" style={{ fontSize: '0.78rem' }}>—</span>
+                                                    )}
+                                                </td>
+                                                <td className="text-right">
+                                                    <div className="watchlist-row-actions">
+                                                        <button
+                                                            type="button"
+                                                            className="watchlist-trade-btn"
+                                                            onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}`)}
+                                                            title={`Open trade with ${ticker}`}
+                                                        >
+                                                            <Rocket size={12} /> Trade
+                                                        </button>
+                                                        {isEditing && (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn--danger btn--small"
+                                                                onClick={() => removeSymbol(item.id)}
+                                                                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                            >
+                                                                <Trash2 size={12} /> Remove
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </td>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </div>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
                 </div>
             </div>
 
             {/* New Category Modal */}
             {showNewCategoryModal && (
-                <div className="modal-overlay">
-                    <div className="modal-content">
-                        <h3 className="mb-4">Create New Watchlist</h3>
+                <div className="modal-overlay" onClick={() => !creatingCategory && setShowNewCategoryModal(false)}>
+                    <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                            <h3 style={{ margin: 0 }}>Create New Watchlist</h3>
+                            <button
+                                type="button"
+                                onClick={() => setShowNewCategoryModal(false)}
+                                style={{ background: 'none', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer' }}
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
                         <form onSubmit={createNewCategory}>
                             <input
                                 type="text"
@@ -497,7 +681,9 @@ export default function Watchlist() {
                             />
                             <div className="flex gap-2 justify-end">
                                 <button type="button" className="btn btn--ghost" onClick={() => setShowNewCategoryModal(false)}>Cancel</button>
-                                <button type="submit" className="btn btn--primary" disabled={!newCategoryName.trim()}>Create</button>
+                                <button type="submit" className="btn btn--primary" disabled={!newCategoryName.trim() || creatingCategory}>
+                                    {creatingCategory ? 'Creating...' : 'Create Watchlist'}
+                                </button>
                             </div>
                         </form>
                     </div>
