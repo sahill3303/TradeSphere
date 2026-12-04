@@ -142,7 +142,7 @@ export default function Dashboard() {
     }, [showWelcomeModal]);
 
     const SUMMARY_CARDS = summary ? [
-        { label: 'Total Clients', value: summary.totalClients },
+        { label: 'Accounts', value: summary.totalClients },
         { label: 'Total Trades', value: summary.totalTrades },
         { label: 'Total Capital', value: fmtLakhsPlain(summary.totalCapital) },
         {
@@ -221,81 +221,55 @@ export default function Dashboard() {
                     {/* Header Banner */}
                     <div className="onboarding-hero">
                         <div className="onboarding-hero__sparkle"><Sparkles size={32} color="var(--color-gold)" /></div>
-                        <h2>Get Started with TradeSphere</h2>
-                        <p>Welcome to your command center! Your dashboard analytics are currently empty. Complete these simple steps to set up your workspace and start tracking your performance.</p>
+                        <h2>Welcome to TradeSphere — Start Here!</h2>
+                        <p>New to the stock market or setting up your workspace? Look at the glowing items in the left menu and hover over any feature to see what it does in plain English.</p>
                     </div>
 
                     {/* Dashboard Metrics Explained */}
                     <div className="onboarding-section">
-                        <h3><BarChart2 size={24} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Dashboard Metrics Explained</h3>
-                        <p className="onboarding-section__subtitle">These KPI cards will track your management metrics and automatically update as you log data:</p>
+                        <h3><BarChart2 size={24} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> What Your Numbers Mean</h3>
+                        <p className="onboarding-section__subtitle">As you start tracking accounts and trades, these 4 cards update automatically:</p>
 
                         <div className="onboarding-grid">
                             <div className="onboarding-card">
                                 <div className="onboarding-card__icon" style={{ color: 'var(--color-gold)', background: 'var(--color-gold-soft)' }}><Users size={24} /></div>
-                                <h4>Total Clients</h4>
-                                <p>Tracks the number of client portfolios you manage. Allows you to monitor active status, start dates, and individual P&L contributions.</p>
+                                <h4>Your Accounts</h4>
+                                <p>Shows how many Demat accounts you track — your own (e.g. Zerodha, Groww), or accounts you manage for your brother or family.</p>
                             </div>
                             <div className="onboarding-card">
                                 <div className="onboarding-card__icon" style={{ color: '#60A5FA', background: 'rgba(96, 165, 250, 0.1)' }}><TrendingUp size={24} /></div>
                                 <h4>Total Trades</h4>
-                                <p>Displays your aggregate trade volume. Logs active open positions and historical trades with details like ticker symbols, quantities, and direction.</p>
+                                <p>Counts how many real stock buys &amp; sells you have logged so far (both active and closed trades).</p>
                             </div>
                             <div className="onboarding-card">
                                 <div className="onboarding-card__icon" style={{ color: 'var(--color-success)', background: 'var(--color-success-soft)' }}><Coins size={24} /></div>
                                 <h4>Total Capital</h4>
-                                <p>Aggregates the total active capital invested across all client portfolios. Keep track of cash balances and leverage indicators in one place.</p>
+                                <p>The total money kept aside across all your linked Demat accounts for investing and trading.</p>
                             </div>
                             <div className="onboarding-card">
                                 <div className="onboarding-card__icon" style={{ color: 'var(--color-warning)', background: 'var(--color-warning-soft)' }}><BarChart2 size={24} /></div>
-                                <h4>Realised P&L</h4>
-                                <p>Calculates the net closed position profit or loss. Currently gross (without tax and interest), operating costs will be added in the future.</p>
+                                <h4>Realised P&amp;L</h4>
+                                <p>Net profit or loss you have actually booked after closing trades (positive = profit, negative = loss).</p>
                             </div>
                         </div>
                     </div>
 
                     {/* Features & Actions */}
                     <div className="onboarding-section">
-                        <h3>Core Platform Features</h3>
-                        <p className="onboarding-section__subtitle">Unlock full dashboard analytics by completing your first setup actions:</p>
+                        <h3>How to Start in 4 Easy Steps</h3>
+                        <p className="onboarding-section__subtitle">Pick any step below — even if you have never bought a share before:</p>
 
                         <div className="onboarding-actions-list">
                             <div className="onboarding-action-row">
                                 <div className="onboarding-action-row__content">
                                     <div className="onboarding-action-row__title">
                                         <span className="onboarding-action-row__emoji"><Users size={18} /></span>
-                                        <h4>Add Your First Client</h4>
+                                        <h4>1. Add Your Demat Account (Self or Family)</h4>
                                     </div>
-                                    <p>Set up an investor profile to start tracking their initial capital, capital history, and dedicated portfolio statistics.</p>
+                                    <p>Add your own name, Demat broker (Zerodha, Groww, Angel One), and starting money — or add your brother&apos;s / family member&apos;s portfolio.</p>
                                 </div>
                                 <button className="onboarding-action-btn" onClick={() => navigate('/clients')}>
-                                    Go to Clients →
-                                </button>
-                            </div>
-
-                            <div className="onboarding-action-row">
-                                <div className="onboarding-action-row__content">
-                                    <div className="onboarding-action-row__title">
-                                        <span className="onboarding-action-row__emoji"><TrendingUp size={18} /></span>
-                                        <h4>Log a Live Trade</h4>
-                                    </div>
-                                    <p>Log a LONG or SHORT entry position. Keep track of shares/quantities, stop losses, and target entries.</p>
-                                </div>
-                                <button className="onboarding-action-btn" onClick={() => navigate('/trades/open')}>
-                                    Log Trade →
-                                </button>
-                            </div>
-
-                            <div className="onboarding-action-row">
-                                <div className="onboarding-action-row__content">
-                                    <div className="onboarding-action-row__title">
-                                        <span className="onboarding-action-row__emoji"><PenTool size={18} /></span>
-                                        <h4>Write a Journal Entry</h4>
-                                    </div>
-                                    <p>Document daily market analysis, setups, mistakes, or psychological updates in your secure private notebook.</p>
-                                </div>
-                                <button className="onboarding-action-btn" onClick={() => navigate('/notes')}>
-                                    Open Journal →
+                                    Go to Accounts →
                                 </button>
                             </div>
 
@@ -303,15 +277,39 @@ export default function Dashboard() {
                                 <div className="onboarding-action-row__content">
                                     <div className="onboarding-action-row__title">
                                         <span className="onboarding-action-row__emoji"><ClipboardList size={18} /></span>
-                                        <h4>Build your Watchlist</h4>
+                                        <h4>2. Create a Watchlist &amp; Follow Live Prices</h4>
                                     </div>
-                                    <p>Save symbols and track prices, daily changes, and charts integrated directly from Screener.in.</p>
+                                    <p>Make a list of companies you want to watch (like Tata, Reliance, HDFC) and track their live market prices without spending a rupee.</p>
                                 </div>
                                 <button className="onboarding-action-btn" onClick={() => navigate('/watchlist')}>
                                     Set Watchlist →
                                 </button>
-                                {/* Empty placeholder to balance spacing */}
-                                <div style={{ width: '40px' }} />
+                            </div>
+
+                            <div className="onboarding-action-row">
+                                <div className="onboarding-action-row__content">
+                                    <div className="onboarding-action-row__title">
+                                        <span className="onboarding-action-row__emoji"><Briefcase size={18} /></span>
+                                        <h4>3. Practice Risk-Free with Paper Trading</h4>
+                                    </div>
+                                    <p>Add fake (virtual) cash and practice buying/selling real shares at live NSE prices — learn without risking real money.</p>
+                                </div>
+                                <button className="onboarding-action-btn" onClick={() => navigate('/paper-trade')}>
+                                    Try Paper Trade →
+                                </button>
+                            </div>
+
+                            <div className="onboarding-action-row">
+                                <div className="onboarding-action-row__content">
+                                    <div className="onboarding-action-row__title">
+                                        <span className="onboarding-action-row__emoji"><TrendingUp size={18} /></span>
+                                        <h4>4. Log Your Real Trades</h4>
+                                    </div>
+                                    <p>When you trade in your real Demat account, log the entry price, target goal, and safety stop-loss here to track your true performance.</p>
+                                </div>
+                                <button className="onboarding-action-btn" onClick={() => navigate('/trades/open')}>
+                                    Open First Trade →
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -328,18 +326,18 @@ export default function Dashboard() {
                                 <Users size={18} />
                             </div>
                             <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)' }}>
-                                MANAGED
+                                DEMATS
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
-                            <span className="dashboard-kpi-card__label">Total Clients</span>
+                            <span className="dashboard-kpi-card__label">Accounts &amp; Portfolios</span>
                             <div className="dashboard-kpi-card__value text-gold">
                                 {summary.totalClients}
                             </div>
                         </div>
                         <div className="dashboard-kpi-card__footer">
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-gold)' }} />
-                            <span>Active portfolios</span>
+                            <span>Self, family &amp; client accounts</span>
                         </div>
                     </div>
 
@@ -712,23 +710,23 @@ export default function Dashboard() {
                         }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                 <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '0.95rem', fontWeight: 600, margin: 0, color: 'var(--color-text)' }}>
-                                    Client Portfolios
+                                    Your Accounts
                                 </h3>
                                 <span style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', background: 'var(--color-surface-alt)', padding: '0.15rem 0.5rem', borderRadius: 'var(--radius-full)', border: '1px solid var(--color-border)' }}>
                                     Latest 5
                                 </span>
                             </div>
                             <button className="section-header-link" onClick={() => navigate('/clients')}>
-                                Manage Clients →
+                                Manage Accounts →
                             </button>
                         </div>
 
                         {activityLoading && (
-                            <TableSkeleton rows={4} cols={3} caption="Loading client transaction feed..." subcaption="Fetching latest client portfolio updates" />
+                            <TableSkeleton rows={4} cols={3} caption="Loading your Demat accounts..." subcaption="Fetching linked account balances and statuses" />
                         )}
                         {activityError && <p className="form-error" style={{ padding: 'var(--space-lg)' }}>{activityError}</p>}
                         {!activityLoading && !activityError && clientActivity.length === 0 && (
-                            <p className="placeholder-text">No recent client activity.</p>
+                            <p className="placeholder-text">No accounts added yet.</p>
                         )}
 
                         {!activityLoading && !activityError && clientActivity.length > 0 && (
@@ -736,7 +734,7 @@ export default function Dashboard() {
                                 <table className="data-table">
                                     <thead>
                                         <tr>
-                                            <th style={{ width: '40%' }}>Client</th>
+                                            <th style={{ width: '40%' }}>Account</th>
                                             <th style={{ width: '40%' }}>Capital</th>
                                             <th style={{ width: '20%', textAlign: 'center' }}>Status</th>
                                         </tr>
@@ -833,7 +831,7 @@ export default function Dashboard() {
                             Welcome, {user?.name?.split(' ')[0] || 'Trader'}
                         </h2>
 
-                        {/* Elite Badge */}
+                        {/* Welcome Badge */}
                         <div style={{
                             background: 'var(--color-gold-soft)',
                             border: '1px solid rgba(212, 175, 55, 0.3)',
@@ -842,7 +840,7 @@ export default function Dashboard() {
                             color: 'var(--color-gold)',
                             fontSize: '0.72rem',
                             fontWeight: 700,
-                            letterSpacing: '0.08em',
+                            letterSpacing: '0.06em',
                             textTransform: 'uppercase',
                             marginBottom: '1.25rem',
                             display: 'inline-flex',
@@ -851,13 +849,13 @@ export default function Dashboard() {
                             animation: 'fadeInUp 0.5s ease-out both',
                             animationDelay: '0.3s'
                         }}>
-                            <span><Sparkles size={14} style={{ display: 'inline' }} /></span> ELITE MEMBER ACCESS <span><Sparkles size={14} style={{ display: 'inline' }} /></span>
+                            <span><Sparkles size={14} style={{ display: 'inline' }} /></span> FREE WORKSPACE READY <span><Sparkles size={14} style={{ display: 'inline' }} /></span>
                         </div>
 
                         {/* Punchy Subtitle */}
                         <p style={{
                             fontSize: '0.86rem',
-                            lineHeight: 1.5,
+                            lineHeight: 1.55,
                             color: 'var(--color-text-muted)',
                             marginBottom: '2rem',
                             fontWeight: 500,
@@ -865,7 +863,7 @@ export default function Dashboard() {
                             animation: 'fadeInUp 0.5s ease-out both',
                             animationDelay: '0.45s'
                         }}>
-                            Let's execute with discipline and dominate the markets today.
+                            Hover over any blinking menu item on the left sidebar to see what each tool does in simple words.
                         </p>
 
                         {/* Close button */}

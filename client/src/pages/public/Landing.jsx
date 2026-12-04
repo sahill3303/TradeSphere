@@ -133,7 +133,7 @@ export default function Landing() {
           Research markets, manage trades, track performance and build a disciplined trading process — all in one place.
         </p>
         <div className="hero-actions">
-          <button className="landing-btn landing-btn--primary" onClick={() => navigate('/register')}>Free Trial</button>
+          <button className="landing-btn landing-btn--primary" onClick={() => navigate('/register')}>Get Started Free</button>
           <button className="landing-btn landing-btn--outline" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => navigate('/explore')}>Explore the Platform</button>
         </div>
         <div className="hero-account-link">
@@ -188,21 +188,21 @@ export default function Landing() {
         <h2 className="cta-title">Trade with a process.<br/>Improve with data.</h2>
         <p className="section-subtitle">Bring your research, trades and performance into one disciplined workflow.</p>
         <div className="cta-actions" style={{ marginBottom: '0.75rem' }}>
-          <button className="landing-btn landing-btn--primary" style={{padding: '1rem 2rem', fontSize: '1.1rem'}} onClick={() => navigate('/register')}>Free Trial</button>
+          <button className="landing-btn landing-btn--primary" style={{padding: '1rem 2rem', fontSize: '1.1rem'}} onClick={() => navigate('/register')}>Create Free Account</button>
           <button className="landing-btn landing-btn--outline" style={{padding: '1rem 2rem', fontSize: '1.1rem'}} onClick={() => navigate('/login')}>Log In</button>
         </div>
         <div style={{ display: 'flex', gap: '1.5rem', justifyContent: 'center', fontSize: '0.9rem', color: 'var(--color-text-dim)', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
             <CheckCircle size={14} color="var(--color-gold)" />
-            <span>30-Day Free Trial</span>
+            <span>100% Free to Use</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
             <CheckCircle size={14} color="var(--color-gold)" />
-            <span>Full Premium Access</span>
+            <span>All Tools Included</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
             <CheckCircle size={14} color="var(--color-gold)" />
-            <span>Cancel Anytime</span>
+            <span>Beginner Friendly</span>
           </div>
         </div>
       </section>

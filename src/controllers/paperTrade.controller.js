@@ -1,10 +1,10 @@
 import db from '../config/db.js';
 
-// Helper to ensure paper account exists for admin
+// Helper to ensure paper account exists for admin (starts at ₹0 until user deposits virtual funds)
 const ensureAccount = async (adminId) => {
     const [[acc]] = await db.query(`SELECT * FROM paper_accounts WHERE admin_id = ?`, [adminId]);
     if (!acc) {
-        const initialCapital = 1000000.00;
+        const initialCapital = 0.00;
         await db.query(
             `INSERT INTO paper_accounts (admin_id, virtual_balance, total_added_capital) VALUES (?, ?, ?)`,
             [adminId, initialCapital, initialCapital]
@@ -58,15 +58,15 @@ export const getAccountSummary = async (req, res) => {
     }
 };
 
-// 🔹 ADD OR RESET FUNDS
+// 🔹 ADD, WITHDRAW OR RESET FUNDS
 export const addFunds = async (req, res) => {
     try {
         const adminId = req.user.id;
-        const { amount, action } = req.body; // action: 'ADD' | 'RESET'
+        const { amount, action } = req.body; // action: 'ADD' | 'WITHDRAW' | 'RESET'
         const amt = Number(amount);
 
-        if (isNaN(amt) || amt <= 0) {
-            return res.status(400).json({ success: false, message: 'Invalid amount entered' });
+        if (isNaN(amt) || (action === 'RESET' ? amt < 0 : amt <= 0)) {
+            return res.status(400).json({ success: false, message: 'Please enter a valid amount' });
         }
 
         const account = await ensureAccount(adminId);
@@ -76,7 +76,22 @@ export const addFunds = async (req, res) => {
                 `UPDATE paper_accounts SET virtual_balance = ?, total_added_capital = ? WHERE admin_id = ?`,
                 [amt, amt, adminId]
             );
-            return res.json({ success: true, message: `Account balance reset to ₹${amt.toLocaleString('en-IN')}` });
+            return res.json({ success: true, message: `Wallet reset to ₹${amt.toLocaleString('en-IN')}` });
+        } else if (action === 'WITHDRAW') {
+            const currentBal = Number(account.virtual_balance);
+            if (amt > currentBal) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Cannot withdraw ₹${amt.toLocaleString('en-IN')} — only ₹${currentBal.toLocaleString('en-IN')} available.`
+                });
+            }
+            const newBalance = currentBal - amt;
+            const newTotal = Math.max(0, Number(account.total_added_capital) - amt);
+            await db.query(
+                `UPDATE paper_accounts SET virtual_balance = ?, total_added_capital = ? WHERE admin_id = ?`,
+                [newBalance, newTotal, adminId]
+            );
+            return res.json({ success: true, message: `Withdrew ₹${amt.toLocaleString('en-IN')} from virtual wallet` });
         } else {
             const newBalance = Number(account.virtual_balance) + amt;
             const newTotal = Number(account.total_added_capital) + amt;
@@ -84,7 +99,7 @@ export const addFunds = async (req, res) => {
                 `UPDATE paper_accounts SET virtual_balance = ?, total_added_capital = ? WHERE admin_id = ?`,
                 [newBalance, newTotal, adminId]
             );
-            return res.json({ success: true, message: `Added ₹${amt.toLocaleString('en-IN')} to simulated balance` });
+            return res.json({ success: true, message: `Added ₹${amt.toLocaleString('en-IN')} to virtual wallet` });
         }
     } catch (error) {
         console.error('addFunds error:', error);

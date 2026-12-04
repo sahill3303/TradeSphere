@@ -19,7 +19,7 @@ const PAGE_CONFIG = {
     '/paper-trade': { title: 'Paper Trading', section: 'Trading' },
     '/analysis': { title: 'Research', section: 'Research' },
     '/notes': { title: 'Notes', section: 'Research' },
-    '/clients': { title: 'Clients', section: 'Management' },
+    '/clients': { title: 'Your Accounts', section: 'Management' },
     '/settings': { title: 'Settings', section: 'System' },
     '/profile': { title: 'Profile', section: 'Account' },
     '/super-admin': { title: 'Super Admin', section: 'Administration' },

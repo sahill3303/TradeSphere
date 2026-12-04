@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { LineChart, Users, Target, BookOpen, Briefcase, FileText, Palette, Compass, Sparkles, Flame, Lock, CheckCircle, Circle, Moon, Sun, Microscope, ScrollText } from 'lucide-react';
-import { usePreferences } from '../../context/PreferencesContext';
+import { Palette, Lock, CheckCircle, Circle, Moon, Sun } from 'lucide-react';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import api from '../../api/axios';
@@ -19,7 +18,6 @@ const getStrengthDetails = (score) => {
 
 export default function Settings() {
     const { toggleTheme, isDarkMode, accentColor, setAccentColor } = useTheme();
-    const { sidebarFeatures, toggleFeature, optionalFeatures, toggleOptionalFeature } = usePreferences();
 
     const [pwdForm, setPwdForm] = useState({
         currentPassword: '',
@@ -110,30 +108,21 @@ export default function Settings() {
         { id: 'red', hex: '#EF4444', label: 'Bearish Red' },
     ];
 
-    const features = [
-        { id: 'watchlist', label: 'Watchlist', icon: <LineChart size={18} />, desc: 'Track your customized stock lists and prices.' },
-        { id: 'clients', label: 'Clients', icon: <Users size={18} />, desc: 'Manage client portfolios and onboarding.' },
-        { id: 'trades', label: 'Trades', icon: <ScrollText size={18} />, desc: 'Log and monitor active or past trades.' },
-        { id: 'paperTrade', label: 'Paper Trading', icon: <Briefcase size={18} />, desc: 'Simulated trading journal & long-term conviction portfolio.' },
-        { id: 'analysis', label: 'Research', icon: <Microscope size={18} />, desc: 'Perform AI-driven stock research and analysis.' },
-        { id: 'notes', label: 'Notes', icon: <FileText size={18} />, desc: 'Keep a personal trading journal.' },
-    ];
-
     return (
         <div className="page settings-page">
             <header className="settings-header">
                 <h2>Configurations</h2>
-                <p>Manage your preferences, security credentials, and interface options.</p>
+                <p>Customize your theme, accent color preference, and account security.</p>
             </header>
 
             <div className="settings-grid">
-                {/* Column 1: Appearance & Workspace Options */}
+                {/* Column 1: Appearance */}
                 <div className="settings-column">
                     {/* Appearance Section */}
                     <section className="settings-card">
                         <div className="settings-card-header">
-                            <h3><Palette size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Appearance</h3>
-                            <p>Customize the look and feel of TradeSphere.</p>
+                            <h3><Palette size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Theme &amp; Accent Preference</h3>
+                            <p>Personalize the look and feel of your TradeSphere workspace.</p>
                         </div>
 
                         <div className="settings-item">
@@ -166,62 +155,10 @@ export default function Settings() {
                             </div>
                         </div>
                     </section>
-
-                    {/* Optional Features Section */}
-                    <section className="settings-card">
-                        <div className="settings-card-header">
-                            <h3><Sparkles size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Optional Features</h3>
-                            <p>Toggle additional dashboard widgets and intelligence features.</p>
-                        </div>
-
-                        <div className="settings-features-list">
-                            <div className="settings-item">
-                                <div className="settings-item-info">
-                                    <h4 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Flame size={16} /> Market Intelligence</h4>
-                                    <p>Show live market news and sentiment on the dashboard.</p>
-                                </div>
-                                <label className="settings-switch">
-                                    <input 
-                                        type="checkbox" 
-                                        checked={optionalFeatures?.marketIntelligence ?? true} 
-                                        onChange={() => toggleOptionalFeature('marketIntelligence')} 
-                                    />
-                                    <span className="settings-slider"></span>
-                                </label>
-                            </div>
-                        </div>
-                    </section>
                 </div>
 
-                {/* Column 2: Navigation & Security Credentials */}
+                {/* Column 2: Security Credentials */}
                 <div className="settings-column">
-                    {/* Navigation Section */}
-                    <section className="settings-card">
-                        <div className="settings-card-header">
-                            <h3><Compass size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Sidebar Navigation</h3>
-                            <p>Toggle modules on or off to keep your workspace clean.</p>
-                        </div>
-
-                        <div className="settings-features-list">
-                            {features.map(f => (
-                                <div key={f.id} className="settings-item">
-                                    <div className="settings-item-info">
-                                        <h4>{f.icon} {f.label}</h4>
-                                        <p>{f.desc}</p>
-                                    </div>
-                                    <label className="settings-switch">
-                                        <input 
-                                            type="checkbox" 
-                                            checked={sidebarFeatures[f.id]} 
-                                            onChange={() => toggleFeature(f.id)} 
-                                        />
-                                        <span className="settings-slider"></span>
-                                    </label>
-                                </div>
-                            ))}
-                        </div>
-                    </section>
-
                 {/* Change Password / Security Section */}
                 <section className="settings-card">
                     <div className="settings-card-header">

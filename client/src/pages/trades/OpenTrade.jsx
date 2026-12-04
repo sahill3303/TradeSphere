@@ -129,7 +129,7 @@ function validate(f) {
         else if (isNaN(f.leverage) || +f.leverage < 1) e.leverage = 'Minimum leverage is 1.';
     }
 
-    if (!f.client_ids || f.client_ids.length === 0) e.client_ids = 'At least one client account must be selected.';
+    if (!f.client_ids || f.client_ids.length === 0) e.client_ids = 'Please select at least one Demat account / portfolio.';
     
     return e;
 }
@@ -791,9 +791,9 @@ export default function OpenTrade() {
                                                 {form.client_ids.length} Account(s) Selected
                                             </div>
                                             <div className="finance-metric-cell__sub">
-                                                {form.client_ids.length > 0 
-                                                    ? `₹${(marginRequired / form.client_ids.length).toLocaleString('en-IN', { maximumFractionDigits: 0 })} / client` 
-                                                    : 'Select clients below'}
+                                                {form.client_ids.length > 0
+                                                    ? `₹${(marginRequired / form.client_ids.length).toLocaleString('en-IN', { maximumFractionDigits: 0 })} / account`
+                                                    : 'Select accounts below'}
                                             </div>
                                         </div>
                                     </div>
@@ -801,11 +801,11 @@ export default function OpenTrade() {
                             )}
                         </Card>
 
-                        {/* SECTION 3: Client Allocation */}
+                        {/* SECTION 3: Account Allocation */}
                         <Card>
                             <div className="trade-card-header">
                                 <h3 className="trade-card-header__title">
-                                    <Shield size={18} color="var(--color-gold)" /> Client Allocation <span className="required-mark">*</span>
+                                    <Shield size={18} color="var(--color-gold)" /> Select Account / Portfolio <span className="required-mark">*</span>
                                 </h3>
                                 <div className="clients-quick-actions">
                                     <button
@@ -837,9 +837,18 @@ export default function OpenTrade() {
                             </div>
 
                             {availableClients.length === 0 ? (
-                                <p className="placeholder-text" style={{ padding: 'var(--space-sm) 0' }}>
-                                    Loading accounts or none found...
-                                </p>
+                                <div style={{ padding: '0.85rem 1rem', background: 'var(--color-surface-alt)', border: '1px dashed var(--color-border)', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+                                    <span style={{ fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
+                                        No Demat account added yet. Add your own or a family member&apos;s account first to log trades.
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="clients-quick-btn"
+                                        onClick={() => navigate('/clients')}
+                                    >
+                                        + Add Account →
+                                    </button>
+                                </div>
                             ) : (
                                 <div className="clients-chip-grid">
                                     {availableClients.map(c => {

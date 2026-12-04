@@ -51,24 +51,19 @@ export const registerAdmin = async (req, res) => {
         const passwordHash = await bcrypt.hash(password, 10);
 
         const [result] = await db.query(
-            'INSERT INTO admins (name, email, password_hash, preferences, subscription_expires_at, password_plain) VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), NULL)',
+            'INSERT INTO admins (name, email, password_hash, preferences, subscription_expires_at, password_plain) VALUES (?, ?, ?, ?, NULL, NULL)',
             [name, email, passwordHash, JSON.stringify(DEFAULT_PREFERENCES)]
         );
 
         const newAdminId = result.insertId;
 
-        // Provision default data for new user
+        // Provision default capital summary (start empty Watchlists so new users learn to create their own)
         await db.query(
             'INSERT INTO capital_summary (admin_id, total_capital, total_pnl, deployed_capital) VALUES (?, 0.00, 0.00, 0.00)',
             [newAdminId]
         );
 
-        await db.query(
-            'INSERT INTO watchlist_categories (name, admin_id) VALUES (?, ?), (?, ?), (?, ?)',
-            ['Short', newAdminId, 'Long', newAdminId, 'Specific Week', newAdminId]
-        );
-
-        res.status(201).json({ message: 'Admin registered successfully', isNew: true });
+        res.status(201).json({ message: 'Account registered successfully', isNew: true });
     } catch (err) {
         console.error('REGISTRATION ERROR:', err);
         res.status(500).json({ 
@@ -134,6 +129,7 @@ export const loginAdmin = async (req, res) => {
                 role: admin.role,
                 is_frozen: admin.is_frozen,
                 subscription_expires_at: admin.subscription_expires_at,
+                login_count: Number(admin.login_count || 0) + 1,
                 must_reset_password: !!admin.must_reset_password,
                 preferences
             }
@@ -148,7 +144,7 @@ export const loginAdmin = async (req, res) => {
 export const getMe = async (req, res) => {
     try {
         const [rows] = await db.query(
-            'SELECT id, name, email, role, preferences, is_frozen, subscription_expires_at, must_reset_password FROM admins WHERE id = ?',
+            'SELECT id, name, email, role, preferences, is_frozen, subscription_expires_at, login_count, must_reset_password FROM admins WHERE id = ?',
             [req.user.id]
         );
 

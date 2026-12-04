@@ -152,8 +152,8 @@ export default function Register() {
                     </div>
                     </Link>
 
-                    <h2 className="auth-card__title">Create account</h2>
-                    <p className="auth-card__subtitle">Start managing your trading portfolio. No credit card required.</p>
+                    <h2 className="auth-card__title">Create free account</h2>
+                    <p className="auth-card__subtitle">Start tracking stocks, learning &amp; journaling completely free.</p>
 
                     {error && <div className="alert alert--error" style={{ marginBottom: 'var(--space-md)' }}>{error}</div>}
 

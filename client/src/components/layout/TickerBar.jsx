@@ -5,9 +5,11 @@ import { TickerSkeleton } from '../common/Skeleton';
 import StockLogo from '../common/StockLogo';
 import './TickerBar.css';
 
-// NIFTY 50 is shown first alongside all user watchlist stocks
+// NIFTY 50, SENSEX, and BANKNIFTY are always shown by default on the market ticker
 const DEFAULT_TICKER_ITEMS = [
     { label: 'NIFTY 50', symbol: 'NIFTY 50', category: 'INDEX', prefix: '₹' },
+    { label: 'SENSEX', symbol: 'SENSEX', category: 'INDEX', prefix: '₹' },
+    { label: 'BANKNIFTY', symbol: 'BANKNIFTY', category: 'INDEX', prefix: '₹' },
 ];
 
 export default function TickerBar() {
@@ -69,6 +71,7 @@ export default function TickerBar() {
                     const changeVal = parseFloat(rawPct) || 0;
 
                     return {
+                        symbol: item.symbol,
                         label: item.label,
                         name: item.name,
                         category: item.category,

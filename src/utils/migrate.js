@@ -76,8 +76,8 @@ export const runMigrations = async () => {
         await db.query(`
             CREATE TABLE IF NOT EXISTS paper_accounts (
                 admin_id INT PRIMARY KEY,
-                virtual_balance DECIMAL(15,2) DEFAULT 1000000.00,
-                total_added_capital DECIMAL(15,2) DEFAULT 1000000.00,
+                virtual_balance DECIMAL(15,2) DEFAULT 0.00,
+                total_added_capital DECIMAL(15,2) DEFAULT 0.00,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE

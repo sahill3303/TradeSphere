@@ -41,11 +41,11 @@ function fmtLakhs(val) {
 
 function validate(form) {
     const errors = {};
-    if (!form.name.trim()) errors.name = 'Name is required.';
-    if (!form.capital_invested) errors.capital_invested = 'Capital invested is required.';
+    if (!form.name.trim()) errors.name = 'Account holder name is required.';
+    if (!form.capital_invested) errors.capital_invested = 'Capital amount is required.';
     else if (isNaN(form.capital_invested) || Number(form.capital_invested) < 0)
         errors.capital_invested = 'Must be a valid positive number.';
-    if (!form.join_date) errors.join_date = 'Join date is required.';
+    if (!form.join_date) errors.join_date = 'Start date is required.';
     return errors;
 }
 
@@ -133,7 +133,7 @@ export default function ClientsList() {
             const { data } = await api.get('/clients');
             setClients(data.data);
         } catch {
-            setError('Failed to load clients.');
+            setError('Failed to load accounts.');
         } finally {
             setLoading(false);
         }
@@ -146,7 +146,7 @@ export default function ClientsList() {
             const { data } = await api.get('/clients/deleted');
             setDeleted(data);
         } catch {
-            setDeletedError('Failed to load deleted clients.');
+            setDeletedError('Failed to load deleted accounts.');
         } finally {
             setDeletedLoading(false);
         }
@@ -210,8 +210,8 @@ export default function ClientsList() {
 
     const handleDelete = async (id, name) => {
         confirmAction({
-            title: 'Delete Client',
-            message: `Are you sure you want to move "${name}" to Recently Deleted?`,
+            title: 'Remove Account',
+            message: `Move "${name}" to Recently Deleted?`,
             variant: 'warning',
             onConfirm: async () => {
                 setDeletingId(id);
@@ -229,8 +229,8 @@ export default function ClientsList() {
 
     const handleRestore = async (id, name) => {
         confirmAction({
-            title: 'Restore Client',
-            message: `Restore "${name}" to active clients?`,
+            title: 'Restore Account',
+            message: `Restore "${name}" to your active accounts?`,
             variant: 'primary',
             onConfirm: async () => {
                 setRestoringId(id);
@@ -269,14 +269,19 @@ export default function ClientsList() {
     return (
         <div className="page">
             <div className="page__header">
-                <h2 className="page__title">Clients</h2>
-                <Button variant="primary" onClick={openAddModal} className="hide-mobile">+ Add Client</Button>
+                <div>
+                    <h2 className="page__title">Your Accounts &amp; Portfolios</h2>
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+                        Add your own Demat account &amp; capital (e.g. Zerodha, Groww) — or add separate accounts for your brother, family members, or clients whose investments you track.
+                    </p>
+                </div>
+                <Button variant="primary" onClick={openAddModal} className="hide-mobile">+ Add Account</Button>
             </div>
 
-            <button className="fab show-mobile" onClick={openAddModal} title="Add Client">+</button>
+            <button className="fab show-mobile" onClick={openAddModal} title="Add Account">+</button>
 
             <div style={{ display: 'flex', borderBottom: '1px solid var(--color-border)', marginBottom: 'var(--space-sm)' }}>
-                <TabBtn active={activeTab === 'active'} onClick={() => setActiveTab('active')}>Active Clients</TabBtn>
+                <TabBtn active={activeTab === 'active'} onClick={() => setActiveTab('active')}>Active Accounts</TabBtn>
                 <TabBtn active={activeTab === 'deleted'} onClick={() => setActiveTab('deleted')}>Recently Deleted</TabBtn>
             </div>
 
@@ -287,15 +292,23 @@ export default function ClientsList() {
                             <TableSkeleton 
                                 rows={5} 
                                 cols={6} 
-                                caption="Loading active client directory..." 
-                                subcaption="Retrieving investor profiles, invested capital and broker records" 
+                                caption="Loading your Demat accounts..." 
+                                subcaption="Retrieving account holder details, brokers and allocated capital" 
                             />
                         </Card>
                     )}
                     {error && <div className="alert alert--error">{error}</div>}
 
                     {!loading && !error && clients.length === 0 && (
-                        <Card className="empty-state"><p>No clients found.</p></Card>
+                        <Card style={{ padding: '2.25rem 1.5rem', textAlign: 'center' }}>
+                            <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem', color: 'var(--color-text)' }}>
+                                Add Your First Demat Account
+                            </h3>
+                            <p style={{ maxWidth: '540px', margin: '0 auto 1.25rem auto', fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--color-text-muted)' }}>
+                                Keep track of how much money is allocated in your own Demat account — or add portfolios you manage for your brother, parents, or friends. Whenever you log a trade, you can link it to the right account.
+                            </p>
+                            <Button variant="primary" onClick={openAddModal}>+ Add Your First Account</Button>
+                        </Card>
                     )}
 
                     {!loading && !error && clients.length > 0 && (
@@ -304,11 +317,11 @@ export default function ClientsList() {
                                 <table className="data-table">
                                     <thead>
                                         <tr>
-                                            <th style={{ width: '40%' }}>Name</th>
-                                            <th className="hide-col-mobile">Broker</th>
+                                            <th style={{ width: '40%' }}>Account / Holder Name</th>
+                                            <th className="hide-col-mobile">Demat Broker</th>
                                             <th style={{ width: '25%' }}>Capital</th>
                                             <th style={{ width: '15%' }}>Status</th>
-                                            <th className="hide-col-mobile">Joined</th>
+                                            <th className="hide-col-mobile">Started</th>
                                             <th style={{ width: '20%', textAlign: 'right' }}>Actions</th>
                                         </tr>
                                     </thead>
@@ -354,15 +367,15 @@ export default function ClientsList() {
                             <TableSkeleton 
                                 rows={4} 
                                 cols={3} 
-                                caption="Loading recently deleted clients..." 
-                                subcaption="Fetching client archive for restoration or removal" 
+                                caption="Loading recently deleted accounts..." 
+                                subcaption="Fetching archived accounts for restoration or permanent removal" 
                             />
                         </Card>
                     )}
                     {deletedError && <div className="alert alert--error">{deletedError}</div>}
 
                     {!deletedLoading && !deletedError && deleted.length === 0 && (
-                        <Card className="empty-state"><p>No deleted clients found.</p></Card>
+                        <Card className="empty-state"><p>No deleted accounts found.</p></Card>
                     )}
 
                     {!deletedLoading && !deletedError && deleted.length > 0 && (
@@ -408,15 +421,15 @@ export default function ClientsList() {
                 <div className="modal-overlay">
                     <div className="modal">
                         <div className="modal__header">
-                            <h3>{modalMode === 'add' ? 'Add New Client' : 'Edit Client'}</h3>
+                            <h3>{modalMode === 'add' ? 'Add Demat Account / Portfolio' : 'Edit Account'}</h3>
                             <button onClick={() => setShowModal(false)} className="modal__close"><X size={16} /></button>
                         </div>
                         <form onSubmit={handleSubmit} className="modal__body">
                             {submitError && <div className="alert alert--error">{submitError}</div>}
-                            <Input label="Name" id="name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} error={formErrors.name} required />
-                            <Input label="Broker" id="broker" value={form.broker} onChange={e => setForm({...form, broker: e.target.value})} />
-                            <Input label="Capital Invested" id="capital_invested" type="number" value={form.capital_invested} onChange={e => setForm({...form, capital_invested: e.target.value})} error={formErrors.capital_invested} required />
-                            <Input label="Join Date" id="join_date" type="date" value={form.join_date} onChange={e => setForm({...form, join_date: e.target.value})} error={formErrors.join_date} required />
+                            <Input label="Account Holder Name (You, brother, family or client)" id="name" placeholder="e.g. My Zerodha, Brother's Demat, or Client Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} error={formErrors.name} required />
+                            <Input label="Demat Broker / App" id="broker" placeholder="e.g. Zerodha, Groww, Angel One, Upstox" value={form.broker} onChange={e => setForm({...form, broker: e.target.value})} />
+                            <Input label="Capital Allocated (₹)" id="capital_invested" type="number" placeholder="e.g. 100000" value={form.capital_invested} onChange={e => setForm({...form, capital_invested: e.target.value})} error={formErrors.capital_invested} required />
+                            <Input label="Start Date" id="join_date" type="date" value={form.join_date} onChange={e => setForm({...form, join_date: e.target.value})} error={formErrors.join_date} required />
                             {modalMode === 'edit' && (
                                 <div className="form-group">
                                     <label className="form-label">Status</label>
@@ -429,7 +442,7 @@ export default function ClientsList() {
                             )}
                             <div className="modal__footer">
                                 <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
-                                <Button type="submit" variant="primary" disabled={submitting}>{submitting ? 'Saving...' : 'Save Client'}</Button>
+                                <Button type="submit" variant="primary" disabled={submitting}>{submitting ? 'Saving...' : 'Save Account'}</Button>
                             </div>
                         </form>
                     </div>

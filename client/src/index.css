@@ -2070,11 +2070,22 @@ svg {
 /* Primary — gold */
 .btn--primary,
 .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.72rem 1.4rem;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
   background: linear-gradient(135deg, #d4af37 0%, #b8972e 100%);
   color: #0b0e14 !important;
   font-weight: 700;
   border: 1px solid rgba(212, 175, 55, 0.4);
   box-shadow: 0 4px 14px rgba(212, 175, 55, 0.25);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .btn--primary:hover:not(:disabled),
@@ -3966,4 +3977,124 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   left: 50%;
   right: auto;
   transform: translateX(-50%);
+}
+
+/* ── First-Time Sidebar Tour Highlights & Hover Feature Explanation ── */
+@keyframes sidebarTourPulse {
+  0%, 100% {
+    background: rgba(212, 175, 55, 0.12);
+    border-color: rgba(212, 175, 55, 0.45);
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.32);
+  }
+  50% {
+    background: rgba(212, 175, 55, 0.22);
+    border-color: rgba(212, 175, 55, 0.8);
+    box-shadow: 0 0 14px 1px rgba(212, 175, 55, 0.28);
+  }
+}
+
+@keyframes tourDotBlink {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+.sidebar__tour-banner {
+  margin: 0.65rem 0.75rem 0 0.75rem;
+  padding: 0.65rem 0.75rem;
+  background: rgba(212, 175, 55, 0.08);
+  border: 1px dashed rgba(212, 175, 55, 0.4);
+  border-radius: 10px;
+}
+
+.sidebar__tour-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  margin-bottom: 0.25rem;
+}
+
+.sidebar__tour-dismiss {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  border-radius: 6px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sidebar__tour-dismiss:hover {
+  color: var(--color-gold);
+  border-color: var(--color-gold);
+}
+
+.sidebar__tour-banner-text {
+  margin: 0;
+  font-size: 0.69rem;
+  line-height: 1.4;
+  color: var(--color-text-dim);
+}
+
+.sidebar__link--tour-highlight {
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  color: var(--color-text);
+  animation: sidebarTourPulse 1.8s ease-in-out infinite;
+}
+
+.sidebar__tour-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-gold);
+  box-shadow: 0 0 8px var(--color-gold);
+  flex-shrink: 0;
+  animation: tourDotBlink 1.2s ease-in-out infinite;
+}
+
+.layout--collapsed .sidebar__tour-banner,
+.layout--collapsed .sidebar__tour-dot {
+  display: none;
+}
+
+.sidebar-feature-tooltip {
+  position: fixed;
+  z-index: 2600;
+  width: 270px;
+  max-width: calc(100vw - 24px);
+  background: var(--color-surface);
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 18px rgba(212, 175, 55, 0.16);
+  pointer-events: none;
+  animation: fadeIn 0.15s ease-out;
+}
+
+.sidebar-feature-tooltip__title {
+  font-family: var(--font-heading);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--color-gold);
+  margin-bottom: 0.35rem;
+}
+
+.sidebar-feature-tooltip__summary {
+  margin: 0 0 0.55rem 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--color-text);
+}
+
+.sidebar-feature-tooltip__usage {
+  font-size: 0.73rem;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.sidebar-feature-tooltip__usage strong {
+  color: var(--color-gold);
 }

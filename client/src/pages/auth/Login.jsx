@@ -145,43 +145,20 @@ export default function Login() {
                                     50% { opacity: 0.75; box-shadow: none; }
                                 }
                             `}</style>
-                            <div className={`alert ${error.includes('expired') || error.includes('trial') ? 'alert--warning' : 'alert--error'}`} style={{ 
+                            <div className="alert alert--error" style={{ 
                                 marginBottom: 'var(--space-md)',
-                                border: (error.includes('expired') || error.includes('trial')) ? '1px solid var(--color-gold)' : '1px solid var(--color-danger)',
-                                background: (error.includes('expired') || error.includes('trial')) ? 'var(--color-gold-soft)' : 'var(--color-danger-soft)',
-                                color: (error.includes('expired') || error.includes('trial')) ? 'var(--color-gold)' : 'var(--color-danger)',
+                                border: '1px solid var(--color-danger)',
+                                background: 'var(--color-danger-soft)',
+                                color: 'var(--color-danger)',
                                 padding: '1rem',
                                 borderRadius: 'var(--radius-md)',
-                                animation: (error.includes('expired') || error.includes('trial')) ? 'none' : 'errorBlink 1.2s ease-in-out infinite'
+                                animation: 'errorBlink 1.2s ease-in-out infinite'
                             }}>
                                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontWeight: 700, marginBottom: '4px', fontSize: '0.9rem' }}>
-                                    {(error.includes('expired') || error.includes('trial')) ? (
-                                        <><AlertTriangle size={16} /> <span>Trial Expired</span></>
-                                    ) : (
-                                        <><XCircle size={16} /> <span>Error</span></>
-                                    )}
+                                    <XCircle size={16} /> <span>Error</span>
                                 </div>
-                            <p style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.4 }}>{error}</p>
-                            {(error.includes('expired') || error.includes('trial')) && (
-                                <a 
-                                    href="mailto:support@tradesphere.com?subject=TradeSphere Premium Activation Request"
-                                    style={{
-                                        display: 'inline-block',
-                                        marginTop: '0.65rem',
-                                        padding: '0.35rem 0.75rem',
-                                        background: 'linear-gradient(135deg, var(--color-gold), var(--color-gold-dark))',
-                                        color: '#0B0B0D',
-                                        borderRadius: 'var(--radius-sm)',
-                                        fontSize: '0.72rem',
-                                        fontWeight: 700,
-                                        textDecoration: 'none',
-                                        textAlign: 'center'
-                                    }}
-                                >
-                                    <><Mail size={16} style={{marginRight:'6px', verticalAlign:'middle'}}/> Contact Team TradeSphere</>
-                                </a>
-                            )}
-                        </div>
+                                <p style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.4 }}>{error}</p>
+                            </div>
                         </>
                     )}
 

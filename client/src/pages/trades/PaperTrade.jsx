@@ -56,8 +56,9 @@ export default function PaperTrade() {
     const [submitting, setSubmitting] = useState(false);
 
     // Fund Management form
-    const [fundForm, setFundForm] = useState({ amount: 500000, action: 'ADD' });
+    const [fundForm, setFundForm] = useState({ amount: 100000, action: 'ADD' });
     const [fundMessage, setFundMessage] = useState('');
+    const [fundError, setFundError] = useState('');
 
     // Exit Trade modal state (Partial & Full Exits)
     const [exitTradeModal, setExitTradeModal] = useState(null);
@@ -216,18 +217,23 @@ export default function PaperTrade() {
         e.preventDefault();
         setSubmitting(true);
         setFundMessage('');
+        setFundError('');
         try {
-            const { data } = await api.post('/paper-trades/funds', fundForm);
+            const { data } = await api.post('/paper-trades/funds', {
+                action: fundForm.action,
+                amount: Number(fundForm.amount)
+            });
             if (data.success) {
                 setFundMessage(data.message || 'Funds updated successfully!');
                 fetchData();
                 setTimeout(() => {
                     setShowFundsModal(false);
                     setFundMessage('');
-                }, 1200);
+                    setFundError('');
+                }, 1000);
             }
         } catch (err) {
-            setFundMessage(err.response?.data?.message || 'Error managing funds');
+            setFundError(err.response?.data?.message || 'Error managing funds');
         } finally {
             setSubmitting(false);
         }
@@ -463,17 +469,71 @@ export default function PaperTrade() {
                     </p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    <button className="btn-paper-action btn-add-funds" onClick={() => setShowFundsModal(true)}>
-                        <span><Coins size={18} /></span> + Manage Virtual Funds
+                    <button
+                        className="btn-paper-action btn-add-funds"
+                        onClick={() => {
+                            setFundMessage('');
+                            setFundError('');
+                            setShowFundsModal(true);
+                        }}
+                    >
+                        <span><Coins size={18} /></span> Manage Virtual Funds
                     </button>
                     <button 
                         className="btn-paper-action btn-new-trade" 
-                        onClick={() => navigate('/paper-trade/open')}
+                        onClick={() => {
+                            if (Number(summary.available_cash) <= 0 && trades.length === 0) {
+                                setFundMessage('');
+                                setFundError('');
+                                setShowFundsModal(true);
+                            } else {
+                                navigate('/paper-trade/open');
+                            }
+                        }}
                     >
-                        <span><Rocket size={16} style={{marginRight: '6px'}}/> + Open Position</span>
+                        <Rocket size={16} /> <span>+ Open Position</span>
                     </button>
                 </div>
             </header>
+
+            {!loading && Number(summary.available_cash) <= 0 && Number(summary.open_trades_count) === 0 && (
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '1rem',
+                    flexWrap: 'wrap',
+                    padding: '1.15rem 1.4rem',
+                    marginBottom: '1.5rem',
+                    borderRadius: '12px',
+                    background: 'linear-gradient(135deg, rgba(212, 175, 55, 0.14), rgba(212, 175, 55, 0.04))',
+                    border: '1px solid rgba(212, 175, 55, 0.45)',
+                    boxShadow: '0 6px 24px rgba(212, 175, 55, 0.08)'
+                }}>
+                    <div style={{ maxWidth: '720px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.98rem', color: 'var(--color-gold)', marginBottom: '0.3rem' }}>
+                            <Coins size={18} />
+                            <span>Start Paper Trading: Add Virtual Cash (Currently ₹0)</span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.84rem', lineHeight: 1.5, color: 'var(--color-text-muted)' }}>
+                            Paper trading lets you practice buying and selling real NSE/BSE stocks with <strong>fake (virtual) money</strong> — zero risk to your bank account! Add any starting amount (like ₹1,00,000) to begin.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        className="btn-paper-action btn-add-funds"
+                        onClick={() => {
+                            setFundForm({ amount: 100000, action: 'ADD' });
+                            setFundMessage('');
+                            setFundError('');
+                            setShowFundsModal(true);
+                        }}
+                        style={{ padding: '0.72rem 1.35rem', fontSize: '0.9rem' }}
+                    >
+                        + Add Virtual Cash
+                    </button>
+                </div>
+            )}
 
             {error && (
                 <div style={{ padding: '1rem', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', color: '#f87171', borderRadius: '12px', marginBottom: '1.5rem' }}>
@@ -690,20 +750,41 @@ export default function PaperTrade() {
                 ) : filteredTrades.length === 0 ? (
                     <div className="empty-state-box">
                         <div className="empty-state-icon">
-                            {activeTab === 'INVESTMENT' ? <Shield size={16} /> : activeTab === 'CLOSED' ? <ScrollText size={16} /> : <Target size={16} />}
+                            {activeTab === 'INVESTMENT' ? <Shield size={36} /> : activeTab === 'CLOSED' ? <ScrollText size={36} /> : <Target size={36} />}
                         </div>
-                        <h4>No {activeTab === 'INVESTMENT' ? 'Long-Term Investments' : activeTab === 'CLOSED' ? 'Closed Practice Trades' : 'Active Practice Trades'} Yet</h4>
+                        <h4>
+                            {activeTab !== 'CLOSED' && Number(summary.available_cash) <= 0 && Number(summary.open_trades_count) === 0
+                                ? 'Add Virtual Cash to Start Practicing'
+                                : `No ${activeTab === 'INVESTMENT' ? 'Long-Term Investments' : activeTab === 'CLOSED' ? 'Closed Practice Trades' : 'Active Practice Trades'} Yet`}
+                        </h4>
                         <p>
-                            {activeTab === 'INVESTMENT' 
-                                ? 'Build your simulated dream conviction portfolio without taking capital risk. Click "+ Open Position" above and choose "Long-Term Conviction".'
-                                : activeTab === 'CLOSED'
-                                ? 'When you exit or lock in profits on your practice trades, they will be preserved here in your professional simulated trading log.'
-                                : 'Take advantage of simulated capital! Practice breakout setups, test your market timing, and watch your unrealized profit & loss live.'}
+                            {activeTab !== 'CLOSED' && Number(summary.available_cash) <= 0 && Number(summary.open_trades_count) === 0
+                                ? 'Your paper trading wallet starts at ₹0. Add fake virtual funds (like ₹1,00,000) first, then practice buying and selling real stocks risk-free!'
+                                : activeTab === 'INVESTMENT' 
+                                    ? 'Build your simulated dream conviction portfolio without taking capital risk. Click "+ Open Position" above and choose "Long-Term Conviction".'
+                                    : activeTab === 'CLOSED'
+                                        ? 'When you exit or lock in profits on your practice trades, they will be preserved here in your simulated trading log.'
+                                        : 'Practice breakout setups, test your timing, and watch your simulated profit & loss live without risking real capital.'}
                         </p>
                         {activeTab !== 'CLOSED' && (
-                            <button className="btn-paper-action btn-new-trade" onClick={() => navigate('/paper-trade/open')}>
-                                + Place First Simulated Order
-                            </button>
+                            Number(summary.available_cash) <= 0 && Number(summary.open_trades_count) === 0 ? (
+                                <button
+                                    type="button"
+                                    className="btn-paper-action btn-add-funds"
+                                    onClick={() => {
+                                        setFundForm({ amount: 100000, action: 'ADD' });
+                                        setFundMessage('');
+                                        setFundError('');
+                                        setShowFundsModal(true);
+                                    }}
+                                >
+                                    <Coins size={16} /> Add Virtual Cash First
+                                </button>
+                            ) : (
+                                <button className="btn-paper-action btn-new-trade" onClick={() => navigate('/paper-trade/open')}>
+                                    + Place First Simulated Order
+                                </button>
+                            )
                         )}
                     </div>
                 ) : viewMode === 'cards' ? (
@@ -1204,59 +1285,151 @@ export default function PaperTrade() {
             {/* Fund Management Modal */}
             {showFundsModal && (
                 <div className="paper-modal-overlay" onClick={() => setShowFundsModal(false)}>
-                    <div className="paper-modal-box" onClick={(e) => e.stopPropagation()}>
+                    <div className="paper-modal-box" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
                         <div className="modal-header">
-                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <Coins size={20} /> Manage Virtual Wallet & Funds
+                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                                <Coins size={20} color="var(--color-gold)" /> Manage Virtual Wallet &amp; Funds
                             </h3>
-                            <button className="btn-close-pad" onClick={() => setShowFundsModal(false)}><X size={16} /></button>
+                            <button type="button" className="btn-close-pad" onClick={() => setShowFundsModal(false)}><X size={16} /></button>
                         </div>
 
-                        <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid var(--color-border)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                                <span style={{ color: 'var(--color-text-dim)', fontSize: '0.9rem' }}>Current Available Funds:</span>
-                                <span style={{ color: '#34d399', fontWeight: 600 }}>{formatCurrency(summary.available_cash)}</span>
+                        <div style={{
+                            marginBottom: '1.25rem',
+                            padding: '1rem 1.15rem',
+                            background: 'var(--color-surface-alt)',
+                            borderRadius: '12px',
+                            border: '1px solid var(--color-border)',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(3, 1fr)',
+                            gap: '0.75rem'
+                        }}>
+                            <div>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', marginBottom: '2px', textTransform: 'uppercase' }}>Available Cash</div>
+                                <div style={{ color: Number(summary.available_cash) > 0 ? '#34d399' : '#f59e0b', fontWeight: 700, fontSize: '0.96rem' }}>
+                                    {formatCurrency(summary.available_cash)}
+                                </div>
                             </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                <span style={{ color: 'var(--color-text-dim)', fontSize: '0.9rem' }}>Total Deposited (History):</span>
-                                <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>{formatCurrency(summary.total_added_capital)}</span>
+                            <div>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', marginBottom: '2px', textTransform: 'uppercase' }}>Total Deposited</div>
+                                <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--color-text)' }}>
+                                    {formatCurrency(summary.total_added_capital)}
+                                </div>
+                            </div>
+                            <div>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', marginBottom: '2px', textTransform: 'uppercase' }}>In Open Trades</div>
+                                <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#38bdf8' }}>
+                                    {formatCurrency(liveMetrics.activeInvested)}
+                                </div>
                             </div>
                         </div>
 
+                        {fundError && (
+                            <div style={{ padding: '0.75rem 1rem', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.45)', color: '#f87171', borderRadius: '10px', marginBottom: '1rem', fontSize: '0.84rem', fontWeight: 600 }}>
+                                {fundError}
+                            </div>
+                        )}
                         {fundMessage && (
-                            <div style={{ padding: '0.8rem', background: 'rgba(16, 185, 129, 0.2)', border: '1px solid #10b981', color: '#34d399', borderRadius: '10px', marginBottom: '1.25rem', fontWeight: 600 }}>
+                            <div style={{ padding: '0.75rem 1rem', background: 'rgba(16, 185, 129, 0.16)', border: '1px solid #10b981', color: '#34d399', borderRadius: '10px', marginBottom: '1rem', fontSize: '0.84rem', fontWeight: 600 }}>
                                 {fundMessage}
                             </div>
                         )}
 
                         <form onSubmit={handleFundsSubmit}>
-                            <div className="form-field-group" style={{ marginBottom: '1.25rem' }}>
-                                <label className="form-label">Action</label>
-                                <select 
-                                    className="form-select" 
-                                    value={fundForm.action} 
-                                    onChange={(e) => setFundForm(prev => ({ ...prev, action: e.target.value }))}
-                                >
-                                    <option value="ADD">Add Virtual Cash to Balance</option>
-                                    <option value="RESET">Reset Account to Specific Starting Balance</option>
-                                </select>
+                            <div className="form-field-group" style={{ marginBottom: '1.15rem' }}>
+                                <label className="form-label">Choose Action</label>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
+                                    {[
+                                        { id: 'ADD', label: '+ Add Cash', color: '#10b981' },
+                                        { id: 'WITHDRAW', label: '− Withdraw', color: '#f59e0b' },
+                                        { id: 'RESET', label: '↺ Reset Wallet', color: '#38bdf8' },
+                                    ].map(act => {
+                                        const isActive = fundForm.action === act.id;
+                                        return (
+                                            <button
+                                                key={act.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setFundError('');
+                                                    setFundForm(prev => ({
+                                                        ...prev,
+                                                        action: act.id,
+                                                        amount: act.id === 'RESET' ? 0 : (Number(prev.amount) > 0 ? prev.amount : 100000)
+                                                    }));
+                                                }}
+                                                style={{
+                                                    padding: '0.55rem 0.6rem',
+                                                    borderRadius: '8px',
+                                                    border: `1.5px solid ${isActive ? act.color : 'var(--color-border)'}`,
+                                                    background: isActive ? `${act.color}18` : 'var(--color-surface-alt)',
+                                                    color: isActive ? act.color : 'var(--color-text-muted)',
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: 700,
+                                                    cursor: 'pointer',
+                                                    transition: 'all 0.15s'
+                                                }}
+                                            >
+                                                {act.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
 
-                            <div className="form-field-group" style={{ marginBottom: '1.5rem' }}>
-                                <label className="form-label">Amount (₹) *</label>
+                            <div className="form-field-group" style={{ marginBottom: '1rem' }}>
+                                <label className="form-label">Quick Presets</label>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                                    {[
+                                        ...(fundForm.action === 'RESET' ? [{ label: '₹0 (Clear)', val: 0 }] : []),
+                                        { label: '₹25,000', val: 25000 },
+                                        { label: '₹50,000', val: 50000 },
+                                        { label: '₹1,00,000', val: 100000 },
+                                        { label: '₹5,00,000', val: 500000 },
+                                        { label: '₹10,00,000', val: 1000000 },
+                                    ].map(preset => (
+                                        <button
+                                            key={preset.val}
+                                            type="button"
+                                            onClick={() => setFundForm(prev => ({ ...prev, amount: preset.val }))}
+                                            style={{
+                                                padding: '0.35rem 0.7rem',
+                                                borderRadius: '999px',
+                                                border: `1px solid ${Number(fundForm.amount) === preset.val ? 'var(--color-gold)' : 'var(--color-border)'}`,
+                                                background: Number(fundForm.amount) === preset.val ? 'var(--color-gold-soft)' : 'var(--color-surface-alt)',
+                                                color: Number(fundForm.amount) === preset.val ? 'var(--color-gold)' : 'var(--color-text-muted)',
+                                                fontSize: '0.75rem',
+                                                fontWeight: 600,
+                                                cursor: 'pointer'
+                                            }}
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1.35rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <label className="form-label" style={{ margin: 0 }}>Amount (₹) *</label>
+                                    <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-gold)' }}>
+                                        {formatCurrency(Number(fundForm.amount) || 0)}
+                                    </span>
+                                </div>
                                 <input 
                                     type="number"
-                                    min="1000"
-                                    step="1000"
+                                    min={fundForm.action === 'RESET' ? 0 : 100}
+                                    step="500"
+                                    placeholder="Enter virtual amount (e.g. 100000)"
                                     className="form-input" 
                                     value={fundForm.amount}
                                     onChange={(e) => setFundForm(prev => ({ ...prev, amount: e.target.value }))}
                                     required
                                 />
-                                <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                                    {fundForm.action === 'ADD' 
-                                        ? 'This amount will be added to your current available virtual cash.'
-                                        : 'Warning: This will set your available virtual cash and total seeded capital exactly to this number.'}
+                                <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)', lineHeight: 1.45 }}>
+                                    {fundForm.action === 'ADD'
+                                        ? 'Virtual money only — adds to your practice cash so you can test buying/selling real stocks.'
+                                        : fundForm.action === 'WITHDRAW'
+                                            ? 'Deducts unused virtual cash from your available wallet balance.'
+                                            : 'Sets your available cash and starting deposited capital exactly to this amount.'}
                                 </span>
                             </div>
 
@@ -1265,7 +1438,13 @@ export default function PaperTrade() {
                                     Cancel
                                 </button>
                                 <button type="submit" className="btn-paper-action btn-add-funds" disabled={submitting}>
-                                    {submitting ? 'Updating...' : fundForm.action === 'ADD' ? 'Deposit Simulated Funds' : 'Reset Wallet Balance'}
+                                    {submitting
+                                        ? 'Updating...'
+                                        : fundForm.action === 'ADD'
+                                            ? 'Add Virtual Funds'
+                                            : fundForm.action === 'WITHDRAW'
+                                                ? 'Withdraw Funds'
+                                                : 'Reset Wallet'}
                                 </button>
                             </div>
                         </form>

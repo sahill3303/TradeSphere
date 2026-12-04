@@ -173,7 +173,7 @@ export default function ExplorePlatform() {
               borderRadius: 'var(--radius-md)'
             }}
           >
-            Start Free Trial
+            Start Free →
           </button>
         </div>
       </header>
@@ -207,7 +207,7 @@ export default function ExplorePlatform() {
                 </span>
               </div>
               <div className="dashboard-kpi-card__body">
-                <span className="dashboard-kpi-card__label">Total Clients</span>
+                <span className="dashboard-kpi-card__label">Accounts / Portfolios</span>
                 <div className="dashboard-kpi-card__value text-gold">
                   14
                 </div>

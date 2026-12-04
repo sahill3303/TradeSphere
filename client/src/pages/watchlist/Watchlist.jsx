@@ -260,11 +260,24 @@ export default function Watchlist() {
                                     <span>{selectedForAdd.name}</span>
                                 </p>
                                 <div className="watchlist-add-options">
-                                    {categories.map(cat => (
-                                        <button key={cat.id} onClick={() => confirmAddSymbol(cat.name)} className="btn btn--secondary">
-                                            {cat.name}
+                                    {categories.length === 0 ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedForAdd(null);
+                                                setShowNewCategoryModal(true);
+                                            }}
+                                            className="btn btn--primary"
+                                        >
+                                            + Create Watchlist First
                                         </button>
-                                    ))}
+                                    ) : (
+                                        categories.map(cat => (
+                                            <button key={cat.id} onClick={() => confirmAddSymbol(cat.name)} className="btn btn--secondary">
+                                                {cat.name}
+                                            </button>
+                                        ))
+                                    )}
                                 </div>
                                 <button className="btn btn--ghost mt-2" onClick={() => setSelectedForAdd(null)}>Cancel</button>
                             </div>
@@ -273,7 +286,11 @@ export default function Watchlist() {
 
                     <div className="watchlist-sidebar-info">
                         <div className="watchlist-sidebar-icon"><Search size={20} /></div>
-                        <p>Search for a stock above and select a category to add it to your watchlist.</p>
+                        <p>
+                            {categories.length === 0
+                                ? 'Step 1: Create a watchlist on the right. Step 2: Search any company above (e.g. TCS, HDFC) to add it here.'
+                                : 'Type a company name above, click it from the list, and pick a watchlist to track its live price.'}
+                        </p>
                     </div>
                 </div>
 
@@ -343,36 +360,70 @@ export default function Watchlist() {
                                 <TableSkeleton 
                                     rows={8} 
                                     cols={6} 
-                                    caption="Fetching watchlist symbols & real-time quotes from Screener..." 
-                                    subcaption="Synchronizing LTP, day changes and 52-week ranges" 
+                                    caption="Fetching watchlist symbols &amp; real-time market quotes..." 
+                                    subcaption="Synchronizing live CMP and day price changes" 
                                 />
                             </div>
                         ) : categories.length === 0 ? (
-                            <div className="watchlist-placeholder">
-                                <div className="watchlist-placeholder-icon"><TrendingUp size={48} /></div>
-                                <p>No watchlists available.</p>
+                            <div className="watchlist-placeholder" style={{ padding: '2.5rem 1.5rem', maxWidth: '520px', margin: '0 auto' }}>
+                                <div className="watchlist-placeholder-icon"><TrendingUp size={46} /></div>
+                                <h3 style={{ margin: '0.5rem 0', fontSize: '1.15rem', color: 'var(--color-text)' }}>
+                                    Build Your First Stock Watchlist
+                                </h3>
+                                <p style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--color-text-muted)', marginBottom: '1.15rem' }}>
+                                    A watchlist helps you follow companies you like and track their live prices every day — without investing any money yet.
+                                </p>
+                                <div style={{
+                                    textAlign: 'left',
+                                    background: 'var(--color-surface-alt)',
+                                    border: '1px solid var(--color-border)',
+                                    borderRadius: '10px',
+                                    padding: '0.9rem 1.1rem',
+                                    marginBottom: '1.25rem',
+                                    fontSize: '0.82rem',
+                                    lineHeight: 1.65,
+                                    color: 'var(--color-text-dim)'
+                                }}>
+                                    <div><strong style={{ color: 'var(--color-gold)' }}>Step 1:</strong> Click <strong>Create Your First Watchlist</strong> below and name it (e.g. &ldquo;My Top Picks&rdquo; or &ldquo;Long Term&rdquo;).</div>
+                                    <div><strong style={{ color: 'var(--color-gold)' }}>Step 2:</strong> Search any stock on the left box (e.g. &ldquo;Reliance&rdquo; or &ldquo;Tata&rdquo;) and add it to start watching live prices.</div>
+                                </div>
                                 <button
                                     type="button"
-                                    className="btn btn--primary btn--small"
+                                    className="btn btn--primary"
                                     onClick={() => setShowNewCategoryModal(true)}
-                                    style={{ marginTop: '14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
                                 >
-                                    + Create New Watchlist
+                                    + Create Your First Watchlist
                                 </button>
                             </div>
                         ) : activeSymbols.length === 0 ? (
-                            <div className="watchlist-placeholder">
-                                <div className="watchlist-placeholder-icon"><TrendingUp size={48} /></div>
-                                <p>No stocks in <strong>{activeCategory}</strong>.</p>
-                                <button
-                                    type="button"
-                                    className="btn btn--danger btn--small"
-                                    onClick={() => handleDeleteCategory(activeCategory)}
-                                    style={{ marginTop: '16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                                >
-                                    <Trash2 size={13} />
-                                    <span>Delete "{activeCategory}" Watchlist</span>
-                                </button>
+                            <div className="watchlist-placeholder" style={{ padding: '2.5rem 1.5rem', maxWidth: '500px', margin: '0 auto' }}>
+                                <div className="watchlist-placeholder-icon"><TrendingUp size={44} /></div>
+                                <h3 style={{ margin: '0.5rem 0', fontSize: '1.1rem', color: 'var(--color-text)' }}>
+                                    Add Your First Stock to &ldquo;{activeCategory}&rdquo;
+                                </h3>
+                                <p style={{ fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--color-text-muted)', marginBottom: '1.25rem' }}>
+                                    Use the search bar on the left to find any Indian company (like <strong>TCS</strong>, <strong>HDFCBANK</strong>, or <strong>RELIANCE</strong>) and click it to add into <strong>{activeCategory}</strong>.
+                                </p>
+                                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                                    <button
+                                        type="button"
+                                        className="btn btn--primary btn--small"
+                                        onClick={() => document.querySelector('.watchlist-search input')?.focus()}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                    >
+                                        <Search size={14} /> Search &amp; Add First Stock
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn--secondary btn--small"
+                                        onClick={() => handleDeleteCategory(activeCategory)}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                    >
+                                        <Trash2 size={13} />
+                                        <span>Delete Watchlist</span>
+                                    </button>
+                                </div>
                             </div>
                         ) : (
                             <div className="watchlist-table-container">
@@ -439,7 +490,7 @@ export default function Watchlist() {
                             <input
                                 type="text"
                                 className="form-input mb-4"
-                                placeholder="Enter watchlist name..."
+                                placeholder="e.g. My Top Picks, IT Stocks, Long Term..."
                                 value={newCategoryName}
                                 onChange={(e) => setNewCategoryName(e.target.value)}
                                 autoFocus

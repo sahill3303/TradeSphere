@@ -27,7 +27,7 @@ export default function ClientDetails() {
                 setClient(data.data);
                 setTrades(data.data.trades || []);
             })
-            .catch(() => setError('Client not found or could not be loaded.'))
+            .catch(() => setError('Account not found or could not be loaded.'))
             .finally(() => setLoading(false));
     }, [id]);
 
@@ -37,13 +37,13 @@ export default function ClientDetails() {
                 <Button variant="secondary" onClick={() => navigate('/clients')}>
                     ← Back
                 </Button>
-                <h2 className="page__title">Client Details</h2>
+                <h2 className="page__title">Account Details</h2>
             </div>
 
             {loading && (
                 <LoadingState 
-                    caption="Loading client profile & transaction allocations..." 
-                    subcaption="Retrieving investor history, capital deployment and active positions" 
+                    caption="Loading account profile &amp; trade allocations..." 
+                    subcaption="Retrieving Demat details, capital allocated, and linked trades" 
                     minHeight="280px"
                 />
             )}
@@ -52,16 +52,16 @@ export default function ClientDetails() {
             {client && (
                 <div style={{ display: 'grid', gap: 'var(--space-lg)' }}>
                     <Card className="detail-card" style={{ maxWidth: 520 }}>
-                        <h3 className="detail-card__title">Client Information</h3>
+                        <h3 className="detail-card__title">Account Information</h3>
                         <dl className="detail-list">
-                            <dt>Name</dt>
+                            <dt>Holder Name</dt>
                             <dd style={{ fontWeight: 600 }}>{client.name}</dd>
 
-                            <dt>Broker</dt>
+                            <dt>Demat Broker</dt>
                             <dd>{client.broker ?? '—'}</dd>
 
-                            <dt>Capital Invested</dt>
-                            <dd>₹{Number(client.capital_invested).toLocaleString()}</dd>
+                            <dt>Allocated Capital</dt>
+                            <dd>₹{Number(client.capital_invested).toLocaleString('en-IN')}</dd>
 
                             <dt>Status</dt>
                             <dd>
@@ -70,7 +70,7 @@ export default function ClientDetails() {
                                 </span>
                             </dd>
 
-                            <dt>Joined</dt>
+                            <dt>Started</dt>
                             <dd>
                                 {client.join_date
                                     ? new Date(client.join_date).toLocaleDateString('en-IN', {
@@ -93,7 +93,7 @@ export default function ClientDetails() {
                     <Card>
                         <h3 className="detail-card__title">Related Trades</h3>
                         {trades.length === 0 ? (
-                            <p className="placeholder-text">No trades associated with this client.</p>
+                            <p className="placeholder-text">No trades linked to this account yet.</p>
                         ) : (
                             <div className="table-responsive">
                                 <table className="data-table">

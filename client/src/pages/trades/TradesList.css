@@ -2,6 +2,41 @@
    TradesList.css — Lists (Tags), Bulk Selection & Modern Controls
 ────────────────────────────────────────────────────────── */
 
+@keyframes tradeCtaPulse {
+    0%, 100% {
+        box-shadow: 0 4px 16px rgba(212, 175, 55, 0.35), 0 0 0 0 rgba(212, 175, 55, 0.42);
+        transform: translateY(0);
+    }
+    50% {
+        box-shadow: 0 8px 24px rgba(212, 175, 55, 0.55), 0 0 0 8px rgba(212, 175, 55, 0);
+        transform: translateY(-1px);
+    }
+}
+
+.btn-trade-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0.78rem 1.65rem;
+    border-radius: 10px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    font-family: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    border: 1px solid rgba(212, 175, 55, 0.5);
+    background: linear-gradient(135deg, #d4af37 0%, #b8972e 100%);
+    color: #0b0e14 !important;
+    transition: filter 0.2s ease, transform 0.2s ease;
+    animation: tradeCtaPulse 2.3s ease-in-out infinite;
+}
+
+.btn-trade-cta:hover {
+    filter: brightness(1.08);
+    transform: translateY(-2px);
+}
+
 /* Selection Dot / Checkbox */
 .trade-select-btn {
     width: 20px;

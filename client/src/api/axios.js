@@ -34,7 +34,7 @@ api.interceptors.response.use(
             }
         } else if (error.response?.status === 403) {
             const data = error.response.data;
-            if (data?.code === 'SUBSCRIPTION_EXPIRED' || data?.message?.includes('expired') || data?.message?.includes('frozen')) {
+            if (data?.message?.includes('frozen') || data?.message?.includes('paused')) {
                 window.location.reload();
             }
         }

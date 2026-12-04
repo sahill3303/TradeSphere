@@ -74,9 +74,8 @@ function StockAnalysis() {
     const [error, setError] = useState('');
     const [liveQuote, setLiveQuote] = useState(null);
 
-    // Discovery / Landing state — split strictly into Trades & Watchlist
-    const [tradeQuickStocks, setTradeQuickStocks] = useState([]);
-    const [watchlistQuickStocks, setWatchlistQuickStocks] = useState([]);
+    // Discovery / Landing state — Watchlist stocks grouped by watchlist category
+    const [watchlistGroups, setWatchlistGroups] = useState([]);
     const [discoveryPrices, setDiscoveryPrices] = useState({});
     const [recentSymbols, setRecentSymbols] = useState(() => {
         try {
@@ -100,56 +99,41 @@ function StockAnalysis() {
     const [resultsView, setResultsView] = useState('quarterly');
     const [shareholdingView, setShareholdingView] = useState('quarterly');
 
-    // Load user's Trades (Live + Paper) and Watchlist symbols for Quick Research categories
+    // Load user's Watchlist symbols grouped by watchlist category
     useEffect(() => {
         let active = true;
-        Promise.allSettled([
-            api.get('/watchlist/ticker-symbols'),
-            api.get('/trades?status=OPEN'),
-            api.get('/paper-trades'),
-        ]).then(([wlRes, tradesRes, paperRes]) => {
-            if (!active) return;
+        api.get('/watchlist')
+            .then((wlRes) => {
+                if (!active) return;
+                const rows = wlRes.data?.data || [];
+                const groupMap = new Map();
+                const allSyms = new Set();
 
-            const tradesMap = new Map();
-            const addTradeItem = (rawSym, sourceLabel) => {
-                if (!rawSym) return;
-                const clean = String(rawSym).split(':').pop().trim().toUpperCase();
-                if (!clean || clean === 'NIFTY 50' || tradesMap.has(clean)) return;
-                tradesMap.set(clean, { symbol: clean, name: clean, source: sourceLabel });
-            };
-
-            if (tradesRes.status === 'fulfilled') {
-                const rows = tradesRes.value.data?.trades || [];
-                rows.filter(t => t.status === 'OPEN').forEach(t => addTradeItem(t.stock_name, 'Live Trade'));
-            }
-            if (paperRes.status === 'fulfilled') {
-                const rows = paperRes.value.data?.data || [];
-                rows.filter(t => t.status === 'OPEN').forEach(t => addTradeItem(t.stock_name, 'Paper Trade'));
-            }
-
-            const wlMap = new Map();
-            if (wlRes.status === 'fulfilled') {
-                const rows = wlRes.value.data?.data || [];
                 rows.forEach(w => {
                     if (!w?.symbol) return;
                     const clean = String(w.symbol).split(':').pop().trim().toUpperCase();
-                    if (!clean || clean === 'NIFTY 50' || wlMap.has(clean)) return;
-                    wlMap.set(clean, { symbol: clean, name: w.name || clean, source: w.category || 'Watchlist' });
+                    if (!clean || clean === 'NIFTY 50') return;
+                    const catName = (w.category || 'Watchlist').trim();
+                    if (!groupMap.has(catName)) {
+                        groupMap.set(catName, []);
+                    }
+                    const groupItems = groupMap.get(catName);
+                    if (!groupItems.some(item => item.symbol === clean)) {
+                        groupItems.push({ symbol: clean, name: w.name || clean, category: catName });
+                        allSyms.add(clean);
+                    }
                 });
-            }
 
-            const tList = Array.from(tradesMap.values());
-            const wList = Array.from(wlMap.values());
-            setTradeQuickStocks(tList);
-            setWatchlistQuickStocks(wList);
+                const groups = Array.from(groupMap.entries()).map(([name, items]) => ({ name, items }));
+                setWatchlistGroups(groups);
 
-            const allSyms = [...new Set([...tList.map(x => x.symbol), ...wList.map(x => x.symbol)])];
-            if (allSyms.length > 0) {
-                fetchBatchPricesCached(allSyms).then((pMap) => {
-                    if (active && pMap) setDiscoveryPrices(pMap);
-                });
-            }
-        });
+                if (allSyms.size > 0) {
+                    fetchBatchPricesCached(Array.from(allSyms)).then((pMap) => {
+                        if (active && pMap) setDiscoveryPrices(pMap);
+                    });
+                }
+            })
+            .catch(() => {});
 
         return () => { active = false; };
     }, []);
@@ -402,180 +386,81 @@ function StockAnalysis() {
                 </div>
             )}
 
-            {/* Empty / Discovery Landing State — Strictly Recently Searched + Quick Research (Trades & Watchlist) */}
+            {/* Empty / Discovery Landing State — Strictly Quick Research by Watchlist */}
             {!data && !loading && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-                    {/* 1. Recently Searched */}
-                    {recentSymbols.length > 0 && (
-                        <div className="card" style={{ padding: 'var(--space-md) var(--space-lg)' }}>
-                            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', marginBottom: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <Clock size={14} color="var(--color-gold)" /> Recently Searched
-                            </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
-                                {recentSymbols.map((item) => (
-                                    <button
-                                        key={item.symbol}
-                                        type="button"
-                                        onClick={() => triggerSearch(item.symbol)}
-                                        style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '8px',
-                                            padding: '0.5rem 0.9rem',
-                                            background: 'var(--color-surface-alt)',
-                                            border: '1px solid var(--color-border)',
-                                            borderRadius: '8px',
-                                            color: 'var(--color-text)',
-                                            fontSize: '0.84rem',
-                                            fontWeight: 600,
-                                            cursor: 'pointer',
-                                            transition: 'border-color 0.15s',
-                                        }}
-                                        onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
-                                        onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
-                                    >
-                                        <StockLogo symbol={item.symbol} size={20} />
-                                        <span>{item.symbol}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* 2. Quick Research — Two Categories: Trades & Watchlist */}
                     <div className="card" style={{ padding: 'var(--space-lg)', display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.75rem' }}>
                             <span style={{ fontSize: '0.88rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                                <Sparkles size={16} color="var(--color-gold)" /> Quick Research
+                                <Sparkles size={16} color="var(--color-gold)" /> Quick Research — Your Watchlists
                             </span>
-                            <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)' }}>Click any stock to open chart & institutional analysis</span>
+                            <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)' }}>Click any watchlist stock to view its price chart, profits &amp; ratios</span>
                         </div>
 
-                        {/* Category A: Trades */}
-                        <div>
-                            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-gold)', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <Briefcase size={14} /> Trades ({tradeQuickStocks.length})
+                        {watchlistGroups.length === 0 ? (
+                            <div style={{ padding: '1.25rem 1.15rem', background: 'var(--color-surface-alt)', borderRadius: '10px', border: '1px dashed var(--color-border)', fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.55 }}>
+                                You have no stocks in your Watchlist yet. Use the search box above (e.g. type <strong>Reliance</strong> or <strong>TCS</strong>) to research any company right away, or save stocks in <strong>Watchlist</strong> to see them grouped here.
                             </div>
-                            {tradeQuickStocks.length === 0 ? (
-                                <div style={{ padding: '0.85rem 1rem', background: 'var(--color-surface-alt)', borderRadius: '8px', border: '1px dashed var(--color-border)', fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>
-                                    No open trades or paper trades found.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
-                                    {tradeQuickStocks.map((st) => {
-                                        const q = discoveryPrices[st.symbol];
-                                        const pct = q?.percentChange != null ? Number(q.percentChange) : null;
-                                        const isPos = (pct ?? 0) >= 0;
-                                        return (
-                                            <button
-                                                key={`tr-${st.symbol}`}
-                                                type="button"
-                                                onClick={() => triggerSearch(st.symbol)}
-                                                style={{
-                                                    textAlign: 'left',
-                                                    padding: '0.85rem',
-                                                    background: 'var(--color-surface-alt)',
-                                                    border: '1px solid var(--color-border)',
-                                                    borderRadius: '10px',
-                                                    cursor: 'pointer',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    gap: '0.6rem',
-                                                    transition: 'border-color 0.15s',
-                                                }}
-                                                onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
-                                                onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
-                                            >
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
-                                                    <StockLogo symbol={st.symbol} size={32} />
-                                                    <div style={{ minWidth: 0 }}>
-                                                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                            {st.symbol}
-                                                        </div>
-                                                        <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)' }}>{st.source}</div>
-                                                    </div>
-                                                </div>
-                                                {q?.price && (
-                                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
-                                                        {pct != null && (
-                                                            <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
-                                                                {isPos ? '+' : ''}{pct.toFixed(2)}%
+                        ) : (
+                            watchlistGroups.map((group) => (
+                                <div key={group.name}>
+                                    <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#38bdf8', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <Bookmark size={14} /> {group.name} ({group.items.length})
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
+                                        {group.items.map((st) => {
+                                            const q = discoveryPrices[st.symbol];
+                                            const pct = q?.percentChange != null ? Number(q.percentChange) : null;
+                                            const isPos = (pct ?? 0) >= 0;
+                                            return (
+                                                <button
+                                                    key={`wl-${group.name}-${st.symbol}`}
+                                                    type="button"
+                                                    onClick={() => triggerSearch(st.symbol)}
+                                                    style={{
+                                                        textAlign: 'left',
+                                                        padding: '0.85rem',
+                                                        background: 'var(--color-surface-alt)',
+                                                        border: '1px solid var(--color-border)',
+                                                        borderRadius: '10px',
+                                                        cursor: 'pointer',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'space-between',
+                                                        gap: '0.6rem',
+                                                        transition: 'border-color 0.15s',
+                                                    }}
+                                                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#38bdf8'; }}
+                                                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+                                                >
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                                        <StockLogo symbol={st.symbol} size={32} />
+                                                        <div style={{ minWidth: 0 }}>
+                                                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                {st.symbol}
                                                             </div>
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Category B: Watchlist */}
-                        <div>
-                            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#38bdf8', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <Bookmark size={14} /> Watchlist ({watchlistQuickStocks.length})
-                            </div>
-                            {watchlistQuickStocks.length === 0 ? (
-                                <div style={{ padding: '0.85rem 1rem', background: 'var(--color-surface-alt)', borderRadius: '8px', border: '1px dashed var(--color-border)', fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>
-                                    No stocks added to your Watchlist yet.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
-                                    {watchlistQuickStocks.map((st) => {
-                                        const q = discoveryPrices[st.symbol];
-                                        const pct = q?.percentChange != null ? Number(q.percentChange) : null;
-                                        const isPos = (pct ?? 0) >= 0;
-                                        return (
-                                            <button
-                                                key={`wl-${st.symbol}`}
-                                                type="button"
-                                                onClick={() => triggerSearch(st.symbol)}
-                                                style={{
-                                                    textAlign: 'left',
-                                                    padding: '0.85rem',
-                                                    background: 'var(--color-surface-alt)',
-                                                    border: '1px solid var(--color-border)',
-                                                    borderRadius: '10px',
-                                                    cursor: 'pointer',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    gap: '0.6rem',
-                                                    transition: 'border-color 0.15s',
-                                                }}
-                                                onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#38bdf8'; }}
-                                                onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
-                                            >
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
-                                                    <StockLogo symbol={st.symbol} size={32} />
-                                                    <div style={{ minWidth: 0 }}>
-                                                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                            {st.symbol}
-                                                        </div>
-                                                        <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                            {st.source}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                {q?.price && (
-                                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
-                                                        {pct != null && (
-                                                            <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
-                                                                {isPos ? '+' : ''}{pct.toFixed(2)}%
+                                                            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                {st.name !== st.symbol ? st.name : group.name}
                                                             </div>
-                                                        )}
+                                                        </div>
                                                     </div>
-                                                )}
-                                            </button>
-                                        );
-                                    })}
+                                                    {q?.price && (
+                                                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                                            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
+                                                            {pct != null && (
+                                                                <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
+                                                                    {isPos ? '+' : ''}{pct.toFixed(2)}%
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
-                            )}
-                        </div>
+                            ))
+                        )}
                     </div>
                 </div>
             )}

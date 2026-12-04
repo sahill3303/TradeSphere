@@ -1552,30 +1552,65 @@ export default function TradesList() {
                         />
                     )
                 ) : filteredTrades.length === 0 ? (
-                    <div className="empty-state-box">
-                        <div className="empty-state-icon">
-                            {activeTab === 'CLOSED' ? <ScrollText size={42} /> : activeTab === 'DELETED' ? <Trash2 size={42} /> : <Target size={42} />}
-                        </div>
-                        <h4>
-                            {activeTab === 'CLOSED'
-                                ? 'No Historical Closed Trades Logged'
-                                : activeTab === 'DELETED'
-                                    ? 'Trash is Empty'
-                                    : 'No Active Trading Setups Found'}
-                        </h4>
-                        <p>
-                            {activeTab === 'CLOSED'
-                                ? 'When you exit trading positions, they will be archived here in your historical trade log with final realized return.'
-                                : activeTab === 'DELETED'
-                                    ? 'Deleted trades will appear here for restoration or permanent removal.'
-                                    : 'Track intraday, swing, or MTF setups. Click "+ Open Trade" above to log a new position.'}
-                        </p>
-                        {activeTab !== 'CLOSED' && activeTab !== 'DELETED' && (
-                            <button className="btn-primary" onClick={() => navigate('/trades/open')}>
-                                <Plus size={16} /> Open Your First Trade
-                            </button>
-                        )}
-                    </div>
+                    (() => {
+                        const isFirstTimeUser = !trades.some(t => !isInvestment(t));
+                        return (
+                            <div className="empty-state-box">
+                                <div className="empty-state-icon">
+                                    {activeTab === 'CLOSED' ? <ScrollText size={42} /> : activeTab === 'DELETED' ? <Trash2 size={42} /> : <Target size={42} />}
+                                </div>
+                                <h4>
+                                    {activeTab === 'CLOSED'
+                                        ? 'No Closed Trades Recorded Yet'
+                                        : activeTab === 'DELETED'
+                                            ? 'Trash is Empty'
+                                            : isFirstTimeUser
+                                                ? 'Open Your First Trade'
+                                                : 'No Active Trades Right Now'}
+                                </h4>
+                                {activeTab === 'CLOSED' ? (
+                                    <p>When you exit your real trades, they automatically move here with final profit, loss %, and holding period.</p>
+                                ) : activeTab === 'DELETED' ? (
+                                    <p>Deleted trades appear here so you can restore or permanently remove them.</p>
+                                ) : isFirstTimeUser ? (
+                                    <div style={{ maxWidth: '520px', margin: '0 auto 1.5rem auto' }}>
+                                        <p style={{ marginBottom: '0.9rem' }}>
+                                            Track stocks you buy or sell in your real Demat account. We automatically calculate your profit, target goal, and safety stop-loss.
+                                        </p>
+                                        <div style={{
+                                            display: 'grid',
+                                            gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                                            gap: '0.6rem',
+                                            textAlign: 'left',
+                                            background: 'var(--color-surface-alt)',
+                                            border: '1px solid var(--color-border)',
+                                            borderRadius: '10px',
+                                            padding: '0.85rem 1rem',
+                                            fontSize: '0.78rem',
+                                            lineHeight: 1.45,
+                                            color: 'var(--color-text-muted)'
+                                        }}>
+                                            <div><strong style={{ color: 'var(--color-gold)' }}>Intraday:</strong> Buy &amp; sell within the same day.</div>
+                                            <div><strong style={{ color: 'var(--color-gold)' }}>Swing:</strong> Hold a stock for a few days to weeks.</div>
+                                            <div><strong style={{ color: 'var(--color-gold)' }}>MTF:</strong> Pay partial cash &amp; hold with broker margin.</div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p>Your active trade desk is clear — view past results in Historical Journal Log or log a new setup below.</p>
+                                )}
+                                {activeTab !== 'CLOSED' && activeTab !== 'DELETED' && (
+                                    <button
+                                        type="button"
+                                        className="btn-trade-cta"
+                                        onClick={() => navigate('/trades/open')}
+                                    >
+                                        <Plus size={18} strokeWidth={2.5} />
+                                        <span>{isFirstTimeUser ? 'Open Your First Trade' : 'Open a Trade'}</span>
+                                    </button>
+                                )}
+                            </div>
+                        );
+                    })()
                 ) : portfolioViewMode === 'cards' ? (
                     /* Cards Breakdown View across all sections */
                     <div className="portfolio-grid">

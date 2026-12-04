@@ -14,13 +14,13 @@ export default function AboutApp() {
 
                 {/* Hero */}
                 <header className="about-hero">
-                    <div className="about-hero__badge">TradeSphere v2.4</div>
+                    <div className="about-hero__badge">TradeSphere v2.4 — Free Forever</div>
                     <h1 className="about-hero__title">
-                        Your Complete <span className="text-gold">Trading Ecosystem</span>
+                        Your Complete <span className="text-gold">Trading &amp; Investing Workspace</span>
                     </h1>
                     <p className="about-hero__desc">
-                        A premium, all-in-one platform designed for traders, consultants, and portfolio managers 
-                        who demand precision, speed, and clarity.
+                        A clean, free all-in-one platform designed for everyday investors, beginners, and active traders 
+                        to research companies, practice risk-free, and track real trades with clarity.
                     </p>
                 </header>
 
@@ -31,50 +31,44 @@ export default function AboutApp() {
                         <div className="about-feature-card">
                             <div className="about-feature-card__top">
                                 <span className="about-feature-card__icon"><TrendingUp size={24} /></span>
-                                <span className="about-elite-tag"><Sparkles size={12} style={{ display: 'inline', marginRight: '4px' }} /> ELITE</span>
                             </div>
                             <h3>Live Market Dashboard</h3>
-                            <p>Real-time CMP tracking for NIFTY 50, SENSEX, DOW JONES & NASDAQ with auto-refresh every 30 seconds.</p>
+                            <p>Real-time market overview for NIFTY 50, SENSEX, BANK NIFTY, and your trade performance in one clear view.</p>
                         </div>
                         <div className="about-feature-card">
                             <div className="about-feature-card__top">
                                 <span className="about-feature-card__icon"><Users size={24} /></span>
-                                <span className="about-elite-tag"><Sparkles size={12} style={{ display: 'inline', marginRight: '4px' }} /> ELITE</span>
                             </div>
-                            <h3>Client Management</h3>
-                            <p>Add, edit, and track multiple clients. Monitor capital invested, active status, and individual P&L per client.</p>
+                            <h3>Accounts &amp; Demat Portfolios</h3>
+                            <p>Add your own Demat account &amp; capital, or manage portfolios for your brother, family members, or clients.</p>
                         </div>
                         <div className="about-feature-card">
                             <div className="about-feature-card__top">
                                 <span className="about-feature-card__icon"><TrendingUp size={24} /></span>
-                                <span className="about-elite-tag"><Sparkles size={12} style={{ display: 'inline', marginRight: '4px' }} /> ELITE</span>
                             </div>
                             <h3>Trade Tracking</h3>
-                            <p>Log LONG/SHORT trades with entry & exit prices, quantities, and automated profit/loss calculations.</p>
+                            <p>Log BUY/SELL trades with entry &amp; exit prices, quantities, and automated profit/loss calculations.</p>
                         </div>
                         <div className="about-feature-card">
                             <div className="about-feature-card__top">
                                 <span className="about-feature-card__icon"><Newspaper size={24} /></span>
-                                <span className="about-elite-tag"><Sparkles size={12} style={{ display: 'inline', marginRight: '4px' }} /> ELITE</span>
                             </div>
                             <h3>Market Intelligence</h3>
-                            <p>AI-powered daily market news, sentiment analysis, and curated insights from top financial sources.</p>
+                            <p>Daily market news, plain-English sentiment insights, and key stock updates curated in one place.</p>
                         </div>
                         <div className="about-feature-card">
                             <div className="about-feature-card__top">
                                 <span className="about-feature-card__icon"><ClipboardList size={24} /></span>
-                                <span className="about-elite-tag"><Sparkles size={12} style={{ display: 'inline', marginRight: '4px' }} /> ELITE</span>
                             </div>
-                            <h3>Watchlist</h3>
-                            <p>Track your favourite stocks with live prices via Screener.in integration. Never miss a move.</p>
+                            <h3>Custom Watchlists</h3>
+                            <p>Create your own stock lists and follow live market prices without risking a single rupee.</p>
                         </div>
                         <div className="about-feature-card">
                             <div className="about-feature-card__top">
                                 <span className="about-feature-card__icon"><PenTool size={24} /></span>
-                                <span className="about-elite-tag"><Sparkles size={12} style={{ display: 'inline', marginRight: '4px' }} /> ELITE</span>
                             </div>
                             <h3>Trading Journal</h3>
-                            <p>Maintain personal notes, trade rationale, and strategy logs in a secure private journal.</p>
+                            <p>Write down why you bought or sold a stock and build disciplined investing habits over time.</p>
                         </div>
                     </div>
                 </section>
@@ -86,15 +80,15 @@ export default function AboutApp() {
                         <div className="about-step">
                             <div className="about-step__number">1</div>
                             <div>
-                                <h4>Register & Set Up</h4>
-                                <p>Create your account, choose your accent color, and pick which features you need.</p>
+                                <h4>Create Your Free Account</h4>
+                                <p>Sign up, pick your theme &amp; accent color, and jump straight into your workspace.</p>
                             </div>
                         </div>
                         <div className="about-step">
                             <div className="about-step__number">2</div>
                             <div>
-                                <h4>Add Your Clients</h4>
-                                <p>Go to Clients → Add Client. Enter their name, broker, capital invested, and join date.</p>
+                                <h4>Add Your Demat Account</h4>
+                                <p>Go to Your Accounts → Add Account. Enter your name, Demat broker (Zerodha, Groww, etc.), and capital.</p>
                             </div>
                         </div>
                         <div className="about-step">
