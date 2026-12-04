@@ -79,10 +79,6 @@ export default function Dashboard() {
     const [tradesLoading, setTradesLoading] = useState(true);
     const [tradesError, setTradesError] = useState(null);
 
-    const [clientActivity, setClientActivity] = useState([]);
-    const [activityLoading, setActivityLoading] = useState(true);
-    const [activityError, setActivityError] = useState(null);
-
     const [monthlyPerformance, setMonthlyPerformance] = useState([]);
     const [monthlyLoading, setMonthlyLoading] = useState(true);
     const [monthlyError, setMonthlyError] = useState(null);
@@ -114,11 +110,6 @@ export default function Dashboard() {
             .then(res => setRecentTrades(res.data))
             .catch(() => setTradesError('Failed to load recent trades.'))
             .finally(() => setTradesLoading(false));
-
-        api.get('/clients/client-activity')
-            .then(res => setClientActivity(res.data))
-            .catch(() => setActivityError('Failed to load activity.'))
-            .finally(() => setActivityLoading(false));
 
         api.get('/dashboard/monthly-performance')
             .then(res => setMonthlyPerformance(res.data))
@@ -937,9 +928,9 @@ export default function Dashboard() {
             {/* Daily Market News / Sentiment (Market Intelligence in between) */}
             {!loading && !error && summary && !isBlankState && (optionalFeatures?.marketIntelligence ?? true) && <DailyNews />}
 
-            {/* ── Sections Grid ── */}
+            {/* ── Recent Trades Section (Full Width) ── */}
             {!loading && !error && summary && !isBlankState && (
-                <div className="dashboard-sections">
+                <div className="dashboard-sections" style={{ gridTemplateColumns: '1fr' }}>
                     {/* Recent Trades */}
                     <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
                         <div style={{
@@ -1031,68 +1022,6 @@ export default function Dashboard() {
                                                 </tr>
                                             );
                                         })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Client Activity */}
-                    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-                        <div style={{
-                            padding: 'var(--space-md) var(--space-lg)',
-                            borderBottom: '1px solid var(--color-border)',
-                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                        }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '0.95rem', fontWeight: 600, margin: 0, color: 'var(--color-text)' }}>
-                                    Your Accounts
-                                </h3>
-                                <span style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', background: 'var(--color-surface-alt)', padding: '0.15rem 0.5rem', borderRadius: 'var(--radius-full)', border: '1px solid var(--color-border)' }}>
-                                    Latest 5
-                                </span>
-                            </div>
-                            <button className="section-header-link" onClick={() => navigate('/clients')}>
-                                Manage Accounts →
-                            </button>
-                        </div>
-
-                        {activityLoading && (
-                            <TableSkeleton rows={4} cols={3} caption="Loading your Demat accounts..." subcaption="Fetching linked account balances and statuses" />
-                        )}
-                        {activityError && <p className="form-error" style={{ padding: 'var(--space-lg)' }}>{activityError}</p>}
-                        {!activityLoading && !activityError && clientActivity.length === 0 && (
-                            <p className="placeholder-text">No accounts added yet.</p>
-                        )}
-
-                        {!activityLoading && !activityError && clientActivity.length > 0 && (
-                            <div className="table-container">
-                                <table className="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th style={{ width: '40%' }}>Account</th>
-                                            <th style={{ width: '40%' }}>Capital</th>
-                                            <th style={{ width: '20%', textAlign: 'center' }}>Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {clientActivity.map(c => (
-                                            <tr key={c.client_id}>
-                                                <td style={{ fontWeight: 600, fontSize: '0.8rem' }}>{c.name.split(' ')[0]}</td>
-                                                <td style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>{fmtLakhsPlain(c.capital_invested)}</td>
-                                                <td style={{ textAlign: 'center' }}>
-                                                    <div style={{
-                                                        width: '10px',
-                                                        height: '10px',
-                                                        borderRadius: '50%',
-                                                        display: 'inline-block',
-                                                        background: c.status === 'ACTIVE' ? 'var(--color-success)' :
-                                                            c.status === 'INACTIVE' ? 'var(--color-danger)' :
-                                                                'var(--color-warning)'
-                                                    }} title={c.status} />
-                                                </td>
-                                            </tr>
-                                        ))}
                                     </tbody>
                                 </table>
                             </div>
