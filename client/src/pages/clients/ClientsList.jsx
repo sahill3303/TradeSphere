@@ -42,10 +42,11 @@ function fmtLakhs(val) {
 function validate(form) {
     const errors = {};
     if (!form.name.trim()) errors.name = 'Account holder name is required.';
-    if (!form.capital_invested) errors.capital_invested = 'Capital amount is required.';
-    else if (isNaN(form.capital_invested) || Number(form.capital_invested) < 0)
+    if (form.capital_invested === '' || form.capital_invested === null || form.capital_invested === undefined) {
+        errors.capital_invested = 'Capital amount is required.';
+    } else if (isNaN(form.capital_invested) || Number(form.capital_invested) < 0) {
         errors.capital_invested = 'Must be a valid positive number.';
-    if (!form.join_date) errors.join_date = 'Start date is required.';
+    }
     return errors;
 }
 
