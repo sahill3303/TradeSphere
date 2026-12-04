@@ -629,7 +629,7 @@ export default function Watchlist() {
                                                         <button
                                                             type="button"
                                                             className="watchlist-trade-btn"
-                                                            onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}`)}
+                                                            onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}&from=watchlist`)}
                                                             title={`Open trade with ${ticker}`}
                                                         >
                                                             <Rocket size={12} /> Trade

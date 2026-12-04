@@ -3,10 +3,15 @@ import { ArrowUpRight, ArrowDownRight, Target, Scale, Award } from 'lucide-react
 export default function Profitability({ summary }) {
     if (!summary) return null;
 
-    const { totalTrades, wins, losses, winRate, avgWin, avgLoss, profitFactor } = summary;
+    const { wins, losses, avgWin, avgLoss, profitFactor } = summary;
     const safeWins = Number(wins) || 0;
     const safeLosses = Number(losses) || 0;
     const totalClosed = safeWins + safeLosses;
+
+    // Reward : Risk (Payoff Ratio) = Avg Win / |Avg Loss|
+    const absAvgWin = Math.abs(Number(avgWin) || 0);
+    const absAvgLoss = Math.abs(Number(avgLoss) || 0);
+    const payoffRatio = absAvgLoss > 0 && absAvgWin > 0 ? absAvgWin / absAvgLoss : null;
 
     // Semi-circle gauge calculations
     const winPct = totalClosed > 0 ? (safeWins / totalClosed) * 100 : 0;
@@ -134,7 +139,7 @@ export default function Profitability({ summary }) {
 
             {/* Ratio Cards Grid */}
             <div className="ratio-cards-grid">
-                {/* Average Win */}
+                {/* Average Profit (Per Win) */}
                 <div className="card ratio-metric-card ratio-metric-card--win">
                     <div className="ratio-metric-card__header">
                         <div className="ratio-metric-icon ratio-metric-icon--win">
@@ -147,24 +152,7 @@ export default function Profitability({ summary }) {
                         <div className="ratio-metric-value text-success">
                             +₹{Number(avgWin || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                         </div>
-                        <span className="ratio-metric-sub">Average profit per win trade</span>
-                    </div>
-                </div>
-
-                {/* Win Ratio */}
-                <div className="card ratio-metric-card ratio-metric-card--ratio">
-                    <div className="ratio-metric-card__header">
-                        <div className="ratio-metric-icon ratio-metric-icon--ratio">
-                            <Target size={18} strokeWidth={2.5} />
-                        </div>
-                        <span className="ratio-metric-tag ratio-metric-tag--ratio">Efficiency</span>
-                    </div>
-                    <div className="ratio-metric-card__body">
-                        <span className="ratio-metric-label">Win Ratio</span>
-                        <div className="ratio-metric-value text-gold">
-                            {winRate != null ? `${winRate}%` : '0%'}
-                        </div>
-                        <span className="ratio-metric-sub">Success frequency on closed trades</span>
+                        <span className="ratio-metric-sub">Average profit earned per winning trade</span>
                     </div>
                 </div>
 
@@ -174,14 +162,35 @@ export default function Profitability({ summary }) {
                         <div className="ratio-metric-icon ratio-metric-icon--loss">
                             <ArrowDownRight size={18} strokeWidth={2.5} />
                         </div>
-                        <span className="ratio-metric-tag ratio-metric-tag--loss">Risk Controlled</span>
+                        <span className="ratio-metric-tag ratio-metric-tag--loss">Risk Control</span>
                     </div>
                     <div className="ratio-metric-card__body">
                         <span className="ratio-metric-label">Average Loss</span>
                         <div className="ratio-metric-value text-danger">
                             -₹{Number(Math.abs(avgLoss || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                         </div>
-                        <span className="ratio-metric-sub">Average drawdown per stopped trade</span>
+                        <span className="ratio-metric-sub">Average drawdown per losing trade</span>
+                    </div>
+                </div>
+
+                {/* Reward : Risk Payoff Ratio */}
+                <div className="card ratio-metric-card ratio-metric-card--ratio">
+                    <div className="ratio-metric-card__header">
+                        <div className="ratio-metric-icon ratio-metric-icon--ratio">
+                            <Target size={18} strokeWidth={2.5} />
+                        </div>
+                        <span className="ratio-metric-tag ratio-metric-tag--ratio">Reward : Risk</span>
+                    </div>
+                    <div className="ratio-metric-card__body">
+                        <span className="ratio-metric-label">Payoff Ratio</span>
+                        <div className="ratio-metric-value text-gold">
+                            {payoffRatio !== null ? `${payoffRatio.toFixed(2)} : 1` : (absAvgWin > 0 ? 'All Wins' : '—')}
+                        </div>
+                        <span className="ratio-metric-sub">
+                            {payoffRatio !== null
+                                ? `₹${payoffRatio.toFixed(2)} earned for every ₹1 lost`
+                                : 'Compares avg profit against avg loss'}
+                        </span>
                     </div>
                 </div>
 
@@ -200,7 +209,7 @@ export default function Profitability({ summary }) {
                         <div className="ratio-metric-value" style={{ color: (profitFactor ?? 0) >= 1 ? 'var(--color-success)' : 'var(--color-danger)' }}>
                             {profitFactor == null ? '—' : profitFactor === Infinity ? '∞' : profitFactor}
                         </div>
-                        <span className="ratio-metric-sub">Gross profit / Gross loss ratio</span>
+                        <span className="ratio-metric-sub">Total gross profit ÷ total gross loss</span>
                     </div>
                 </div>
             </div>

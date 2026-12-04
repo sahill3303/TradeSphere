@@ -170,8 +170,7 @@ export default function OpenTrade() {
         const symParam = searchParams.get('symbol');
         return symParam ? symParam.trim().toUpperCase().replace(/^[A-Z]+:/, '') : '';
     });
-    const [showChartPreview, setShowChartPreview] = useState(true);
-    const chartPreviewTimeout = useRef(null);
+    const [showChartPreview, setShowChartPreview] = useState(false);
 
     // Dynamic Strategies Management (Add / Remove)
     const [strategies, setStrategies] = useState(() => {
@@ -255,6 +254,18 @@ export default function OpenTrade() {
             const cleanSym = symParam.trim().toUpperCase().replace(/^[A-Z]+:/, '');
             setForm(prev => ({ ...prev, stock_name: cleanSym }));
             setPreviewSymbol(cleanSym);
+            api.get(`/watchlist/prices?symbols=${cleanSym}`)
+                .then(({ data }) => {
+                    if (data?.success && data?.data?.[cleanSym]) {
+                        const liveP = typeof data.data[cleanSym] === 'object' ? data.data[cleanSym].price : data.data[cleanSym];
+                        if (liveP && !isNaN(liveP)) {
+                            const priceFormatted = Number(liveP).toFixed(2);
+                            setLiveQuotePrice(priceFormatted);
+                            setForm(prev => ({ ...prev, entry_price: prev.entry_price || priceFormatted }));
+                        }
+                    }
+                })
+                .catch(() => {});
         }
     }, [searchParams]);
 
@@ -303,25 +314,18 @@ export default function OpenTrade() {
     function handleStockInput(e) {
         const value = e.target.value;
         setForm(prev => ({ ...prev, stock_name: value }));
+        setLiveQuotePrice(null);
+        setPreviewSymbol('');
+        setShowChartPreview(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
         if (stockSearchTimeout.current) clearTimeout(stockSearchTimeout.current);
-        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
 
         const trimmed = value.trim().toUpperCase();
         if (trimmed.length < 2) {
             setStockSuggestions([]);
             setShowSuggestions(false);
-            setPreviewSymbol('');
             return;
-        }
-
-        if (trimmed.length >= 3) {
-            chartPreviewTimeout.current = setTimeout(() => {
-                setPreviewSymbol(trimmed);
-            }, 650);
-        } else {
-            setPreviewSymbol('');
         }
 
         stockSearchTimeout.current = setTimeout(async () => {
@@ -347,15 +351,15 @@ export default function OpenTrade() {
     }
 
     async function handleSelectStock(suggestion) {
-        const cleanSymbol = suggestion.symbol ? suggestion.symbol.replace(/^[A-Z]+:/, '') : (suggestion.ticker || suggestion.name);
-        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
+        const cleanSymbol = (suggestion.symbol ? suggestion.symbol.replace(/^[A-Z]+:/, '') : (suggestion.ticker || suggestion.name)).trim().toUpperCase();
         setForm(prev => ({ ...prev, stock_name: cleanSymbol }));
-        setPreviewSymbol(String(cleanSymbol || '').toUpperCase());
         setStockSuggestions([]);
         setShowSuggestions(false);
+        setPreviewSymbol('');
+        setShowChartPreview(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
-        // Auto-fetch latest live quote to auto-populate entry price
+        // Fetch latest live quote first; reveal Chart Overview bar only once stock is fetched
         try {
             const { data } = await api.get(`/watchlist/prices?symbols=${cleanSymbol}`);
             if (data?.success && data?.data?.[cleanSymbol]) {
@@ -364,7 +368,26 @@ export default function OpenTrade() {
                     const priceFormatted = Number(liveP).toFixed(2);
                     setLiveQuotePrice(priceFormatted);
                     setForm(prev => ({ ...prev, stock_name: cleanSymbol, entry_price: priceFormatted }));
+                    setPreviewSymbol(cleanSymbol);
                     if (errors.entry_price) setErrors(prev => ({ ...prev, entry_price: '' }));
+                }
+            }
+        } catch (_) {}
+    }
+
+    async function handleStockBlur() {
+        const clean = String(form.stock_name || '').trim().toUpperCase().replace(/^[A-Z]+:/, '');
+        if (clean.length < 2 || clean === previewSymbol) return;
+        // Verify full symbol against live market quote before enabling chart
+        try {
+            const { data } = await api.get(`/watchlist/prices?symbols=${clean}`);
+            if (data?.success && data?.data?.[clean]) {
+                const liveP = typeof data.data[clean] === 'object' ? data.data[clean].price : data.data[clean];
+                if (liveP && !isNaN(liveP)) {
+                    const priceFormatted = Number(liveP).toFixed(2);
+                    setLiveQuotePrice(priceFormatted);
+                    setForm(prev => ({ ...prev, stock_name: clean, entry_price: prev.entry_price || priceFormatted }));
+                    setPreviewSymbol(clean);
                 }
             }
         } catch (_) {}
@@ -468,14 +491,18 @@ export default function OpenTrade() {
 
     const isLongTerm = form.trade_type === 'LONG TERM';
     const hasSelectedMode = Boolean(form.trade_type);
-    const fromPortfolio = searchParams.get('from') === 'portfolio' || isLongTerm;
+    const fromParam = searchParams.get('from');
+    const fromPortfolio = fromParam === 'portfolio' || isLongTerm;
+    const backDestination = fromParam === 'watchlist'
+        ? '/watchlist'
+        : (fromPortfolio ? '/portfolio' : '/trades');
 
     return (
         <div className="page open-trade-container">
             {/* Top Header */}
             <div className="open-trade-header">
                 <div className="open-trade-header__left">
-                    <Button variant="secondary" onClick={() => navigate(fromPortfolio ? '/portfolio' : '/trades')}>
+                    <Button variant="secondary" onClick={() => navigate(backDestination)}>
                         <ArrowLeft size={16} style={{ marginRight: '6px' }} /> Back
                     </Button>
                     <div className="open-trade-header__titles">
@@ -663,6 +690,7 @@ export default function OpenTrade() {
                                             type="text"
                                             value={form.stock_name}
                                             onChange={handleStockInput}
+                                            onBlur={handleStockBlur}
                                             onFocus={() => stockSuggestions.length > 0 && setShowSuggestions(true)}
                                             placeholder="Search e.g. RELIANCE, TATAMOTORS..."
                                             autoComplete="off"
@@ -1429,7 +1457,7 @@ export default function OpenTrade() {
                                     <Button
                                         type="button"
                                         variant="secondary"
-                                        onClick={() => navigate(fromPortfolio ? '/portfolio' : '/trades')}
+                                        onClick={() => navigate(backDestination)}
                                         disabled={submitting}
                                         style={{ width: '100%' }}
                                     >

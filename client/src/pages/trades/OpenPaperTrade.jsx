@@ -73,9 +73,8 @@ export default function OpenPaperTrade() {
     const [isSearchingStock, setIsSearchingStock] = useState(false);
     const [showSuggestions, setShowSuggestions] = useState(false);
     const [previewSymbol, setPreviewSymbol] = useState('');
-    const [showChartPreview, setShowChartPreview] = useState(true);
+    const [showChartPreview, setShowChartPreview] = useState(false);
     const stockSearchTimeout = useRef(null);
-    const chartPreviewTimeout = useRef(null);
     const stockInputRef = useRef(null);
     const suggestionsRef = useRef(null);
 
@@ -203,25 +202,17 @@ export default function OpenPaperTrade() {
     const handleStockInput = async (e) => {
         const value = e.target.value;
         setOrderForm(prev => ({ ...prev, stock_name: value }));
+        setPreviewSymbol('');
+        setShowChartPreview(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
         if (stockSearchTimeout.current) clearTimeout(stockSearchTimeout.current);
-        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
 
         const trimmed = value.trim().toUpperCase();
         if (trimmed.length < 2) {
             setStockSuggestions([]);
             setShowSuggestions(false);
-            setPreviewSymbol('');
             return;
-        }
-
-        if (trimmed.length >= 3) {
-            chartPreviewTimeout.current = setTimeout(() => {
-                setPreviewSymbol(trimmed);
-            }, 650);
-        } else {
-            setPreviewSymbol('');
         }
 
         stockSearchTimeout.current = setTimeout(async () => {
@@ -247,21 +238,37 @@ export default function OpenPaperTrade() {
     };
 
     const handleSelectStock = async (sym) => {
-        const cleanSym = sym.symbol ? sym.symbol.replace(/^[A-Z]+:/, '') : (sym.ticker || sym.name || sym);
-        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
+        const cleanSym = (sym.symbol ? sym.symbol.replace(/^[A-Z]+:/, '') : (sym.ticker || sym.name || sym)).trim().toUpperCase();
         setOrderForm(prev => ({ ...prev, stock_name: cleanSym }));
-        setPreviewSymbol(String(cleanSym || '').toUpperCase());
         setStockSuggestions([]);
         setShowSuggestions(false);
+        setPreviewSymbol('');
+        setShowChartPreview(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
-        // Auto fetch current price
+        // Fetch live price first; enable Chart Overview once verified & fetched
         try {
             const { data } = await api.get(`/watchlist/prices?symbols=${cleanSym}`);
             if (data.success && data.data && data.data[cleanSym]) {
                 const liveP = typeof data.data[cleanSym] === 'object' ? data.data[cleanSym].price : data.data[cleanSym];
                 if (liveP && !isNaN(liveP)) {
                     setOrderForm(prev => ({ ...prev, stock_name: cleanSym, entry_price: Number(liveP).toFixed(2) }));
+                    setPreviewSymbol(cleanSym);
+                }
+            }
+        } catch (_) {}
+    };
+
+    const handleStockBlur = async () => {
+        const clean = String(orderForm.stock_name || '').trim().toUpperCase().replace(/^[A-Z]+:/, '');
+        if (clean.length < 2 || clean === previewSymbol) return;
+        try {
+            const { data } = await api.get(`/watchlist/prices?symbols=${clean}`);
+            if (data?.success && data?.data?.[clean]) {
+                const liveP = typeof data.data[clean] === 'object' ? data.data[clean].price : data.data[clean];
+                if (liveP && !isNaN(liveP)) {
+                    setOrderForm(prev => ({ ...prev, stock_name: clean, entry_price: prev.entry_price || Number(liveP).toFixed(2) }));
+                    setPreviewSymbol(clean);
                 }
             }
         } catch (_) {}
@@ -577,6 +584,7 @@ export default function OpenPaperTrade() {
                                             type="text"
                                             value={orderForm.stock_name}
                                             onChange={handleStockInput}
+                                            onBlur={handleStockBlur}
                                             onFocus={() => stockSuggestions.length > 0 && setShowSuggestions(true)}
                                             placeholder="Search e.g. TATASTEEL, RELIANCE..."
                                             autoComplete="off"

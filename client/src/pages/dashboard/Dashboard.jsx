@@ -87,6 +87,7 @@ export default function Dashboard() {
     const [monthlyLoading, setMonthlyLoading] = useState(true);
     const [monthlyError, setMonthlyError] = useState(null);
     const [hoveredMonth, setHoveredMonth] = useState(null);
+    const [perfChartMode, setPerfChartMode] = useState('bars'); // 'bars' | 'equity'
     const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
 
     const handleOpenTradeClick = () => {
@@ -385,18 +386,18 @@ export default function Dashboard() {
                                 <Users size={18} />
                             </div>
                             <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)' }}>
-                                DEMATS
+                                ACCOUNTS
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
-                            <span className="dashboard-kpi-card__label">Accounts &amp; Portfolios</span>
+                            <span className="dashboard-kpi-card__label">Demat Accounts</span>
                             <div className="dashboard-kpi-card__value text-gold">
                                 {summary.totalClients}
                             </div>
                         </div>
                         <div className="dashboard-kpi-card__footer">
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-gold)' }} />
-                            <span>Self, family &amp; client accounts</span>
+                            <span>Your linked &amp; family accounts</span>
                         </div>
                     </div>
 
@@ -407,7 +408,7 @@ export default function Dashboard() {
                                 <TrendingUp size={18} />
                             </div>
                             <span className="dashboard-kpi-card__badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#38BDF8' }}>
-                                VOLUME
+                                EXECUTIONS
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
@@ -418,7 +419,7 @@ export default function Dashboard() {
                         </div>
                         <div className="dashboard-kpi-card__footer">
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#60A5FA' }} />
-                            <span>Lifetime trades</span>
+                            <span>{(summary.wins || 0)} wins · {(summary.losses || 0)} losses closed</span>
                         </div>
                     </div>
 
@@ -429,18 +430,18 @@ export default function Dashboard() {
                                 <Coins size={18} />
                             </div>
                             <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)' }}>
-                                POOLED AUM
+                                CAPITAL
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
-                            <span className="dashboard-kpi-card__label">Total Capital</span>
+                            <span className="dashboard-kpi-card__label">Allocated Capital</span>
                             <div className="dashboard-kpi-card__value text-success">
                                 {fmtLakhsPlain(summary.totalCapital)}
                             </div>
                         </div>
                         <div className="dashboard-kpi-card__footer">
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-success)' }} />
-                            <span>Pooled investor funds</span>
+                            <span>Across your active Demats</span>
                         </div>
                     </div>
 
@@ -463,12 +464,26 @@ export default function Dashboard() {
                         <div className="dashboard-kpi-card__body">
                             <span className="dashboard-kpi-card__label">
                                 Realised P&L
-                                <span className="custom-tooltip custom-tooltip--right" data-tooltip="* Realised P&L is gross (without tax and interest). Operating costs will be added in the future.">
+                                <span className="custom-tooltip custom-tooltip--right" data-tooltip="* Realised P&L is gross (before brokerage & taxes) across closed trades.">
                                     <Info size={12} color="var(--color-text-muted)" />
                                 </span>
                             </span>
-                            <div className="dashboard-kpi-card__value" style={{ color: summary.totalPnl >= 0 ? '#34d399' : '#f87171' }}>
-                                {fmtLakhs(summary.totalPnl)}
+                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <div className="dashboard-kpi-card__value" style={{ color: summary.totalPnl >= 0 ? '#34d399' : '#f87171' }}>
+                                    {fmtLakhs(summary.totalPnl)}
+                                </div>
+                                {Number(summary.totalCapital) > 0 && (
+                                    <span style={{
+                                        fontSize: '0.75rem',
+                                        fontWeight: 700,
+                                        padding: '2px 7px',
+                                        borderRadius: '6px',
+                                        background: summary.totalPnl >= 0 ? 'rgba(52, 211, 153, 0.14)' : 'rgba(248, 113, 113, 0.14)',
+                                        color: summary.totalPnl >= 0 ? '#34d399' : '#f87171',
+                                    }}>
+                                        {summary.totalPnl >= 0 ? '+' : ''}{((Number(summary.totalPnl) / Number(summary.totalCapital)) * 100).toFixed(1)}% ROI
+                                    </span>
+                                )}
                             </div>
                         </div>
                         <div className="dashboard-kpi-card__footer" style={{ color: summary.totalPnl >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
@@ -477,7 +492,7 @@ export default function Dashboard() {
                             ) : (
                                 <Triangle size={8} fill="currentColor" style={{ transform: 'rotate(180deg)' }} />
                             )}
-                            <span>{summary.totalPnl >= 0 ? 'Closed net profit' : 'Net closed drawdown'}</span>
+                            <span>{summary.totalPnl >= 0 ? 'Booked profit from closed exits' : 'Net booked drawdown'}</span>
                         </div>
                     </div>
                 </div>
@@ -495,21 +510,66 @@ export default function Dashboard() {
                 <Profitability summary={summary} />
             )}
 
-            {/* ── Monthly Performance Bar Chart (only shown once at least 1 trade exists) ── */}
-            {!loading && !error && summary && !isBlankState && summary.totalTrades > 0 && (
+            {/* ── Monthly Performance Bar & Equity Curve Chart (only shown once at least 1 trade exists) ── */}
+            {!loading && !error && summary && !isBlankState && summary.totalTrades > 0 && (() => {
+                let runningCompound = 1;
+                const equitySeries = monthlyPerformance.map(m => {
+                    const monthlyPct = Number(m.returnPercentage || 0);
+                    runningCompound *= (1 + monthlyPct / 100);
+                    const cumulativePct = (runningCompound - 1) * 100;
+                    return { ...m, monthlyPct, cumulativePct };
+                });
+                const finalCumPct = equitySeries.length > 0 ? equitySeries[equitySeries.length - 1].cumulativePct : 0;
+
+                return (
                 <div className="card" style={{ padding: 'var(--space-lg)', marginBottom: 'var(--space-xl)', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)', flexWrap: 'wrap', gap: '0.75rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <BarChart2 size={18} className="text-gold" />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                            {perfChartMode === 'equity' ? <TrendingUp size={18} className="text-gold" /> : <BarChart2 size={18} className="text-gold" />}
                             <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--color-text)' }}>
-                                Monthly Return Performance
+                                {perfChartMode === 'equity' ? 'Portfolio Equity Curve' : 'Monthly Return Performance'}
                             </h3>
+                            {equitySeries.length > 0 && (
+                                <span style={{
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    padding: '2px 8px',
+                                    borderRadius: '999px',
+                                    background: finalCumPct >= 0 ? 'rgba(52, 211, 153, 0.14)' : 'rgba(248, 113, 113, 0.14)',
+                                    color: finalCumPct >= 0 ? '#34d399' : '#f87171',
+                                    border: `1px solid ${finalCumPct >= 0 ? 'rgba(52, 211, 153, 0.25)' : 'rgba(248, 113, 113, 0.25)'}`
+                                }}>
+                                    YTD Compounded: {finalCumPct >= 0 ? '+' : ''}{finalCumPct.toFixed(1)}%
+                                </span>
+                            )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                            <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.72rem', fontWeight: 600 }}>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#34d399' }}>▲ Net Gain</span>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#f87171' }}>▼ Net Drawdown</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <div className="view-mode-toggle" style={{ margin: 0 }}>
+                                <button
+                                    type="button"
+                                    className={`view-mode-btn ${perfChartMode === 'bars' ? 'active' : ''}`}
+                                    onClick={() => setPerfChartMode('bars')}
+                                    title="Monthly Bars"
+                                >
+                                    <BarChart2 size={14} /> Monthly Bars
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`view-mode-btn ${perfChartMode === 'equity' ? 'active' : ''}`}
+                                    onClick={() => setPerfChartMode('equity')}
+                                    title="Equity Curve Line Chart"
+                                >
+                                    <TrendingUp size={14} /> Equity Curve
+                                </button>
                             </div>
+
+                            {perfChartMode === 'bars' && (
+                                <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.72rem', fontWeight: 600 }}>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#34d399' }}>▲ Net Gain</span>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#f87171' }}>▼ Net Drawdown</span>
+                                </div>
+                            )}
+
                             <select style={{ background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', color: 'var(--color-text)', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 600 }}>
                                 <option>2026</option>
                             </select>
@@ -530,7 +590,211 @@ export default function Dashboard() {
                         <p className="placeholder-text">No data available.</p>
                     )}
 
-                    {!monthlyLoading && !monthlyError && monthlyPerformance.length > 0 && (() => {
+                    {!monthlyLoading && !monthlyError && equitySeries.length > 0 && perfChartMode === 'equity' && (() => {
+                        const vals = equitySeries.map(d => d.cumulativePct);
+                        const minV = Math.min(0, ...vals);
+                        const maxV = Math.max(0, ...vals);
+                        const span = Math.max(maxV - minV, 5);
+                        const padMin = minV - span * 0.12;
+                        const padMax = maxV + span * 0.14;
+                        const totalSpan = Math.max(padMax - padMin, 1);
+
+                        const toY = (val) => 180 - ((val - padMin) / totalSpan) * 180;
+                        const zeroY = toY(0);
+                        const len = equitySeries.length;
+                        const points = equitySeries.map((d, i) => {
+                            const x = len === 1 ? 500 : ((i + 0.5) / len) * 1000;
+                            const y = toY(d.cumulativePct);
+                            return { ...d, x, y, leftPct: len === 1 ? 50 : ((i + 0.5) / len) * 100, topPct: (y / 180) * 100 };
+                        });
+
+                        const linePoints = points.map(p => `${p.x},${p.y}`).join(' ');
+                        const areaPath = points.length > 0
+                            ? `M ${points[0].x} ${zeroY} L ${points.map(p => `${p.x} ${p.y}`).join(' L ')} L ${points[points.length - 1].x} ${zeroY} Z`
+                            : '';
+                        const isOverallPos = finalCumPct >= 0;
+                        const strokeColor = isOverallPos ? '#10b981' : '#ef4444';
+
+                        return (
+                            <div>
+                                <div style={{ position: 'relative', height: '195px', padding: '8px 0 8px 46px' }}>
+                                    <div style={{
+                                        position: 'absolute', left: 0, top: 8, bottom: 8, width: '42px',
+                                        display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
+                                        fontSize: '0.68rem', color: 'var(--color-text-dim)', fontWeight: 600, textAlign: 'right', paddingRight: '6px'
+                                    }}>
+                                        <span>{padMax >= 0 ? '+' : ''}{padMax.toFixed(0)}%</span>
+                                        <span>0%</span>
+                                        <span>{padMin >= 0 ? '+' : ''}{padMin.toFixed(0)}%</span>
+                                    </div>
+
+                                    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+                                        <svg viewBox="0 0 1000 180" preserveAspectRatio="none" style={{ width: '100%', height: '100%', display: 'block', overflow: 'visible' }}>
+                                            <defs>
+                                                <linearGradient id="equityCurveFill" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="0%" stopColor={strokeColor} stopOpacity="0.32" />
+                                                    <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
+                                                </linearGradient>
+                                            </defs>
+
+                                            <line x1="0" y1="0" x2="1000" y2="0" stroke="var(--color-border)" strokeOpacity="0.45" strokeDasharray="3 4" />
+                                            <line x1="0" y1={zeroY} x2="1000" y2={zeroY} stroke="var(--color-border)" strokeWidth="1.2" strokeDasharray="4 4" />
+                                            <line x1="0" y1="180" x2="1000" y2="180" stroke="var(--color-border)" strokeOpacity="0.45" />
+
+                                            {areaPath && <path d={areaPath} fill="url(#equityCurveFill)" />}
+                                            {points.length > 1 && (
+                                                <polyline
+                                                    fill="none"
+                                                    stroke={strokeColor}
+                                                    strokeWidth="3"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                    vectorEffect="non-scaling-stroke"
+                                                    points={linePoints}
+                                                />
+                                            )}
+                                        </svg>
+
+                                        {points.map((p) => {
+                                            const isHovered = hoveredMonth === p.month;
+                                            const ptColor = p.cumulativePct >= 0 ? '#10b981' : '#ef4444';
+                                            return (
+                                                <div
+                                                    key={p.month}
+                                                    onMouseEnter={() => setHoveredMonth(p.month)}
+                                                    onMouseLeave={() => setHoveredMonth(null)}
+                                                    style={{
+                                                        position: 'absolute',
+                                                        left: `${p.leftPct}%`,
+                                                        top: 0,
+                                                        bottom: 0,
+                                                        width: `${100 / len}%`,
+                                                        transform: 'translateX(-50%)',
+                                                        cursor: 'pointer',
+                                                        zIndex: isHovered ? 20 : 2,
+                                                    }}
+                                                >
+                                                    {isHovered && (
+                                                        <div style={{
+                                                            position: 'absolute',
+                                                            left: '50%',
+                                                            top: 0,
+                                                            bottom: 0,
+                                                            width: '1px',
+                                                            background: 'rgba(212, 175, 55, 0.5)',
+                                                            pointerEvents: 'none',
+                                                        }} />
+                                                    )}
+
+                                                    <div style={{
+                                                        position: 'absolute',
+                                                        left: '50%',
+                                                        top: `${p.topPct}%`,
+                                                        transform: 'translate(-50%, -50%)',
+                                                        width: isHovered ? '12px' : '8px',
+                                                        height: isHovered ? '12px' : '8px',
+                                                        borderRadius: '50%',
+                                                        background: ptColor,
+                                                        border: '2px solid var(--color-surface)',
+                                                        boxShadow: isHovered ? `0 0 0 4px rgba(212, 175, 55, 0.25)` : 'none',
+                                                        transition: 'all 0.15s ease',
+                                                    }} />
+
+                                                    <span style={{
+                                                        position: 'absolute',
+                                                        left: '50%',
+                                                        top: `calc(${p.topPct}% - 18px)`,
+                                                        transform: 'translateX(-50%)',
+                                                        fontSize: '0.68rem',
+                                                        fontWeight: 700,
+                                                        color: isHovered ? 'var(--color-gold)' : ptColor,
+                                                        whiteSpace: 'nowrap',
+                                                        pointerEvents: 'none',
+                                                    }}>
+                                                        {p.cumulativePct >= 0 ? '+' : ''}{p.cumulativePct.toFixed(1)}%
+                                                    </span>
+
+                                                    {isHovered && (
+                                                        <div style={{
+                                                            position: 'absolute',
+                                                            bottom: '100%',
+                                                            left: '50%',
+                                                            transform: 'translateX(-50%)',
+                                                            marginBottom: '10px',
+                                                            background: 'var(--color-surface-alt)',
+                                                            border: '1px solid var(--color-border)',
+                                                            borderRadius: 'var(--radius-md)',
+                                                            padding: '10px 12px',
+                                                            boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
+                                                            width: 'max-content',
+                                                            minWidth: '175px',
+                                                            maxWidth: '230px',
+                                                            pointerEvents: 'none',
+                                                            zIndex: 30,
+                                                        }}>
+                                                            <h4 style={{ margin: '0 0 6px 0', fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text)', borderBottom: '1px solid var(--color-border)', paddingBottom: '5px' }}>
+                                                                {p.month} Equity Snapshot
+                                                            </h4>
+                                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: '3px' }}>
+                                                                <span style={{ color: 'var(--color-text-dim)' }}>Month Return:</span>
+                                                                <strong style={{ color: p.monthlyPct >= 0 ? '#34d399' : '#f87171' }}>
+                                                                    {p.monthlyPct >= 0 ? '+' : ''}{p.monthlyPct.toFixed(1)}%
+                                                                </strong>
+                                                            </div>
+                                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: p.stocks?.length ? '6px' : 0 }}>
+                                                                <span style={{ color: 'var(--color-text-dim)' }}>Cumulative:</span>
+                                                                <strong style={{ color: ptColor }}>
+                                                                    {p.cumulativePct >= 0 ? '+' : ''}{p.cumulativePct.toFixed(1)}%
+                                                                </strong>
+                                                            </div>
+                                                            {p.stocks && p.stocks.length > 0 && (
+                                                                <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '5px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                                                    {p.stocks.slice(0, 4).map((stk, idx) => (
+                                                                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
+                                                                            <span style={{ color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '115px' }}>{stk.stock_name}</span>
+                                                                            <span style={{ color: stk.returnPercentage >= 0 ? 'var(--color-success)' : 'var(--color-danger)', fontWeight: 600 }}>
+                                                                                {stk.returnPercentage > 0 ? '+' : ''}{stk.returnPercentage.toFixed(1)}%
+                                                                            </span>
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div style={{
+                                    display: 'flex',
+                                    borderTop: '1px solid var(--color-border)',
+                                    paddingTop: '8px',
+                                    marginTop: '4px',
+                                    paddingLeft: '46px'
+                                }}>
+                                    {equitySeries.map(m => (
+                                        <div
+                                            key={m.month}
+                                            style={{
+                                                flex: 1,
+                                                textAlign: 'center',
+                                                fontSize: '0.72rem',
+                                                color: hoveredMonth === m.month ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                fontWeight: hoveredMonth === m.month ? 700 : 600,
+                                                transition: 'color 0.15s'
+                                            }}
+                                        >
+                                            {m.month}
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        );
+                    })()}
+
+                    {!monthlyLoading && !monthlyError && monthlyPerformance.length > 0 && perfChartMode === 'bars' && (() => {
                         const maxAbs = Math.max(...monthlyPerformance.map(m => Math.abs(m.returnPercentage || 0)), 1);
                         return (
                             <div>
@@ -667,7 +931,8 @@ export default function Dashboard() {
                         );
                     })()}
                 </div>
-            )}
+                );
+            })()}
 
             {/* Daily Market News / Sentiment (Market Intelligence in between) */}
             {!loading && !error && summary && !isBlankState && (optionalFeatures?.marketIntelligence ?? true) && <DailyNews />}
