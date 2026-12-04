@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import { 
-    Users, Coins, Sparkles, BarChart2, TrendingUp, ClipboardList, 
-    PenTool, ChevronRight, Triangle, Info, Plus, Calendar, 
+import {
+    Users, Coins, Sparkles, BarChart2, TrendingUp, ClipboardList,
+    PenTool, ChevronRight, Triangle, Info, Plus, Calendar,
     Sun, Moon, Sunrise, Briefcase, Microscope, Zap, PieChart
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -165,9 +165,7 @@ export default function Dashboard() {
 
     const isBlankState = summary &&
         summary.totalClients === 0 &&
-        summary.totalTrades === 0 &&
-        (summary.totalNotes || 0) === 0 &&
-        (summary.totalWatchlist || 0) === 0;
+        summary.totalTrades === 0;
 
     const currentHour = new Date().getHours();
     const getGreeting = () => {
@@ -204,7 +202,7 @@ export default function Dashboard() {
                         <Calendar size={13} />
                         <span>{new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                     </div>
-                    <button 
+                    <button
                         className="dashboard-action-btn dashboard-action-btn--secondary"
                         onClick={() => navigate('/paper-trade')}
                         title="Open paper trading terminal"
@@ -212,7 +210,7 @@ export default function Dashboard() {
                         <Briefcase size={14} />
                         <span>Open Paper Trade</span>
                     </button>
-                    <button 
+                    <button
                         className="dashboard-action-btn dashboard-action-btn--primary"
                         onClick={handleOpenTradeClick}
                         title="Log a new trade"
@@ -492,13 +490,13 @@ export default function Dashboard() {
                 </div>
             )}
 
-            {/* ── Profitability Gauge & Ratios ── */}
-            {!loading && !error && summary && !isBlankState && (
+            {/* ── Profitability Gauge & Ratios (only shown once at least 1 trade exists) ── */}
+            {!loading && !error && summary && !isBlankState && summary.totalTrades > 0 && (
                 <Profitability summary={summary} />
             )}
 
-            {/* ── Monthly Performance Bar Chart ── */}
-            {!loading && !error && summary && !isBlankState && (
+            {/* ── Monthly Performance Bar Chart (only shown once at least 1 trade exists) ── */}
+            {!loading && !error && summary && !isBlankState && summary.totalTrades > 0 && (
                 <div className="card" style={{ padding: 'var(--space-lg)', marginBottom: 'var(--space-xl)', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)', flexWrap: 'wrap', gap: '0.75rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -520,10 +518,10 @@ export default function Dashboard() {
 
                     {monthlyLoading && (
                         <div style={{ padding: '0.75rem 0' }}>
-                            <ChartSkeleton 
-                                height={175} 
-                                caption="Aggregating monthly performance & returns curve..." 
-                                subcaption="Calculating monthly alpha and capital contributions" 
+                            <ChartSkeleton
+                                height={175}
+                                caption="Aggregating monthly performance & returns curve..."
+                                subcaption="Calculating monthly alpha and capital contributions"
                             />
                         </div>
                     )}
@@ -702,7 +700,19 @@ export default function Dashboard() {
                         )}
                         {tradesError && <p className="form-error" style={{ padding: 'var(--space-lg)' }}>{tradesError}</p>}
                         {!tradesLoading && !tradesError && recentTrades.length === 0 && (
-                            <p className="placeholder-text">No recent trades.</p>
+                            <div style={{ padding: '1.75rem 1.25rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.65rem' }}>
+                                <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-muted)', maxWidth: '340px', lineHeight: 1.5 }}>
+                                    Your account is ready! Log your first live trade or add a long-term stock to your Portfolio.
+                                </p>
+                                <button
+                                    type="button"
+                                    className="dashboard-action-btn dashboard-action-btn--primary"
+                                    onClick={handleOpenTradeClick}
+                                    style={{ marginTop: '0.2rem' }}
+                                >
+                                    <Plus size={14} strokeWidth={2.5} /> Open Your First Trade
+                                </button>
+                            </div>
                         )}
 
                         {!tradesLoading && !tradesError && recentTrades.length > 0 && (
@@ -894,8 +904,8 @@ export default function Dashboard() {
 
                         {/* Subtitle */}
                         <p style={{
-                            fontSize: '0.88rem',
-                            lineHeight: 1.55,
+                            fontSize: '0.86rem',
+                            lineHeight: 1.5,
                             color: 'var(--color-text-muted)',
                             margin: '0.4rem 0 2rem 0',
                             fontWeight: 500,
@@ -903,7 +913,7 @@ export default function Dashboard() {
                             animation: 'fadeInUp 0.5s ease-out both',
                             animationDelay: '0.35s'
                         }}>
-                            Let&apos;s walk through each feature one by one so you feel right at home.
+                            Let&apos;s execute with discipline and dominate the markets today.
                         </p>
 
                         {/* Close button */}
@@ -931,7 +941,7 @@ export default function Dashboard() {
                             onMouseOver={(e) => e.currentTarget.style.filter = 'brightness(1.08)'}
                             onMouseOut={(e) => e.currentTarget.style.filter = 'none'}
                         >
-                            Get Started →
+                            Access Workspace →
                         </button>
                     </div>
 

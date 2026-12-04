@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useConfirm } from '../../context/ConfirmContext';
 import { Link, useSearchParams } from 'react-router-dom';
 import { X, Eye, Pencil, Trash2, RotateCcw, Loader2, Shield, Users, Briefcase, Landmark } from 'lucide-react';
@@ -200,16 +201,23 @@ export default function ClientsList() {
         setSubmitting(true);
         setSubmitError('');
         try {
+            const payload = {
+                name: form.name.trim(),
+                broker: form.broker ? form.broker.trim() : '',
+                capital_invested: Number(form.capital_invested),
+                join_date: form.join_date ? form.join_date : null,
+                status: form.status || 'ACTIVE',
+            };
             if (modalMode === 'add') {
-                await api.post('/clients', form);
+                await api.post('/clients', payload);
             } else {
-                await api.put(`/clients/${editingId}`, form);
+                await api.put(`/clients/${editingId}`, payload);
                 if (form.status) await api.patch(`/clients/${editingId}/status`, { status: form.status });
             }
             setShowModal(false);
-            fetchClients();
+            await fetchClients();
         } catch (err) {
-            setSubmitError(err.response?.data?.message || 'Failed to save client');
+            setSubmitError(err.response?.data?.message || 'Failed to save account. Please check values and try again.');
         } finally {
             setSubmitting(false);
         }
@@ -492,37 +500,92 @@ export default function ClientsList() {
                 </>
             )}
 
-            {/* Modal code remains here... but let's keep it simple for now */}
-            {showModal && (
-                <div className="modal-overlay">
-                    <div className="modal">
+            {/* Add / Edit Demat Account Modal (Portal to body for clean z-index & layout) */}
+            {showModal && typeof document !== 'undefined' && createPortal(
+                <div className="modal-overlay" onClick={() => !submitting && setShowModal(false)}>
+                    <div className="modal" onClick={(e) => e.stopPropagation()}>
                         <div className="modal__header">
-                            <h3>{modalMode === 'add' ? 'Add Demat Account' : 'Edit Account'}</h3>
-                            <button onClick={() => setShowModal(false)} className="modal__close"><X size={16} /></button>
+                            <h3 className="modal__title">{modalMode === 'add' ? 'Add Demat Account' : 'Edit Account'}</h3>
+                            <button type="button" onClick={() => !submitting && setShowModal(false)} className="modal__close" disabled={submitting}>
+                                <X size={16} />
+                            </button>
                         </div>
-                        <form onSubmit={handleSubmit} className="modal__body">
-                            {submitError && <div className="alert alert--error">{submitError}</div>}
-                            <Input label="Account Holder Name (You, family or friends)" id="name" placeholder="e.g. My Zerodha, Mom's Groww, or Friend's Account" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} error={formErrors.name} required />
-                            <Input label="Demat Broker / App" id="broker" placeholder="e.g. Zerodha, Groww, Angel One, Upstox" value={form.broker} onChange={e => setForm({ ...form, broker: e.target.value })} />
-                            <Input label="Capital Allocated (₹)" id="capital_invested" type="number" placeholder="e.g. 100000" value={form.capital_invested} onChange={e => setForm({ ...form, capital_invested: e.target.value })} error={formErrors.capital_invested} required />
-                            <Input label="Start Date (Optional)" id="join_date" type="date" value={form.join_date} onChange={e => setForm({ ...form, join_date: e.target.value })} />
-                            {modalMode === 'edit' && (
-                                <div className="form-group">
-                                    <label className="form-label">Status</label>
-                                    <select className="form-input" value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
-                                        <option value="ACTIVE">Active</option>
-                                        <option value="INACTIVE">Inactive</option>
-                                        <option value="PENDING">Pending</option>
-                                    </select>
-                                </div>
-                            )}
+                        <form onSubmit={handleSubmit} noValidate>
+                            <div className="modal__body">
+                                {submitError && <div className="alert alert--error">{submitError}</div>}
+                                <Input
+                                    label="Account Holder Name (You, family or friends)"
+                                    id="name"
+                                    placeholder="e.g. My Zerodha, Mom's Groww, or Friend's Account"
+                                    value={form.name}
+                                    onChange={e => setForm({ ...form, name: e.target.value })}
+                                    error={formErrors.name}
+                                    disabled={submitting}
+                                    autoComplete="off"
+                                    required
+                                />
+                                <Input
+                                    label="Demat Broker / App"
+                                    id="broker"
+                                    placeholder="e.g. Zerodha, Groww, Angel One, Upstox"
+                                    value={form.broker}
+                                    onChange={e => setForm({ ...form, broker: e.target.value })}
+                                    disabled={submitting}
+                                    autoComplete="off"
+                                />
+                                <Input
+                                    label="Capital Allocated (₹)"
+                                    id="capital_invested"
+                                    type="number"
+                                    step="any"
+                                    min="0"
+                                    placeholder="e.g. 100000"
+                                    value={form.capital_invested}
+                                    onChange={e => setForm({ ...form, capital_invested: e.target.value })}
+                                    error={formErrors.capital_invested}
+                                    disabled={submitting}
+                                    required
+                                />
+                                <Input
+                                    label="Start Date (Optional)"
+                                    id="join_date"
+                                    type="date"
+                                    value={form.join_date}
+                                    onChange={e => setForm({ ...form, join_date: e.target.value })}
+                                    disabled={submitting}
+                                />
+                                {modalMode === 'edit' && (
+                                    <div className="form-group">
+                                        <label className="form-label">Status</label>
+                                        <select
+                                            className="form-input"
+                                            value={form.status}
+                                            onChange={e => setForm({ ...form, status: e.target.value })}
+                                            disabled={submitting}
+                                        >
+                                            <option value="ACTIVE">Active</option>
+                                            <option value="INACTIVE">Inactive</option>
+                                            <option value="PENDING">Pending</option>
+                                        </select>
+                                    </div>
+                                )}
+                            </div>
                             <div className="modal__footer">
-                                <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
-                                <Button type="submit" variant="primary" disabled={submitting}>{submitting ? 'Saving...' : 'Save Account'}</Button>
+                                <Button type="button" variant="secondary" onClick={() => setShowModal(false)} disabled={submitting}>
+                                    Cancel
+                                </Button>
+                                <Button type="submit" variant="primary" disabled={submitting}>
+                                    {submitting ? (
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                            <Loader2 size={15} className="spin" /> Saving Account...
+                                        </span>
+                                    ) : 'Save Account'}
+                                </Button>
                             </div>
                         </form>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

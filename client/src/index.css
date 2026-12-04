@@ -2417,6 +2417,26 @@ input[type="number"] {
   box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.25); /* Stronger glow */
 }
 
+input.form-input:-webkit-autofill,
+input.form-input:-webkit-autofill:hover,
+input.form-input:-webkit-autofill:focus,
+textarea.form-input:-webkit-autofill,
+select.form-input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--color-surface-alt) inset !important;
+  -webkit-text-fill-color: var(--color-text) !important;
+  caret-color: var(--color-text) !important;
+  border-color: var(--color-border) !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+[data-theme='light'] input.form-input:-webkit-autofill,
+[data-theme='light'] input.form-input:-webkit-autofill:hover,
+[data-theme='light'] input.form-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: #0f172a !important;
+  caret-color: #0f172a !important;
+}
+
 .form-input:disabled, .form-input--disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -2557,9 +2577,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 200;
+  z-index: 3600;
   padding: var(--space-lg);
   animation: fadeIn 0.15s ease;
+}
+
+@keyframes globalSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: globalSpin 0.85s linear infinite;
 }
 
 .modal {
@@ -4232,6 +4261,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   z-index: 4500;
   width: 335px;
   max-width: calc(100vw - 28px);
+  max-height: calc(100vh - 82px);
+  overflow-y: auto;
   background: var(--color-surface);
   border: 1.5px solid rgba(212, 175, 55, 0.65);
   border-radius: 14px;

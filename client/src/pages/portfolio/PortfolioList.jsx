@@ -5,7 +5,7 @@ import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/pri
 import {
     PieChart, Shield, TrendingUp, TrendingDown, Plus, LayoutGrid, Table as TableIcon,
     Search, Calendar, ArrowUpRight, ArrowDownRight, MoreVertical, Eye,
-    Trash2, Tag, Check, RefreshCw, Layers, Award, Sparkles, AlertCircle, X, Pencil, ScrollText, Split
+    Trash2, Tag, Check, RefreshCw, Layers, Award, Sparkles, AlertCircle, X, Pencil, ScrollText, Split, Loader2
 } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import { KpiSkeleton, CardSkeleton, TableSkeleton, ChartSkeleton } from '../../components/common/Skeleton';
@@ -109,6 +109,7 @@ export default function PortfolioList() {
     const [addingModalNote, setAddingModalNote] = useState(false);
     const [modalNoteError, setModalNoteError] = useState('');
     const [hasActiveAccount, setHasActiveAccount] = useState(null);
+    const [checkingAccount, setCheckingAccount] = useState(false);
     const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
 
     // Fetch notes whenever viewTradeModal opens
@@ -224,6 +225,7 @@ export default function PortfolioList() {
             return;
         }
         if (hasActiveAccount === null) {
+            setCheckingAccount(true);
             try {
                 const res = await api.get('/clients');
                 const active = (res.data?.data || []).filter(c => c.status === 'ACTIVE');
@@ -232,7 +234,10 @@ export default function PortfolioList() {
                     setShowAccountRequiredModal(true);
                     return;
                 }
-            } catch (_) {}
+            } catch (_) {
+            } finally {
+                setCheckingAccount(false);
+            }
         }
         navigate('/trades/open?type=LONG+TERM&from=portfolio');
     };
@@ -899,19 +904,21 @@ export default function PortfolioList() {
                         type="button"
                         className="btn-open-position"
                         onClick={handleOpenPositionAction}
+                        disabled={checkingAccount}
                         id="btn-open-position"
                     >
-                        <Plus size={16} strokeWidth={2.5} /> Open Position
+                        {checkingAccount ? <Loader2 size={15} className="spin" /> : <Plus size={16} strokeWidth={2.5} />}
+                        <span>{checkingAccount ? 'Checking...' : 'Open Position'}</span>
                     </button>
                 </div>
             </div>
 
-            {/* ── Investment KPI Banner ───────────────────────────────────── */}
+            {/* ── Investment KPI Banner (hidden when first-time empty) ───── */}
             {loading ? (
                 <div style={{ marginBottom: '1.5rem' }}>
                     <KpiSkeleton count={5} />
                 </div>
-            ) : (
+            ) : investmentTrades.length > 0 && (
                 <div className="portfolio-kpi-grid">
                     {/* 1. Current Portfolio Valuation */}
                     <div className="portfolio-kpi-card portfolio-kpi-card--primary">
@@ -1015,7 +1022,7 @@ export default function PortfolioList() {
                         subcaption="Synchronizing holding price performance against market indices"
                     />
                 </div>
-            ) : (
+            ) : investmentTrades.length > 0 && (
                 <div className="benchmark-card">
                     <div className="benchmark-card__header">
                         <div className="benchmark-card__title-wrap">
@@ -1313,6 +1320,7 @@ export default function PortfolioList() {
             )}
 
             {/* ── Lists / Tags Filter Bar ─────────────────────────────────── */}
+            {(loading || investmentTrades.length > 0) && (
             <div className="trade-lists-bar">
                 <div className="trade-lists-label">
                     <Layers size={14} color="var(--color-gold, #d4af37)" /> Lists:
@@ -1344,6 +1352,7 @@ export default function PortfolioList() {
                     <Plus size={14} /> New List
                 </button>
             </div>
+            )}
 
             {/* Active List Stats Banner */}
             {activeListData && (

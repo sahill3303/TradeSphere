@@ -5,7 +5,7 @@ import {
     Shield, ScrollText, Globe, Rocket, Plus, RefreshCw, X,
     LayoutGrid, Table as TableIcon, Layers, Pencil, Check,
     MoreVertical, Tag, CheckSquare, PieChart, Split, Sparkles,
-    History, Edit3
+    History, Edit3, Loader2
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
@@ -288,6 +288,7 @@ export default function TradesList() {
 
     // Account presence guard before opening a trade
     const [hasActiveAccount, setHasActiveAccount] = useState(null);
+    const [checkingAccount, setCheckingAccount] = useState(false);
     const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
 
     // Soft deleted state
@@ -359,6 +360,7 @@ export default function TradesList() {
             return;
         }
         if (hasActiveAccount === null) {
+            setCheckingAccount(true);
             try {
                 const res = await api.get('/clients');
                 const active = (res.data?.data || []).filter(c => c.status === 'ACTIVE');
@@ -367,7 +369,10 @@ export default function TradesList() {
                     setShowAccountRequiredModal(true);
                     return;
                 }
-            } catch (_) {}
+            } catch (_) {
+            } finally {
+                setCheckingAccount(false);
+            }
         }
         navigate('/trades/open');
     };
@@ -1235,8 +1240,15 @@ export default function TradesList() {
                     <button
                         className="btn-paper-action btn-new-trade"
                         onClick={handleOpenTradeAction}
+                        disabled={checkingAccount}
                     >
-                        <span><Rocket size={16} style={{ marginRight: '6px' }} /> + Open Trade</span>
+                        {checkingAccount ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                <Loader2 size={15} className="spin" /> Checking...
+                            </span>
+                        ) : (
+                            <span><Rocket size={16} style={{ marginRight: '6px' }} /> + Open Trade</span>
+                        )}
                     </button>
                 </div>
             </div>
@@ -1247,8 +1259,8 @@ export default function TradesList() {
                 </div>
             )}
 
-            {/* Top Summary KPI Cards - Dynamically reflects selected section */}
-            {activeTab !== 'DELETED' && (
+            {/* Top Summary KPI Cards — hidden on first-time empty state to avoid confusing zero stats */}
+            {activeTab !== 'DELETED' && (loading || trades.some(t => !isInvestment(t))) && (
                 loading ? (
                     <KpiSkeleton count={4} />
                 ) : (
@@ -1362,6 +1374,7 @@ export default function TradesList() {
             )}
 
             {/* ── Trade Lists / Tags Bar (Organize by Lists) ──────────────── */}
+            {(loading || trades.some(t => !isInvestment(t))) && (
             <div className="trade-lists-bar">
                 <div className="trade-lists-label">
                     <Layers size={14} color="var(--color-gold)" /> Lists:
@@ -1405,6 +1418,7 @@ export default function TradesList() {
                     <CheckSquare size={14} /> {isSelectMode ? 'Exit Selection' : 'Select Multiple'}
                 </button>
             </div>
+            )}
 
             {/* Active List Stats Banner */}
             {activeListData && (

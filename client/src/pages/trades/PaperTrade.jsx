@@ -9,7 +9,7 @@ import {
     Coins, Rocket, Landmark, TrendingUp, TrendingDown, Zap, Target, 
     Shield, Scale, ScrollText, Globe, Plus, X, Trash2, Edit3, 
     History, CheckCircle2, ChevronRight, Sliders, ArrowUpRight, ArrowDownRight, Layers,
-    LayoutGrid, Table as TableIcon, LogOut
+    LayoutGrid, Table as TableIcon, LogOut, Loader2
 } from 'lucide-react';
 import './PaperTrade.css';
 
@@ -541,12 +541,12 @@ export default function PaperTrade() {
                 </div>
             )}
 
-            {/* Top Summary KPI Cards */}
+            {/* Top Summary KPI Cards — hidden for first-time zero-balance & zero-trade users */}
             {loading ? (
                 <div style={{ marginBottom: '1.5rem' }}>
                     <KpiSkeleton count={4} />
                 </div>
-            ) : (
+            ) : (trades.length > 0 || Number(summary.available_cash) > 0) && (
                 <div className="kpi-grid">
                     {/* Card 1: Total Net Worth */}
                     <div className="kpi-card kpi-card--networth">
@@ -632,6 +632,7 @@ export default function PaperTrade() {
             )}
 
             {/* Main Workspace Navigation Bar */}
+            {(loading || trades.length > 0 || Number(summary.available_cash) > 0) && (
             <div className="workspace-section">
                 <div className="workspace-nav-bar">
                     <div className="tab-group" style={{ overflowX: 'auto', flexWrap: 'nowrap' }}>
@@ -1281,6 +1282,7 @@ export default function PaperTrade() {
                     )
                 }
             </div>
+            )}
 
             {/* Fund Management Modal */}
             {showFundsModal && (
@@ -1334,52 +1336,11 @@ export default function PaperTrade() {
                             </div>
                         )}
 
-                        <form onSubmit={handleFundsSubmit}>
-                            <div className="form-field-group" style={{ marginBottom: '1.15rem' }}>
-                                <label className="form-label">Choose Action</label>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
-                                    {[
-                                        { id: 'ADD', label: '+ Add Cash', color: '#10b981' },
-                                        { id: 'WITHDRAW', label: '− Withdraw', color: '#f59e0b' },
-                                        { id: 'RESET', label: '↺ Reset Wallet', color: '#38bdf8' },
-                                    ].map(act => {
-                                        const isActive = fundForm.action === act.id;
-                                        return (
-                                            <button
-                                                key={act.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setFundError('');
-                                                    setFundForm(prev => ({
-                                                        ...prev,
-                                                        action: act.id,
-                                                        amount: act.id === 'RESET' ? 0 : (Number(prev.amount) > 0 ? prev.amount : 100000)
-                                                    }));
-                                                }}
-                                                style={{
-                                                    padding: '0.55rem 0.6rem',
-                                                    borderRadius: '8px',
-                                                    border: `1.5px solid ${isActive ? act.color : 'var(--color-border)'}`,
-                                                    background: isActive ? `${act.color}18` : 'var(--color-surface-alt)',
-                                                    color: isActive ? act.color : 'var(--color-text-muted)',
-                                                    fontSize: '0.78rem',
-                                                    fontWeight: 700,
-                                                    cursor: 'pointer',
-                                                    transition: 'all 0.15s'
-                                                }}
-                                            >
-                                                {act.label}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-
+                        <form onSubmit={handleFundsSubmit} noValidate>
                             <div className="form-field-group" style={{ marginBottom: '1rem' }}>
                                 <label className="form-label">Quick Presets</label>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                                     {[
-                                        ...(fundForm.action === 'RESET' ? [{ label: '₹0 (Clear)', val: 0 }] : []),
                                         { label: '₹25,000', val: 25000 },
                                         { label: '₹50,000', val: 50000 },
                                         { label: '₹1,00,000', val: 100000 },
@@ -1389,7 +1350,11 @@ export default function PaperTrade() {
                                         <button
                                             key={preset.val}
                                             type="button"
-                                            onClick={() => setFundForm(prev => ({ ...prev, amount: preset.val }))}
+                                            onClick={() => {
+                                                setFundError('');
+                                                setFundForm({ action: 'ADD', amount: preset.val });
+                                            }}
+                                            disabled={submitting}
                                             style={{
                                                 padding: '0.35rem 0.7rem',
                                                 borderRadius: '999px',
@@ -1409,42 +1374,40 @@ export default function PaperTrade() {
 
                             <div className="form-field-group" style={{ marginBottom: '1.35rem' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <label className="form-label" style={{ margin: 0 }}>Amount (₹) *</label>
+                                    <label className="form-label" style={{ margin: 0 }}>Amount to Add (₹) *</label>
                                     <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-gold)' }}>
                                         {formatCurrency(Number(fundForm.amount) || 0)}
                                     </span>
                                 </div>
                                 <input 
                                     type="number"
-                                    min={fundForm.action === 'RESET' ? 0 : 100}
-                                    step="500"
+                                    min="1"
+                                    step="any"
                                     placeholder="Enter virtual amount (e.g. 100000)"
                                     className="form-input" 
                                     value={fundForm.amount}
-                                    onChange={(e) => setFundForm(prev => ({ ...prev, amount: e.target.value }))}
+                                    onChange={(e) => {
+                                        setFundError('');
+                                        setFundForm({ action: 'ADD', amount: e.target.value });
+                                    }}
+                                    disabled={submitting}
                                     required
                                 />
                                 <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)', lineHeight: 1.45 }}>
-                                    {fundForm.action === 'ADD'
-                                        ? 'Virtual money only — adds to your practice cash so you can test buying/selling real stocks.'
-                                        : fundForm.action === 'WITHDRAW'
-                                            ? 'Deducts unused virtual cash from your available wallet balance.'
-                                            : 'Sets your available cash and starting deposited capital exactly to this amount.'}
+                                    Virtual money only — adds to your practice cash so you can test buying and selling real stocks risk-free.
                                 </span>
                             </div>
 
                             <div className="modal-footer">
-                                <button type="button" className="btn-paper-action btn-secondary" onClick={() => setShowFundsModal(false)}>
+                                <button type="button" className="btn-paper-action btn-secondary" onClick={() => setShowFundsModal(false)} disabled={submitting}>
                                     Cancel
                                 </button>
                                 <button type="submit" className="btn-paper-action btn-add-funds" disabled={submitting}>
-                                    {submitting
-                                        ? 'Updating...'
-                                        : fundForm.action === 'ADD'
-                                            ? 'Add Virtual Funds'
-                                            : fundForm.action === 'WITHDRAW'
-                                                ? 'Withdraw Funds'
-                                                : 'Reset Wallet'}
+                                    {submitting ? (
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                            <Loader2 size={15} className="spin" /> Adding Funds...
+                                        </span>
+                                    ) : 'Add Virtual Funds'}
                                 </button>
                             </div>
                         </form>

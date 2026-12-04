@@ -119,6 +119,7 @@ export default function Sidebar({ isOpen, onClose }) {
     const navigate = useNavigate();
     const sidebarRef = useRef(null);
     const linkRefs = useRef({});
+    const tourCardRef = useRef(null);
 
     const [tourActive, setTourActive] = useState(false);
     const [tourStep, setTourStep] = useState(0);
@@ -173,23 +174,25 @@ export default function Sidebar({ isOpen, onClose }) {
         if (el && sbRect) {
             el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             const rect = el.getBoundingClientRect();
-            const cardHeight = 230;
-            const maxTop = Math.max(70, window.innerHeight - cardHeight - 16);
-            const clampedTop = Math.max(70, Math.min(rect.top - 12, maxTop));
+            const cardHeight = tourCardRef.current?.offsetHeight || 340;
+            const maxTop = Math.max(66, window.innerHeight - cardHeight - 18);
+            const clampedTop = Math.max(66, Math.min(rect.top - 12, maxTop));
             setTourAnchor({
                 mobile: false,
                 top: clampedTop,
                 left: sbRect.right + 16,
-                arrowTop: Math.max(18, Math.min(rect.top + rect.height / 2 - clampedTop - 6, cardHeight - 28)),
+                arrowTop: Math.max(20, Math.min(rect.top + rect.height / 2 - clampedTop - 6, cardHeight - 32)),
             });
         }
     }, [tourActive, currentTourItem]);
 
     useEffect(() => {
         updateTourAnchor();
+        const rafId = requestAnimationFrame(updateTourAnchor);
         window.addEventListener('resize', updateTourAnchor);
         window.addEventListener('scroll', updateTourAnchor, true);
         return () => {
+            cancelAnimationFrame(rafId);
             window.removeEventListener('resize', updateTourAnchor);
             window.removeEventListener('scroll', updateTourAnchor, true);
         };
@@ -366,6 +369,7 @@ export default function Sidebar({ isOpen, onClose }) {
             {/* One-Time Step-by-Step Guided Feature Tour Card (Portal to body so never clipped) */}
             {tourActive && currentTourItem && tourAnchor && typeof document !== 'undefined' && createPortal(
                 <div
+                    ref={tourCardRef}
                     className={`sidebar-tour-card ${tourAnchor.mobile ? 'sidebar-tour-card--mobile' : ''}`}
                     style={tourAnchor.mobile ? undefined : { top: `${tourAnchor.top}px`, left: `${tourAnchor.left}px` }}
                     role="dialog"
