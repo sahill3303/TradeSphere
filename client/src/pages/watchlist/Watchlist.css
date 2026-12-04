@@ -440,3 +440,41 @@
   from { transform: translateY(20px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
+
+[data-theme='light'] .watchlist-sidebar,
+[data-theme='light'] .watchlist-main,
+[data-theme='light'] .modal-content {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-sm);
+}
+
+[data-theme='light'] .watchlist-tabs {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+[data-theme='light'] .watchlist-suggestion-btn:hover,
+[data-theme='light'] .watchlist-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+[data-theme='light'] .watchlist-table th {
+  background: #f1f5f9;
+  color: #334155;
+  border-bottom-color: #cbd5e1;
+}
+
+[data-theme='light'] .watchlist-table td {
+  border-bottom-color: #e2e8f0;
+}
+
+[data-theme='light'] .watchlist-sidebar-info {
+  border-color: #cbd5e1;
+  color: #475569;
+  background: #f8fafc;
+}
+
+[data-theme='light'] .watchlist-placeholder {
+  color: #475569;
+}

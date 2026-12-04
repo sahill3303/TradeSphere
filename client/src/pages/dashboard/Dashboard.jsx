@@ -12,6 +12,7 @@ import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../context/AuthContext';
 import { KpiSkeleton, ChartSkeleton, TableSkeleton } from '../../components/common/Skeleton';
 import StockLogo from '../../components/common/StockLogo';
+import AccountRequiredModal from '../../components/common/AccountRequiredModal';
 import '../trades/PaperTrade.css';
 
 // Safe date formatter (DD/MM/YYYY, no timezone issues)
@@ -86,6 +87,15 @@ export default function Dashboard() {
     const [monthlyLoading, setMonthlyLoading] = useState(true);
     const [monthlyError, setMonthlyError] = useState(null);
     const [hoveredMonth, setHoveredMonth] = useState(null);
+    const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
+
+    const handleOpenTradeClick = () => {
+        if (summary && Number(summary.totalClients || 0) === 0) {
+            setShowAccountRequiredModal(true);
+            return;
+        }
+        navigate('/trades/open');
+    };
 
     useEffect(() => {
         if (sessionStorage.getItem('justLoggedIn') === 'true') {
@@ -204,7 +214,7 @@ export default function Dashboard() {
                     </button>
                     <button 
                         className="dashboard-action-btn dashboard-action-btn--primary"
-                        onClick={() => navigate('/trades/open')}
+                        onClick={handleOpenTradeClick}
                         title="Log a new trade"
                     >
                         <Plus size={15} strokeWidth={2.5} />
@@ -316,7 +326,7 @@ export default function Dashboard() {
                                     <button className="onboarding-action-btn" onClick={() => navigate('/portfolio')}>
                                         <PieChart size={13} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} /> Portfolio →
                                     </button>
-                                    <button className="onboarding-action-btn onboarding-action-btn--primary" onClick={() => navigate('/trades/open')}>
+                                    <button className="onboarding-action-btn onboarding-action-btn--primary" onClick={handleOpenTradeClick}>
                                         Open First Trade →
                                     </button>
                                 </div>
@@ -1014,20 +1024,41 @@ export default function Dashboard() {
                     animation: fadeInUp 0.45s ease-out;
                 }
 
+                @keyframes sparkleFloat {
+                    0%, 100% { transform: translateY(0); }
+                    50% { transform: translateY(-5px); }
+                }
+
                 .onboarding-hero {
-                    background: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, rgba(212, 175, 55, 0.02) 100%);
-                    border: 1px solid rgba(212, 175, 55, 0.25);
+                    background: linear-gradient(135deg, rgba(212, 175, 55, 0.1) 0%, rgba(212, 175, 55, 0.02) 100%);
+                    border: 1px solid rgba(212, 175, 55, 0.28);
                     border-radius: var(--radius-lg);
-                    padding: 2.5rem 2rem;
+                    padding: 2.25rem 2rem;
                     text-align: center;
                     position: relative;
                     overflow: hidden;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                }
+
+                [data-theme='light'] .onboarding-hero {
+                    background: linear-gradient(135deg, #fffbeb 0%, #ffffff 100%);
+                    border-color: rgba(180, 120, 14, 0.35);
+                    box-shadow: var(--shadow-sm);
                 }
 
                 .onboarding-hero__sparkle {
-                    font-size: 2.2rem;
-                    margin-bottom: 0.75rem;
-                    animation: float 3.5s ease-in-out infinite;
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 16px;
+                    background: var(--color-gold-soft);
+                    border: 1px solid rgba(212, 175, 55, 0.35);
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    margin: 0 auto 0.9rem auto;
+                    animation: sparkleFloat 3.2s ease-in-out infinite;
                 }
 
                 .onboarding-hero h2 {
@@ -1296,6 +1327,11 @@ export default function Dashboard() {
                     filter: brightness(1.08);
                 }
             `}</style>
+            <AccountRequiredModal
+                isOpen={showAccountRequiredModal}
+                onClose={() => setShowAccountRequiredModal(false)}
+                actionLabel="open a live trade"
+            />
         </div>
     );
 }

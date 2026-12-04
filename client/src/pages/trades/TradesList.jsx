@@ -14,6 +14,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { Skeleton, KpiSkeleton, CardSkeleton, TableSkeleton, LoadingBanner } from '../../components/common/Skeleton';
 import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
+import AccountRequiredModal from '../../components/common/AccountRequiredModal';
 import StockLogo from '../../components/common/StockLogo';
 import './PaperTrade.css';
 import './TradesList.css';
@@ -285,6 +286,10 @@ export default function TradesList() {
     const [ledgerTransactions, setLedgerTransactions] = useState([]);
     const [loadingLedger, setLoadingLedger] = useState(false);
 
+    // Account presence guard before opening a trade
+    const [hasActiveAccount, setHasActiveAccount] = useState(null);
+    const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
+
     // Soft deleted state
     const [deleted, setDeleted] = useState([]);
     const [deletedLoading, setDeletedLoading] = useState(false);
@@ -340,7 +345,32 @@ export default function TradesList() {
     useEffect(() => {
         fetchTrades();
         fetchTradeLists();
+        api.get('/clients')
+            .then(res => {
+                const active = (res.data?.data || []).filter(c => c.status === 'ACTIVE');
+                setHasActiveAccount(active.length > 0);
+            })
+            .catch(() => setHasActiveAccount(true));
     }, [fetchTrades, fetchTradeLists]);
+
+    const handleOpenTradeAction = async () => {
+        if (hasActiveAccount === false) {
+            setShowAccountRequiredModal(true);
+            return;
+        }
+        if (hasActiveAccount === null) {
+            try {
+                const res = await api.get('/clients');
+                const active = (res.data?.data || []).filter(c => c.status === 'ACTIVE');
+                setHasActiveAccount(active.length > 0);
+                if (active.length === 0) {
+                    setShowAccountRequiredModal(true);
+                    return;
+                }
+            } catch (_) {}
+        }
+        navigate('/trades/open');
+    };
 
     useEffect(() => {
         if (activeTab === 'DELETED') fetchDeleted();
@@ -1204,7 +1234,7 @@ export default function TradesList() {
                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                     <button
                         className="btn-paper-action btn-new-trade"
-                        onClick={() => navigate('/trades/open')}
+                        onClick={handleOpenTradeAction}
                     >
                         <span><Rocket size={16} style={{ marginRight: '6px' }} /> + Open Trade</span>
                     </button>
@@ -1602,7 +1632,7 @@ export default function TradesList() {
                                     <button
                                         type="button"
                                         className="btn-trade-cta"
-                                        onClick={() => navigate('/trades/open')}
+                                        onClick={handleOpenTradeAction}
                                     >
                                         <Plus size={18} strokeWidth={2.5} />
                                         <span>{isFirstTimeUser ? 'Open Your First Trade' : 'Open a Trade'}</span>
@@ -3454,6 +3484,12 @@ export default function TradesList() {
                     }}
                 />
             )}
+
+            <AccountRequiredModal
+                isOpen={showAccountRequiredModal}
+                onClose={() => setShowAccountRequiredModal(false)}
+                actionLabel="open a live trade"
+            />
         </div>
     );
 }

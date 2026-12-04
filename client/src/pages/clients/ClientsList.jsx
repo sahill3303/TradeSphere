@@ -1,8 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useConfirm } from '../../context/ConfirmContext';
-import { X } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { Eye, Pencil, Trash2, RotateCcw, Loader2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { X, Eye, Pencil, Trash2, RotateCcw, Loader2, Shield, Users, Briefcase, Landmark } from 'lucide-react';
 import api from '../../api/axios';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -105,6 +104,7 @@ function ActionBtn({ color, onClick, disabled, children }) {
 
 export default function ClientsList() {
     const confirmAction = useConfirm();
+    const [searchParams, setSearchParams] = useSearchParams();
     const [activeTab, setActiveTab] = useState('active');
 
     const [clients, setClients] = useState([]);
@@ -159,6 +159,13 @@ export default function ClientsList() {
     useEffect(() => {
         if (activeTab === 'deleted') fetchDeleted();
     }, [activeTab, fetchDeleted]);
+
+    useEffect(() => {
+        if (searchParams.get('new') === '1') {
+            openAddModal();
+            setSearchParams({}, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
 
     const openAddModal = () => {
         setModalMode('add');
@@ -268,14 +275,75 @@ export default function ClientsList() {
 
     return (
         <div className="page">
-            <div className="page__header">
-                <div style={{ flex: 1, minWidth: '260px' }}>
-                    <h2 className="page__title">Your Accounts</h2>
-                    <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.55, maxWidth: '840px' }}>
-                        Before taking any real trade or adding a stock in <strong>Portfolio</strong> (not needed for Paper Trading), keep your Demat account &amp; capital added here. Many people use multiple Demat accounts for different trade styles (e.g. your own <strong>Zerodha</strong> for Swing trades, or your <strong>Mom&apos;s Groww</strong> for long-term shares) so you can easily track capital and know which account holds every trade.
+            <div className="page__header" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div>
+                    <h2 className="page__title" style={{ marginBottom: '0.2rem' }}>Your Accounts</h2>
+                    <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-muted)' }}>
+                        Centralized registry of Demat accounts, broker platforms, and allocated trading capital.
                     </p>
                 </div>
                 <Button variant="primary" onClick={openAddModal} className="hide-mobile">+ Add Account</Button>
+            </div>
+
+            {/* Structured Account Policy Summary */}
+            <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                gap: '0.75rem',
+            }}>
+                <div className="card" style={{ padding: '0.9rem 1.05rem', display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                    <div style={{
+                        width: '34px', height: '34px', borderRadius: '8px', flexShrink: 0,
+                        background: 'var(--color-gold-soft)', color: 'var(--color-gold)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    }}>
+                        <Shield size={17} />
+                    </div>
+                    <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)', marginBottom: '2px' }}>
+                            Required for Trades &amp; Portfolio
+                        </div>
+                        <div style={{ fontSize: '0.77rem', lineHeight: 1.45, color: 'var(--color-text-muted)' }}>
+                            Link live trades and holdings to an account here to track capital allocation and account-level returns.
+                        </div>
+                    </div>
+                </div>
+
+                <div className="card" style={{ padding: '0.9rem 1.05rem', display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                    <div style={{
+                        width: '34px', height: '34px', borderRadius: '8px', flexShrink: 0,
+                        background: 'rgba(59, 130, 246, 0.12)', color: '#3b82f6',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    }}>
+                        <Users size={17} />
+                    </div>
+                    <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)', marginBottom: '2px' }}>
+                            Multi-Account &amp; Family Support
+                        </div>
+                        <div style={{ fontSize: '0.77rem', lineHeight: 1.45, color: 'var(--color-text-muted)' }}>
+                            Separate strategies across brokers (e.g. own Zerodha for Swing, family &amp; friends&apos; Groww for Long-Term).
+                        </div>
+                    </div>
+                </div>
+
+                <div className="card" style={{ padding: '0.9rem 1.05rem', display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                    <div style={{
+                        width: '34px', height: '34px', borderRadius: '8px', flexShrink: 0,
+                        background: 'var(--color-success-soft)', color: 'var(--color-success)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    }}>
+                        <Briefcase size={17} />
+                    </div>
+                    <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)', marginBottom: '2px' }}>
+                            Paper Trading Independent
+                        </div>
+                        <div style={{ fontSize: '0.77rem', lineHeight: 1.45, color: 'var(--color-text-muted)' }}>
+                            Simulated practice trades run with virtual funds and do not require linking a Demat account.
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <button className="fab show-mobile" onClick={openAddModal} title="Add Account">+</button>
@@ -300,12 +368,20 @@ export default function ClientsList() {
                     {error && <div className="alert alert--error">{error}</div>}
 
                     {!loading && !error && clients.length === 0 && (
-                        <Card style={{ padding: '2rem 1.5rem', textAlign: 'center' }}>
-                            <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem', color: 'var(--color-text)' }}>
-                                Add Your First Demat Account
+                        <Card style={{ padding: '2.25rem 1.5rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.65rem' }}>
+                            <div style={{
+                                width: '48px', height: '48px', borderRadius: '14px',
+                                background: 'var(--color-gold-soft)', border: '1px solid rgba(212, 175, 55, 0.3)',
+                                color: 'var(--color-gold)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                marginBottom: '0.25rem'
+                            }}>
+                                <Landmark size={24} />
+                            </div>
+                            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                                No Demat Accounts Registered
                             </h3>
-                            <p style={{ maxWidth: '600px', margin: '0 auto 1.25rem auto', fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--color-text-muted)' }}>
-                                Make sure to save your account &amp; capital before opening a real trade or adding a Portfolio stock (you don&apos;t need this for Paper Trading). Add your own Demat account (e.g. Zerodha, Groww) or accounts you manage for your <strong>family and friends</strong> (like your Mom&apos;s account) so you know which account holds each trade.
+                            <p style={{ maxWidth: '520px', margin: '0 0 0.65rem 0', fontSize: '0.86rem', lineHeight: 1.55, color: 'var(--color-text-muted)' }}>
+                                Register your primary Demat account and allocated capital to begin logging live trades and portfolio positions — or add portfolios for family and friends.
                             </p>
                             <Button variant="primary" onClick={openAddModal}>+ Add Your First Account</Button>
                         </Card>

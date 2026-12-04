@@ -124,8 +124,11 @@ export default function Sidebar({ isOpen, onClose }) {
     const [tourStep, setTourStep] = useState(0);
     const [tourAnchor, setTourAnchor] = useState(null);
     const [hoveredTooltip, setHoveredTooltip] = useState(null);
+    const lastHoveredKeyRef = useRef(null);
 
     const getTourDoneKey = (uid) => `ts_tour_completed_${uid || 'anon'}`;
+    const getHoverCountsKey = (uid) => `ts_sidebar_hover_counts_${uid || 'anon'}`;
+    const MAX_HOVER_SHOWS = 2;
 
     // Trigger one-time spotlight tour once per user (waits if Welcome modal is currently open)
     useEffect(() => {
@@ -227,6 +230,27 @@ export default function Sidebar({ isOpen, onClose }) {
     const handleMouseEnter = (item, e) => {
         if (typeof window !== 'undefined' && window.innerWidth <= 768) return;
         if (tourActive) return; // Don't stack hover tooltip over active tour spotlight card
+
+        // Show each feature's hover explanation at most MAX_HOVER_SHOWS (2) times per user
+        const storageKey = getHoverCountsKey(user?.id);
+        let counts = {};
+        try {
+            counts = JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
+        } catch {
+            counts = {};
+        }
+        const currentCount = Number(counts[item.key] || 0);
+        if (currentCount >= MAX_HOVER_SHOWS) {
+            return;
+        }
+        if (lastHoveredKeyRef.current !== item.key) {
+            lastHoveredKeyRef.current = item.key;
+            counts[item.key] = currentCount + 1;
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(counts));
+            } catch (_) {}
+        }
+
         const rect = e.currentTarget.getBoundingClientRect();
         const sbRect = sidebarRef.current?.getBoundingClientRect();
         const leftPos = (sbRect ? sbRect.right : rect.right) + 14;
@@ -240,6 +264,7 @@ export default function Sidebar({ isOpen, onClose }) {
     };
 
     const handleMouseLeave = () => {
+        lastHoveredKeyRef.current = null;
         setHoveredTooltip(null);
     };
 

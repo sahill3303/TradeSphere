@@ -10,6 +10,7 @@ import {
 import { useConfirm } from '../../context/ConfirmContext';
 import { KpiSkeleton, CardSkeleton, TableSkeleton, ChartSkeleton } from '../../components/common/Skeleton';
 import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
+import AccountRequiredModal from '../../components/common/AccountRequiredModal';
 import StockLogo from '../../components/common/StockLogo';
 import './PortfolioList.css';
 import '../trades/TradesList.css';
@@ -107,6 +108,8 @@ export default function PortfolioList() {
     const [newModalNoteText, setNewModalNoteText] = useState('');
     const [addingModalNote, setAddingModalNote] = useState(false);
     const [modalNoteError, setModalNoteError] = useState('');
+    const [hasActiveAccount, setHasActiveAccount] = useState(null);
+    const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
 
     // Fetch notes whenever viewTradeModal opens
     useEffect(() => {
@@ -207,7 +210,32 @@ export default function PortfolioList() {
     useEffect(() => {
         fetchTrades();
         fetchTradeLists();
+        api.get('/clients')
+            .then(res => {
+                const active = (res.data?.data || []).filter(c => c.status === 'ACTIVE');
+                setHasActiveAccount(active.length > 0);
+            })
+            .catch(() => setHasActiveAccount(true));
     }, [fetchTrades, fetchTradeLists]);
+
+    const handleOpenPositionAction = async () => {
+        if (hasActiveAccount === false) {
+            setShowAccountRequiredModal(true);
+            return;
+        }
+        if (hasActiveAccount === null) {
+            try {
+                const res = await api.get('/clients');
+                const active = (res.data?.data || []).filter(c => c.status === 'ACTIVE');
+                setHasActiveAccount(active.length > 0);
+                if (active.length === 0) {
+                    setShowAccountRequiredModal(true);
+                    return;
+                }
+            } catch (_) {}
+        }
+        navigate('/trades/open?type=LONG+TERM&from=portfolio');
+    };
 
     // Close 3-dots menus when clicking anywhere
     useEffect(() => {
@@ -870,7 +898,7 @@ export default function PortfolioList() {
                     <button
                         type="button"
                         className="btn-open-position"
-                        onClick={() => navigate('/trades/open?type=LONG+TERM&from=portfolio')}
+                        onClick={handleOpenPositionAction}
                         id="btn-open-position"
                     >
                         <Plus size={16} strokeWidth={2.5} /> Open Position
@@ -1462,7 +1490,7 @@ export default function PortfolioList() {
                         <button
                             type="button"
                             className="btn-open-position"
-                            onClick={() => navigate('/trades/open?type=LONG+TERM&from=portfolio')}
+                            onClick={handleOpenPositionAction}
                         >
                             <Plus size={16} /> Open Your First Position
                         </button>
@@ -2548,6 +2576,12 @@ export default function PortfolioList() {
                     }}
                 />
             )}
+
+            <AccountRequiredModal
+                isOpen={showAccountRequiredModal}
+                onClose={() => setShowAccountRequiredModal(false)}
+                actionLabel="add a holding to your portfolio"
+            />
         </div>
     );
 }

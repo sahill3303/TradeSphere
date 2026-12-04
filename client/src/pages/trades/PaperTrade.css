@@ -1049,7 +1049,39 @@
 
 [data-theme='light'] .paper-modal-box {
     background: #ffffff;
-    border-color: #e2e8f0;
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 20px 44px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme='light'] .paper-trade-header,
+[data-theme='light'] .kpi-card {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: var(--shadow-sm);
+}
+
+[data-theme='light'] .kpi-label {
+    color: #475569;
+}
+
+[data-theme='light'] .kpi-value {
+    color: #0f172a;
+}
+
+[data-theme='light'] .kpi-subtext {
+    color: #64748b;
+}
+
+[data-theme='light'] .empty-state-box {
+    color: #475569;
+}
+
+[data-theme='light'] .empty-state-box h4 {
+    color: #0f172a;
+}
+
+[data-theme='light'] .empty-state-box p {
+    color: #475569;
 }
 
 [data-theme='light'] .modal-header h3 {

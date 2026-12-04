@@ -1010,8 +1010,50 @@
 ────────────────────────────────────────────────────────── */
 [data-theme='light'] .portfolio-kpi-card {
     background: #ffffff;
-    border-color: #e2e8f0;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    border-color: #cbd5e1;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+
+[data-theme='light'] .holding-card,
+[data-theme='light'] .portfolio-empty {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+}
+
+[data-theme='light'] .portfolio-tabs {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+}
+
+[data-theme='light'] .portfolio-modal-footer {
+    border-top-color: #cbd5e1;
+}
+
+[data-theme='light'] .btn-paper-cancel,
+[data-theme='light'] .btn-portfolio-modal-close {
+    background: #f8fafc;
+    color: #334155;
+    border-color: #cbd5e1;
+}
+
+[data-theme='light'] .btn-paper-cancel:hover,
+[data-theme='light'] .btn-portfolio-modal-close:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+    border-color: #94a3b8;
+}
+
+[data-theme='light'] .holding-tax-tag--ltcg {
+    background: #f0fdf4;
+    color: #15803d;
+    border-color: #86efac;
+}
+
+[data-theme='light'] .holding-tax-tag--stcg {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
 }
 
 [data-theme='light'] .portfolio-kpi-card .kpi-value {
