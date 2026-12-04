@@ -507,7 +507,7 @@ export default function TradesList() {
     const tabCounts = useMemo(() => {
         const trading = scopedBaseTrades.filter(t => t.status === 'OPEN').length;
         const closed = scopedBaseTrades.filter(t => t.status === 'CLOSED').length;
-        const all = scopedBaseTrades.filter(t => t.status === 'OPEN').length;
+        const all = scopedBaseTrades.length;
         const del = deleted.filter(t => !isInvestment(t)).length;
         return { trading, closed, all, deleted: del };
     }, [scopedBaseTrades, deleted]);
@@ -515,10 +515,12 @@ export default function TradesList() {
     // Setup Type counts across current view (Swing, Intraday, MTF)
     const setupCounts = useMemo(() => {
         let base = scopedBaseTrades;
-        if (activeTab === 'TRADING' || activeTab === 'ALL') {
+        if (activeTab === 'TRADING') {
             base = scopedBaseTrades.filter(t => t.status === 'OPEN');
         } else if (activeTab === 'CLOSED') {
             base = scopedBaseTrades.filter(t => t.status === 'CLOSED');
+        } else if (activeTab === 'ALL') {
+            base = scopedBaseTrades;
         }
 
         return {
@@ -557,7 +559,6 @@ export default function TradesList() {
             });
         } else if (activeTab === 'ALL') {
             scopedTrades = scopedBaseTrades.filter(t => {
-                if (t.status !== 'OPEN') return false;
                 if (activeSubFilter) return matchesSetupType(t, activeSubFilter);
                 return true;
             });
@@ -666,7 +667,6 @@ export default function TradesList() {
         }
         if (activeTab === 'ALL') {
             return scopedBaseTrades.filter(t => {
-                if (t.status !== 'OPEN') return false;
                 if (activeSubFilter) return matchesSetupType(t, activeSubFilter);
                 return true;
             });
@@ -1243,11 +1243,13 @@ export default function TradesList() {
                         disabled={checkingAccount}
                     >
                         {checkingAccount ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
                                 <Loader2 size={15} className="spin" /> Checking...
                             </span>
                         ) : (
-                            <span><Rocket size={16} style={{ marginRight: '6px' }} /> + Open Trade</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                                <Rocket size={16} /> Open Trade
+                            </span>
                         )}
                     </button>
                 </div>
@@ -1343,12 +1345,16 @@ export default function TradesList() {
                                     <span className="kpi-label">Win Ratio</span>
                                     <span className="kpi-icon"><Target size={20} /></span>
                                 </div>
-                                <div className="kpi-value" style={{ color: liveMetrics.winRate >= 50 ? '#34d399' : (liveMetrics.winRate > 0 ? '#f87171' : 'inherit') }}>
-                                    {liveMetrics.winRate}%
+                                <div className="kpi-value" style={{ color: liveMetrics.closedTradesCount === 0 ? 'var(--color-text-muted)' : (liveMetrics.winRate >= 50 ? '#34d399' : (liveMetrics.winRate > 0 ? '#f87171' : 'inherit')) }}>
+                                    {liveMetrics.closedTradesCount > 0 ? `${liveMetrics.winRate}%` : '—'}
                                 </div>
                             </div>
                             <div className="kpi-subtext">
-                                <span>{liveMetrics.wins}W - {liveMetrics.losses}L ({liveMetrics.closedTradesCount} Closed)</span>
+                                <span>
+                                    {liveMetrics.closedTradesCount > 0
+                                        ? `${liveMetrics.wins}W - ${liveMetrics.losses}L (${liveMetrics.closedTradesCount} Closed)`
+                                        : 'Calculated once you close a trade'}
+                                </span>
                             </div>
                         </div>
 
@@ -1359,14 +1365,20 @@ export default function TradesList() {
                                     <span className="kpi-label">Average R:R</span>
                                     <span className="kpi-icon"><Scale size={20} /></span>
                                 </div>
-                                <div className="kpi-value">
-                                    {liveMetrics.avgRRRatio}
+                                <div className="kpi-value" style={{ color: liveMetrics.closedTradesCount === 0 ? 'var(--color-text-muted)' : undefined }}>
+                                    {liveMetrics.closedTradesCount > 0 ? liveMetrics.avgRRRatio : '—'}
                                 </div>
                             </div>
                             <div className="kpi-subtext">
-                                <span style={{ color: '#34d399' }}>Avg Win: {formatCurrency(liveMetrics.avgWin)}</span>
-                                <span style={{ margin: '0 4px', opacity: 0.5 }}>|</span>
-                                <span style={{ color: '#f87171' }}>Avg Loss: {formatCurrency(liveMetrics.avgLoss)}</span>
+                                {liveMetrics.closedTradesCount > 0 ? (
+                                    <>
+                                        <span style={{ color: '#34d399' }}>Avg Win: {formatCurrency(liveMetrics.avgWin)}</span>
+                                        <span style={{ margin: '0 4px', opacity: 0.5 }}>|</span>
+                                        <span style={{ color: '#f87171' }}>Avg Loss: {formatCurrency(liveMetrics.avgLoss)}</span>
+                                    </>
+                                ) : (
+                                    <span>Awaiting first exited trade</span>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1502,6 +1514,15 @@ export default function TradesList() {
                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><ScrollText size={16} /> Historical Journal Log</span>
                             <span style={{ opacity: 0.75, fontSize: '0.8rem' }}>
                                 ({loading ? '…' : tabCounts.closed})
+                            </span>
+                        </button>
+                        <button
+                            className={`paper-tab-btn ${activeTab === 'ALL' ? 'active' : ''}`}
+                            onClick={() => setActiveTab('ALL')}
+                        >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Layers size={16} /> All</span>
+                            <span style={{ opacity: 0.75, fontSize: '0.8rem' }}>
+                                ({loading ? '…' : tabCounts.all})
                             </span>
                         </button>
                         <button
@@ -1721,6 +1742,14 @@ export default function TradesList() {
                                                                     {isInvest ? <><Shield size={10} style={{ marginRight: '2px' }} /> Long-Term</> : <><Zap size={10} style={{ marginRight: '2px' }} /> {formatTradeType(t.mode)}</>}
                                                                     {t.status === 'OPEN' && <span style={{ marginLeft: '3px', opacity: 0.8 }}>⇄</span>}
                                                                 </span>
+                                                                {activeTab === 'ALL' && (
+                                                                    <span
+                                                                        className={`badge ${STATUS_BADGE[t.status] || 'badge--yellow'}`}
+                                                                        style={{ fontSize: '0.66rem', padding: '1px 6px', fontWeight: 700 }}
+                                                                    >
+                                                                        {t.status}
+                                                                    </span>
+                                                                )}
                                                                 {detectedSplit && (
                                                                     <button
                                                                         type="button"
@@ -2092,10 +2121,10 @@ export default function TradesList() {
                                         </>
                                     ) : (
                                         <>
-                                            <SortHeader field="cmp" label="Current Price (CMP)" sortConfig={sortConfig} onSort={handleSort} />
-                                            <SortHeader field="unrealized_pnl" label="Live Unrealized P&L" sortConfig={sortConfig} onSort={handleSort} />
+                                            <SortHeader field="cmp" label={activeTab === 'ALL' ? 'CMP / Exit Price' : 'Current Price (CMP)'} sortConfig={sortConfig} onSort={handleSort} />
+                                            <SortHeader field="unrealized_pnl" label={activeTab === 'ALL' ? 'P&L (Open / Realized)' : 'Live Unrealized P&L'} sortConfig={sortConfig} onSort={handleSort} />
                                             <SortHeader field="pnl_pct" label="Return %" sortConfig={sortConfig} onSort={handleSort} />
-                                            <th>Target & SL</th>
+                                            <th>{activeTab === 'ALL' ? 'Target & SL / Status' : 'Target & SL'}</th>
                                         </>
                                     )}
                                     <th style={{ textAlign: 'right' }}>Actions</th>
@@ -2237,14 +2266,27 @@ export default function TradesList() {
                                                 </>
                                             ) : (
                                                 <>
-                                                    <td data-label="Current Price (CMP)">
-                                                        <div style={{ fontWeight: 700, color: cmpVal !== null ? '#38bdf8' : '#e2e8f0' }}>
-                                                            ₹{cmp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                                        </div>
-                                                        {priceDetails[t.stock_name]?.percentChange !== undefined && (
-                                                            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: Number(priceDetails[t.stock_name].change) >= 0 ? '#10b981' : '#ef4444' }}>
-                                                                {Number(priceDetails[t.stock_name].change) >= 0 ? '▲' : '▼'} {Math.abs(priceDetails[t.stock_name].percentChange)}%
-                                                            </span>
+                                                    <td data-label={activeTab === 'ALL' ? 'CMP / Exit Price' : 'Current Price (CMP)'}>
+                                                        {t.status === 'CLOSED' ? (
+                                                            <>
+                                                                <div style={{ fontWeight: 700, color: '#38bdf8' }}>
+                                                                    Exit: ₹{Number(t.exit_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                </div>
+                                                                <span style={{ fontSize: '0.73rem', color: 'var(--color-text-muted)' }}>
+                                                                    Exited {fmtDate(t.exit_date)}
+                                                                </span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <div style={{ fontWeight: 700, color: cmpVal !== null ? '#38bdf8' : 'var(--color-text)' }}>
+                                                                    ₹{cmp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                </div>
+                                                                {priceDetails[t.stock_name]?.percentChange !== undefined && (
+                                                                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: Number(priceDetails[t.stock_name].change) >= 0 ? '#10b981' : '#ef4444' }}>
+                                                                        {Number(priceDetails[t.stock_name].change) >= 0 ? '▲' : '▼'} {Math.abs(priceDetails[t.stock_name].percentChange)}%
+                                                                    </span>
+                                                                )}
+                                                            </>
                                                         )}
                                                     </td>
                                                     <td data-label="Live Unrealized P&L">
@@ -2258,8 +2300,17 @@ export default function TradesList() {
                                                         </span>
                                                     </td>
                                                     <td data-label="Target & SL" style={{ fontSize: '0.8rem' }}>
-                                                        <div style={{ color: '#34d399' }}>Tgt: {t.target ? `₹${Number(t.target).toLocaleString('en-IN')}` : '—'}</div>
-                                                        <div style={{ color: '#f87171' }}>SL: {t.stop_loss ? `₹${Number(t.stop_loss).toLocaleString('en-IN')}` : '—'}</div>
+                                                        {t.status === 'CLOSED' ? (
+                                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                                                <span className="badge badge--green" style={{ width: 'fit-content', fontSize: '0.7rem' }}>CLOSED</span>
+                                                                {t.exit_reason && <span style={{ color: 'var(--color-text-muted)', fontSize: '0.74rem' }}>{formatExitReason(t.exit_reason)}</span>}
+                                                            </div>
+                                                        ) : (
+                                                            <>
+                                                                <div style={{ color: '#34d399' }}>Tgt: {t.target ? `₹${Number(t.target).toLocaleString('en-IN')}` : '—'}</div>
+                                                                <div style={{ color: '#f87171' }}>SL: {t.stop_loss ? `₹${Number(t.stop_loss).toLocaleString('en-IN')}` : '—'}</div>
+                                                            </>
+                                                        )}
                                                     </td>
                                                 </>
                                             )}

@@ -3,12 +3,14 @@ import api from '../../api/axios';
 import { useNavigate } from 'react-router-dom';
 import { 
     Rocket, Shield, Zap, TrendingUp, TrendingDown, Target, 
-    AlertCircle, ArrowLeft, Coins, Scale, CheckCircle2, Info, Lock
+    AlertCircle, ArrowLeft, Coins, Scale, CheckCircle2, Info, Lock,
+    ChevronDown, ChevronUp, LineChart
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import StockLogo from '../../components/common/StockLogo';
+import StockChart from '../../components/common/StockChart';
 import './PaperTrade.css';
 
 const DEFAULT_STRATEGIES = [
@@ -70,7 +72,10 @@ export default function OpenPaperTrade() {
     const [stockSuggestions, setStockSuggestions] = useState([]);
     const [isSearchingStock, setIsSearchingStock] = useState(false);
     const [showSuggestions, setShowSuggestions] = useState(false);
+    const [previewSymbol, setPreviewSymbol] = useState('');
+    const [showChartPreview, setShowChartPreview] = useState(true);
     const stockSearchTimeout = useRef(null);
+    const chartPreviewTimeout = useRef(null);
     const stockInputRef = useRef(null);
     const suggestionsRef = useRef(null);
 
@@ -201,11 +206,22 @@ export default function OpenPaperTrade() {
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
         if (stockSearchTimeout.current) clearTimeout(stockSearchTimeout.current);
+        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
 
-        if (value.length < 2) {
+        const trimmed = value.trim().toUpperCase();
+        if (trimmed.length < 2) {
             setStockSuggestions([]);
             setShowSuggestions(false);
+            setPreviewSymbol('');
             return;
+        }
+
+        if (trimmed.length >= 3) {
+            chartPreviewTimeout.current = setTimeout(() => {
+                setPreviewSymbol(trimmed);
+            }, 650);
+        } else {
+            setPreviewSymbol('');
         }
 
         stockSearchTimeout.current = setTimeout(async () => {
@@ -232,7 +248,9 @@ export default function OpenPaperTrade() {
 
     const handleSelectStock = async (sym) => {
         const cleanSym = sym.symbol ? sym.symbol.replace(/^[A-Z]+:/, '') : (sym.ticker || sym.name || sym);
+        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
         setOrderForm(prev => ({ ...prev, stock_name: cleanSym }));
+        setPreviewSymbol(String(cleanSym || '').toUpperCase());
         setStockSuggestions([]);
         setShowSuggestions(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
@@ -728,6 +746,47 @@ export default function OpenPaperTrade() {
                                 </div>
                             )}
                         </Card>
+
+                        {/* Live Chart Overview for Selected Stock */}
+                        {previewSymbol && (
+                            <Card>
+                                <div style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '0.75rem',
+                                    paddingBottom: showChartPreview ? '0.65rem' : 0,
+                                    marginBottom: showChartPreview ? '0.85rem' : 0,
+                                    borderBottom: showChartPreview ? '1px solid var(--color-border)' : 'none',
+                                }}>
+                                    <h3 style={{ fontSize: '0.92rem', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                                        <LineChart size={18} color="var(--color-gold)" /> {previewSymbol} Chart Overview
+                                    </h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowChartPreview(p => !p)}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '4px',
+                                            padding: '0.32rem 0.7rem',
+                                            borderRadius: '7px',
+                                            border: '1px solid var(--color-border)',
+                                            background: 'var(--color-surface-alt)',
+                                            color: 'var(--color-text-muted)',
+                                            fontSize: '0.76rem',
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        {showChartPreview ? <><ChevronUp size={14} /> Hide Chart</> : <><ChevronDown size={14} /> Show Chart</>}
+                                    </button>
+                                </div>
+                                {showChartPreview && (
+                                    <StockChart symbol={previewSymbol} height={300} />
+                                )}
+                            </Card>
+                        )}
 
                         {/* Strategy, Thesis & Conviction */}
                         <Card>

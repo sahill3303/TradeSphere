@@ -50,7 +50,14 @@ export default function Input({
                     step={step}
                     autoComplete={autoComplete}
                     onWheel={isNumber ? (e) => e.currentTarget.blur() : undefined}
-                    className={`form-input${error ? ' form-input--error' : ''}${disabled ? ' form-input--disabled' : ''}`}
+                    onClick={isDate ? (e) => {
+                        try {
+                            e.currentTarget.showPicker?.();
+                        } catch {
+                            // Ignore browsers/states where showPicker throws
+                        }
+                    } : undefined}
+                    className={`form-input${error ? ' form-input--error' : ''}${disabled ? ' form-input--disabled' : ''}${isDate ? ' cursor-pointer' : ''}`}
                 />
                 {isPassword && (
                     <button

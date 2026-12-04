@@ -3,12 +3,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
 import { 
     Rocket, ArrowLeft, Check, TrendingUp, TrendingDown, Shield, 
-    Target, Sparkles, AlertCircle, RefreshCw, Zap, Scale, Lock, Coins, Info 
+    Target, Sparkles, AlertCircle, RefreshCw, Zap, Scale, Lock, Coins, Info,
+    ChevronDown, ChevronUp, LineChart
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import StockLogo from '../../components/common/StockLogo';
+import StockChart from '../../components/common/StockChart';
 import './OpenTrade.css';
 import './PaperTrade.css';
 
@@ -143,6 +145,9 @@ export default function OpenTrade() {
     const [submitError, setSubmitError] = useState('');
     const [availableClients, setAvailableClients] = useState([]);
     const [liveQuotePrice, setLiveQuotePrice] = useState(null);
+    const [previewSymbol, setPreviewSymbol] = useState('');
+    const [showChartPreview, setShowChartPreview] = useState(true);
+    const chartPreviewTimeout = useRef(null);
 
     // Dynamic Strategies Management (Add / Remove)
     const [strategies, setStrategies] = useState(() => {
@@ -221,6 +226,12 @@ export default function OpenTrade() {
                 }));
             }
         }
+        const symParam = searchParams.get('symbol');
+        if (symParam && symParam.trim()) {
+            const cleanSym = symParam.trim().toUpperCase().replace(/^[A-Z]+:/, '');
+            setForm(prev => ({ ...prev, stock_name: cleanSym }));
+            setPreviewSymbol(cleanSym);
+        }
     }, [searchParams]);
 
     // Close suggestions when clicking outside
@@ -271,11 +282,22 @@ export default function OpenTrade() {
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
         if (stockSearchTimeout.current) clearTimeout(stockSearchTimeout.current);
+        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
 
-        if (value.length < 2) {
+        const trimmed = value.trim().toUpperCase();
+        if (trimmed.length < 2) {
             setStockSuggestions([]);
             setShowSuggestions(false);
+            setPreviewSymbol('');
             return;
+        }
+
+        if (trimmed.length >= 3) {
+            chartPreviewTimeout.current = setTimeout(() => {
+                setPreviewSymbol(trimmed);
+            }, 650);
+        } else {
+            setPreviewSymbol('');
         }
 
         stockSearchTimeout.current = setTimeout(async () => {
@@ -302,7 +324,9 @@ export default function OpenTrade() {
 
     async function handleSelectStock(suggestion) {
         const cleanSymbol = suggestion.symbol ? suggestion.symbol.replace(/^[A-Z]+:/, '') : (suggestion.ticker || suggestion.name);
+        if (chartPreviewTimeout.current) clearTimeout(chartPreviewTimeout.current);
         setForm(prev => ({ ...prev, stock_name: cleanSymbol }));
+        setPreviewSymbol(String(cleanSymbol || '').toUpperCase());
         setStockSuggestions([]);
         setShowSuggestions(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
@@ -800,6 +824,28 @@ export default function OpenTrade() {
                                 </div>
                             )}
                         </Card>
+
+                        {/* Live Chart Overview for Selected Stock */}
+                        {previewSymbol && (
+                            <Card>
+                                <div className="trade-card-header" style={{ marginBottom: showChartPreview ? '0.85rem' : 0, borderBottom: showChartPreview ? undefined : 'none', paddingBottom: showChartPreview ? undefined : 0 }}>
+                                    <h3 className="trade-card-header__title">
+                                        <LineChart size={18} color="var(--color-gold)" /> {previewSymbol} Chart Overview
+                                    </h3>
+                                    <button
+                                        type="button"
+                                        className="clients-quick-btn"
+                                        onClick={() => setShowChartPreview(p => !p)}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    >
+                                        {showChartPreview ? <><ChevronUp size={14} /> Hide Chart</> : <><ChevronDown size={14} /> Show Chart</>}
+                                    </button>
+                                </div>
+                                {showChartPreview && (
+                                    <StockChart symbol={previewSymbol} height={300} />
+                                )}
+                            </Card>
+                        )}
 
                         {/* SECTION 3: Account Allocation */}
                         <Card>

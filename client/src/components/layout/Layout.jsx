@@ -19,6 +19,17 @@ export default function Layout({ children }) {
         localStorage.setItem('ts_sidebar_collapsed', JSON.stringify(isCollapsed));
     }, [isCollapsed]);
 
+    // Ensure every route change starts cleanly at the top of the page
+    useEffect(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        const mainContent = document.getElementById('main-content');
+        if (mainContent) {
+            mainContent.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        }
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+    }, [location.pathname, location.search]);
+
     useEffect(() => {
         if (sidebarOpen) {
             document.body.style.overflow = 'hidden';

@@ -2476,14 +2476,20 @@ textarea.form-input {
   min-height: 80px;
 }
 
-/* Input date color fix for dark bg */
+/* Input date color & clickability fix */
+input[type="date"] {
+  cursor: pointer;
+}
+
 input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: brightness(0.6);
+  filter: invert(0.85);
+  opacity: 0.85;
   cursor: pointer;
 }
 
 [data-theme='light'] input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: brightness(0.5);
+  filter: none;
+  opacity: 0.75;
 }
 
 /* ──────────────────────────────────────────────────────────

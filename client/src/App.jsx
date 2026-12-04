@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -40,6 +41,21 @@ import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard';
 import Intelligence from './pages/intelligence/Intelligence';
 
 export default function App() {
+  useEffect(() => {
+    const handleDateInputClick = (e) => {
+      const target = e.target;
+      if (target instanceof HTMLInputElement && target.type === 'date' && !target.disabled && !target.readOnly) {
+        try {
+          target.showPicker?.();
+        } catch {
+          // Ignore browsers/states where showPicker throws
+        }
+      }
+    };
+    document.addEventListener('click', handleDateInputClick);
+    return () => document.removeEventListener('click', handleDateInputClick);
+  }, []);
+
   return (
     <AuthProvider>
       <ThemeProvider>

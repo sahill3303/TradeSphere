@@ -63,7 +63,7 @@ function getStorageKey(symbol) {
     return `ts_chart_drawings_v1_${String(symbol || '').toUpperCase()}`;
 }
 
-export default function StockChart({ symbol }) {
+export default function StockChart({ symbol, height = 410 }) {
     const [timeframe, setTimeframe] = useState('1D');
     const [chartType, setChartType] = useState('candles'); // 'candles' | 'area'
     const [activeTool, setActiveTool] = useState('pan');
@@ -199,7 +199,7 @@ export default function StockChart({ symbol }) {
 
         const chart = createChart(el, {
             width: el.clientWidth,
-            height: 410,
+            height,
             layout: {
                 background: { type: ColorType.Solid, color: 'transparent' },
                 textColor,
@@ -326,7 +326,7 @@ export default function StockChart({ symbol }) {
             seriesRef.current = null;
             chart.remove();
         };
-    }, [chartData, chartType, isLight]);
+    }, [chartData, chartType, isLight, height]);
 
     // Update pan interaction without rebuilding chart when switching drawing tools
     useEffect(() => {
@@ -532,7 +532,7 @@ export default function StockChart({ symbol }) {
 
     const allShapes = draftDrawing ? [...drawings, draftDrawing] : drawings;
     const svgWidth = containerRef.current?.clientWidth || 800;
-    const svgHeight = 410;
+    const svgHeight = height;
     const measuredTimeScaleWidth = chartRef.current?.timeScale?.()?.width?.();
     const plotWidth = measuredTimeScaleWidth > 0 ? measuredTimeScaleWidth : Math.max(200, svgWidth - 65);
 
@@ -819,7 +819,7 @@ export default function StockChart({ symbol }) {
             {/* Chart Viewport + Synchronized SVG Drawing Layer */}
             {loading ? (
                 <div style={{
-                    height: '410px',
+                    height: `${height}px`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -844,8 +844,8 @@ export default function StockChart({ symbol }) {
                     {error}
                 </div>
             ) : (
-                <div style={{ position: 'relative', width: '100%', height: '410px', userSelect: 'none' }}>
-                    <div ref={containerRef} style={{ width: '100%', height: '410px', position: 'relative' }} />
+                <div style={{ position: 'relative', width: '100%', height: `${height}px`, userSelect: 'none' }}>
+                    <div ref={containerRef} style={{ width: '100%', height: `${height}px`, position: 'relative' }} />
 
                     {/* SVG Drawings Overlay */}
                     <svg
