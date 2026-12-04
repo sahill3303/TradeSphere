@@ -328,7 +328,7 @@ export default function Watchlist() {
                         </div>
                         <div className="watchlist-tabs-actions">
                             {lastUpdated && <span className="watchlist-last-updated hide-mobile">Last Updated: {lastUpdated}</span>}
-                            
+
                             {activeCategory && (
                                 <button
                                     type="button"
@@ -357,11 +357,11 @@ export default function Watchlist() {
                     <div className="watchlist-main">
                         {loading ? (
                             <div style={{ padding: '0.75rem' }}>
-                                <TableSkeleton 
-                                    rows={8} 
-                                    cols={6} 
-                                    caption="Fetching watchlist symbols &amp; real-time market quotes..." 
-                                    subcaption="Synchronizing live CMP and day price changes" 
+                                <TableSkeleton
+                                    rows={8}
+                                    cols={6}
+                                    caption="Fetching watchlist symbols &amp; real-time market quotes..."
+                                    subcaption="Synchronizing live CMP and day price changes"
                                 />
                             </div>
                         ) : categories.length === 0 ? (
@@ -454,11 +454,11 @@ export default function Watchlist() {
                                                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
                                                                 <span style={{ fontWeight: 600 }}>₹{prices[item.symbol].price}</span>
                                                                 {prices[item.symbol].percentChange && (
-                                                                    <span style={{ 
-                                                                        fontSize: '0.75rem', 
-                                                                        color: Number(prices[item.symbol].change) >= 0 ? 'var(--color-success)' : 'var(--color-danger)' 
+                                                                    <span style={{
+                                                                        fontSize: '0.75rem',
+                                                                        color: Number(prices[item.symbol].change) >= 0 ? 'var(--color-success)' : 'var(--color-danger)'
                                                                     }}>
-                                                                        {Number(prices[item.symbol].change) >= 0 ? '▲' : '▼'} 
+                                                                        {Number(prices[item.symbol].change) >= 0 ? '▲' : '▼'}
                                                                         {Math.abs(prices[item.symbol].change)} ({Math.abs(prices[item.symbol].percentChange)}%)
                                                                     </span>
                                                                 )}

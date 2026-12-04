@@ -269,10 +269,10 @@ export default function ClientsList() {
     return (
         <div className="page">
             <div className="page__header">
-                <div>
-                    <h2 className="page__title">Your Accounts &amp; Portfolios</h2>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
-                        Add your own Demat account &amp; capital (e.g. Zerodha, Groww) — or add separate accounts for your brother, family members, or clients whose investments you track.
+                <div style={{ flex: 1, minWidth: '260px' }}>
+                    <h2 className="page__title">Your Accounts</h2>
+                    <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.55, maxWidth: '840px' }}>
+                        Before taking any real trade or adding a stock in <strong>Portfolio</strong> (not needed for Paper Trading), keep your Demat account &amp; capital added here. Many people use multiple Demat accounts for different trade styles (e.g. your own <strong>Zerodha</strong> for Swing trades, or your <strong>Mom&apos;s Groww</strong> for long-term shares) so you can easily track capital and know which account holds every trade.
                     </p>
                 </div>
                 <Button variant="primary" onClick={openAddModal} className="hide-mobile">+ Add Account</Button>
@@ -289,23 +289,23 @@ export default function ClientsList() {
                 <>
                     {loading && (
                         <Card style={{ padding: '0.85rem', overflow: 'hidden' }}>
-                            <TableSkeleton 
-                                rows={5} 
-                                cols={6} 
-                                caption="Loading your Demat accounts..." 
-                                subcaption="Retrieving account holder details, brokers and allocated capital" 
+                            <TableSkeleton
+                                rows={5}
+                                cols={6}
+                                caption="Loading your Demat accounts..."
+                                subcaption="Retrieving account holder details, brokers and allocated capital"
                             />
                         </Card>
                     )}
                     {error && <div className="alert alert--error">{error}</div>}
 
                     {!loading && !error && clients.length === 0 && (
-                        <Card style={{ padding: '2.25rem 1.5rem', textAlign: 'center' }}>
+                        <Card style={{ padding: '2rem 1.5rem', textAlign: 'center' }}>
                             <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem', color: 'var(--color-text)' }}>
                                 Add Your First Demat Account
                             </h3>
-                            <p style={{ maxWidth: '540px', margin: '0 auto 1.25rem auto', fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--color-text-muted)' }}>
-                                Keep track of how much money is allocated in your own Demat account — or add portfolios you manage for your brother, parents, or friends. Whenever you log a trade, you can link it to the right account.
+                            <p style={{ maxWidth: '600px', margin: '0 auto 1.25rem auto', fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--color-text-muted)' }}>
+                                Make sure to save your account &amp; capital before opening a real trade or adding a Portfolio stock (you don&apos;t need this for Paper Trading). Add your own Demat account (e.g. Zerodha, Groww) or accounts you manage for your <strong>family and friends</strong> (like your Mom&apos;s account) so you know which account holds each trade.
                             </p>
                             <Button variant="primary" onClick={openAddModal}>+ Add Your First Account</Button>
                         </Card>
@@ -336,7 +336,7 @@ export default function ClientsList() {
                                                         {client.status === 'ACTIVE' ? 'ACT' : 'INA'}
                                                     </span>
                                                 </td>
-                                                <td className="hide-col-mobile">{toDateInput(client.join_date)}</td>
+                                                <td className="hide-col-mobile">{toDateInput(client.join_date) || '—'}</td>
                                                 <td style={{ width: '20%' }}>
                                                     <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', justifyContent: 'flex-end' }}>
                                                         <Link to={`/clients/${client.client_id}`} className="table-btn-icon" title="View">
@@ -364,11 +364,11 @@ export default function ClientsList() {
                 <>
                     {deletedLoading && (
                         <Card style={{ padding: '0.85rem', overflow: 'hidden' }}>
-                            <TableSkeleton 
-                                rows={4} 
-                                cols={3} 
-                                caption="Loading recently deleted accounts..." 
-                                subcaption="Fetching archived accounts for restoration or permanent removal" 
+                            <TableSkeleton
+                                rows={4}
+                                cols={3}
+                                caption="Loading recently deleted accounts..."
+                                subcaption="Fetching archived accounts for restoration or permanent removal"
                             />
                         </Card>
                     )}
@@ -398,11 +398,11 @@ export default function ClientsList() {
                                                     <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', justifyContent: 'flex-end' }}>
                                                         <ActionBtn onClick={() => handleRestore(client.client_id, client.name)}
                                                             disabled={restoringId === client.client_id} color="var(--color-success)">
-                                                            {restoringId === client.client_id ? <Loader2 size={14} className="spin" /> : <><RotateCcw size={14} style={{marginRight: '4px'}} /> Restore</>}
+                                                            {restoringId === client.client_id ? <Loader2 size={14} className="spin" /> : <><RotateCcw size={14} style={{ marginRight: '4px' }} /> Restore</>}
                                                         </ActionBtn>
                                                         <ActionBtn onClick={() => handleHardDelete(client.client_id, client.name)}
                                                             disabled={hardDeletingId === client.client_id} color="var(--color-danger)">
-                                                            {hardDeletingId === client.client_id ? <Loader2 size={14} className="spin" /> : <><Trash2 size={14} style={{marginRight: '4px'}} /> Delete</>}
+                                                            {hardDeletingId === client.client_id ? <Loader2 size={14} className="spin" /> : <><Trash2 size={14} style={{ marginRight: '4px' }} /> Delete</>}
                                                         </ActionBtn>
                                                     </div>
                                                 </td>
@@ -421,19 +421,19 @@ export default function ClientsList() {
                 <div className="modal-overlay">
                     <div className="modal">
                         <div className="modal__header">
-                            <h3>{modalMode === 'add' ? 'Add Demat Account / Portfolio' : 'Edit Account'}</h3>
+                            <h3>{modalMode === 'add' ? 'Add Demat Account' : 'Edit Account'}</h3>
                             <button onClick={() => setShowModal(false)} className="modal__close"><X size={16} /></button>
                         </div>
                         <form onSubmit={handleSubmit} className="modal__body">
                             {submitError && <div className="alert alert--error">{submitError}</div>}
-                            <Input label="Account Holder Name (You, brother, family or client)" id="name" placeholder="e.g. My Zerodha, Brother's Demat, or Client Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} error={formErrors.name} required />
-                            <Input label="Demat Broker / App" id="broker" placeholder="e.g. Zerodha, Groww, Angel One, Upstox" value={form.broker} onChange={e => setForm({...form, broker: e.target.value})} />
-                            <Input label="Capital Allocated (₹)" id="capital_invested" type="number" placeholder="e.g. 100000" value={form.capital_invested} onChange={e => setForm({...form, capital_invested: e.target.value})} error={formErrors.capital_invested} required />
-                            <Input label="Start Date" id="join_date" type="date" value={form.join_date} onChange={e => setForm({...form, join_date: e.target.value})} error={formErrors.join_date} required />
+                            <Input label="Account Holder Name (You, family or friends)" id="name" placeholder="e.g. My Zerodha, Mom's Groww, or Friend's Account" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} error={formErrors.name} required />
+                            <Input label="Demat Broker / App" id="broker" placeholder="e.g. Zerodha, Groww, Angel One, Upstox" value={form.broker} onChange={e => setForm({ ...form, broker: e.target.value })} />
+                            <Input label="Capital Allocated (₹)" id="capital_invested" type="number" placeholder="e.g. 100000" value={form.capital_invested} onChange={e => setForm({ ...form, capital_invested: e.target.value })} error={formErrors.capital_invested} required />
+                            <Input label="Start Date (Optional)" id="join_date" type="date" value={form.join_date} onChange={e => setForm({ ...form, join_date: e.target.value })} />
                             {modalMode === 'edit' && (
                                 <div className="form-group">
                                     <label className="form-label">Status</label>
-                                    <select className="form-input" value={form.status} onChange={e => setForm({...form, status: e.target.value})}>
+                                    <select className="form-input" value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
                                         <option value="ACTIVE">Active</option>
                                         <option value="INACTIVE">Inactive</option>
                                         <option value="PENDING">Pending</option>

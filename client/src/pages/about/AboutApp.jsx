@@ -39,8 +39,8 @@ export default function AboutApp() {
                             <div className="about-feature-card__top">
                                 <span className="about-feature-card__icon"><Users size={24} /></span>
                             </div>
-                            <h3>Accounts &amp; Demat Portfolios</h3>
-                            <p>Add your own Demat account &amp; capital, or manage portfolios for your brother, family members, or clients.</p>
+                            <h3>Your Accounts</h3>
+                            <p>Add your own Demat account &amp; capital, or manage portfolios for your family and friends.</p>
                         </div>
                         <div className="about-feature-card">
                             <div className="about-feature-card__top">

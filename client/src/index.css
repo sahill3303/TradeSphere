@@ -592,7 +592,7 @@ svg {
   margin-left: var(--sidebar-width);
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: calc(100vh - 38px - var(--navbar-height));
   min-width: 0;
   max-width: calc(100% - var(--sidebar-width));
 }
@@ -4060,16 +4060,226 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .sidebar-feature-tooltip {
   position: fixed;
-  z-index: 2600;
-  width: 270px;
+  z-index: 4200;
+  width: 280px;
   max-width: calc(100vw - 24px);
   background: var(--color-surface);
   border: 1px solid rgba(212, 175, 55, 0.55);
   border-radius: 12px;
-  padding: 0.85rem 1rem;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 18px rgba(212, 175, 55, 0.16);
+  padding: 0.9rem 1.05rem;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), 0 0 18px rgba(212, 175, 55, 0.16);
   pointer-events: none;
   animation: fadeIn 0.15s ease-out;
+}
+
+.sidebar__link--tour-spotlight {
+  border: 1.5px solid var(--color-gold) !important;
+  background: rgba(212, 175, 55, 0.24) !important;
+  color: var(--color-gold) !important;
+  font-weight: 700 !important;
+  box-shadow: 0 0 18px rgba(212, 175, 55, 0.35), inset 0 0 10px rgba(212, 175, 55, 0.12) !important;
+  transform: translateX(4px);
+}
+
+.sidebar__tour-dot--spotlight {
+  width: 9px;
+  height: 9px;
+  background: #facc15;
+  box-shadow: 0 0 12px #facc15;
+}
+
+.sidebar-tour-card {
+  position: fixed;
+  z-index: 4500;
+  width: 335px;
+  max-width: calc(100vw - 28px);
+  background: var(--color-surface);
+  border: 1.5px solid rgba(212, 175, 55, 0.65);
+  border-radius: 14px;
+  padding: 1.05rem 1.15rem;
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.72), 0 0 28px rgba(212, 175, 55, 0.22);
+  animation: tourCardSlide 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sidebar-tour-card--mobile {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: calc(100vw - 28px);
+  max-width: 380px;
+}
+
+@keyframes tourCardSlide {
+  from {
+    opacity: 0;
+    transform: translateX(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.sidebar-tour-card__pointer {
+  position: absolute;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  background: var(--color-surface);
+  border-left: 1.5px solid rgba(212, 175, 55, 0.65);
+  border-bottom: 1.5px solid rgba(212, 175, 55, 0.65);
+  transform: rotate(45deg);
+}
+
+.sidebar-tour-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+}
+
+.sidebar-tour-card__step-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-gold);
+  background: rgba(212, 175, 55, 0.12);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+}
+
+.sidebar-tour-card__close {
+  background: transparent;
+  border: none;
+  color: var(--color-text-dim);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sidebar-tour-card__close:hover {
+  color: var(--color-text);
+}
+
+.sidebar-tour-card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--color-text);
+  margin-bottom: 0.45rem;
+}
+
+.sidebar-tour-card__title svg {
+  color: var(--color-gold);
+}
+
+.sidebar-tour-card__summary {
+  margin: 0 0 0.55rem 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.sidebar-tour-card__usage {
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--color-text-dim);
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  margin-bottom: 0.75rem;
+}
+
+.sidebar-tour-card__usage strong {
+  color: var(--color-gold);
+}
+
+.sidebar-tour-card__dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 0.8rem;
+}
+
+.sidebar-tour-card__dot {
+  height: 5px;
+  width: 10px;
+  border-radius: 999px;
+  background: var(--color-border);
+  transition: all 0.2s ease;
+}
+
+.sidebar-tour-card__dot.done {
+  background: rgba(212, 175, 55, 0.55);
+}
+
+.sidebar-tour-card__dot.active {
+  width: 22px;
+  background: var(--color-gold);
+}
+
+.sidebar-tour-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.sidebar-tour-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.44rem 0.82rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+}
+
+.sidebar-tour-btn--skip {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--color-text-dim);
+  padding-left: 0.35rem;
+}
+
+.sidebar-tour-btn--skip:hover {
+  color: var(--color-text);
+}
+
+.sidebar-tour-btn--open {
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.sidebar-tour-btn--open:hover {
+  border-color: var(--color-gold);
+  color: var(--color-gold);
+}
+
+.sidebar-tour-btn--next {
+  background: linear-gradient(135deg, #d4af37 0%, #b8972e 100%);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  color: #0b0e14 !important;
+}
+
+.sidebar-tour-btn--next:hover {
+  filter: brightness(1.08);
 }
 
 .sidebar-feature-tooltip__title {

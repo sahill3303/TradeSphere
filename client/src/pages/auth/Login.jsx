@@ -15,7 +15,7 @@ export default function Login() {
 
     useEffect(() => {
         setTheme('dark');
-        
+
         let meta = document.querySelector('meta[name="robots"]');
         if (!meta) {
             meta = document.createElement('meta');
@@ -58,9 +58,9 @@ export default function Login() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
-        
+
         const { email, password } = form;
-        
+
         if (!email && !password) {
             setError('Email and password are required. Please try again.');
             return;
@@ -69,14 +69,14 @@ export default function Login() {
             setError('Email is required. Please try again.');
             return;
         }
-        
+
         // Basic email validation
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!emailRegex.test(email)) {
             setError('Please enter a valid email address.');
             return;
         }
-        
+
         if (!password) {
             setError('Password is required. Please try again.');
             return;
@@ -102,7 +102,7 @@ export default function Login() {
             const errorCode = err.response?.data?.code;
             const errorMsg = err.response?.data?.message || 'Login failed. Please check your credentials.';
             setError(errorMsg);
-            
+
             if (errorCode === 'EMAIL_NOT_FOUND') {
                 // Keep password, clear email
                 setForm(prev => ({ ...prev, email: '' }));
@@ -122,7 +122,7 @@ export default function Login() {
         <div className="auth-page">
             <div className="auth-container">
                 <AuthInfo />
-                
+
                 <div className="auth-card">
                     {/* Logo */}
                     <Link to="/" style={{ textDecoration: 'none', color: 'inherit', display: 'block', width: 'fit-content' }}>
@@ -145,7 +145,7 @@ export default function Login() {
                                     50% { opacity: 0.75; box-shadow: none; }
                                 }
                             `}</style>
-                            <div className="alert alert--error" style={{ 
+                            <div className="alert alert--error" style={{
                                 marginBottom: 'var(--space-md)',
                                 border: '1px solid var(--color-danger)',
                                 background: 'var(--color-danger-soft)',

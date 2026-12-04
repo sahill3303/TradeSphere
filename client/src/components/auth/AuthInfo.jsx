@@ -19,22 +19,22 @@ const AuthInfo = () => {
                     <div style={{ flex: 1 }}>
                         {isRegister ? (
                             <>
-                                <div className="auth-info__badge" style={{ background: 'rgba(34, 197, 94, 0.15)', color: '#4ade80', border: '1px solid rgba(34, 197, 94, 0.3)' }}>
+                                <div className="auth-info__badge">
                                     <span style={{ display: 'inline-block', width: '8px', height: '8px', background: '#22c55e', borderRadius: '50%', marginRight: '6px' }}></span>
-                                    100% Free Workspace
+                                    TradeSphere Workspace
                                 </div>
                                 <h1 className="auth-info__title" style={{ fontSize: '2.5rem', marginBottom: '1rem' }}>
                                     Learn, Track &amp;<br /><span>Grow Smarter</span>
                                 </h1>
                                 <p className="auth-info__description" style={{ marginBottom: '1.5rem' }}>
-                                    TradeSphere gives every investor &amp; trader a clean, completely free workspace to research companies, practice with virtual money, and track real trades.
+                                    Research Indian companies, practice risk-free with virtual money, and organize your Demat accounts &amp; real trades in one clear place.
                                 </p>
                                 
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '2rem' }}>
                                     {[
-                                        'Completely free — all tools included',
+                                        'Stock research, charts & watchlists in one place',
                                         'Practice risk-free with Paper Trading',
-                                        'Track your own or family Demat portfolios'
+                                        'Track your own or family & friends Demat portfolios'
                                     ].map((feature, i) => (
                                         <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                             <div style={{ color: 'var(--color-gold)' }}>

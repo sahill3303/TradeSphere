@@ -1,15 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
     TrendingUp, Briefcase, FileText, Shield, Settings, Zap, X,
-    PieChart, ScrollText, Microscope, LayoutDashboard, Users, Sparkles
+    PieChart, ScrollText, Microscope, LayoutDashboard, Users, Sparkles, ArrowRight, ExternalLink, Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import api from '../../api/axios';
 import TS2Logo from '../../assets/TS2.png';
-
-const TOUR_ACTIVE_KEY = 'ts_first_time_guide';
-const TOUR_DONE_KEY = 'ts_first_time_guide_done';
-const VISITED_KEYS_STORAGE = 'ts_visited_nav_keys';
 
 const navGroups = [
     {
@@ -20,24 +18,24 @@ const navGroups = [
                 label: 'Dashboard',
                 icon: <LayoutDashboard size={18} />,
                 key: 'dashboard',
-                summary: 'Your home scorecard — see total capital, overall profit or loss, and monthly returns at a glance.',
-                howToUse: 'Visit anytime to check your win rate and recent trades.'
+                summary: 'Your home scorecard — see total Demat accounts, capital, overall profit or loss, win ratio, monthly returns chart, and recent trades.',
+                howToUse: 'Check here anytime to track how all your investments & trades are performing overall.'
             },
             {
                 to: '/watchlist',
                 label: 'Watchlist',
                 icon: <TrendingUp size={18} />,
                 key: 'watchlist',
-                summary: 'Your personal list of stocks to watch — track live share prices daily without spending any money.',
-                howToUse: 'Create a list, search any company (like Reliance or TCS), and save it here.'
+                summary: 'Your custom lists of stocks to watch — track live NSE/BSE prices daily without investing any real money yet.',
+                howToUse: 'Create a watchlist (like "Top Picks"), search any company (e.g. TCS or Reliance), and save it here.'
             },
             {
                 to: '/intelligence',
                 label: 'Intelligence',
                 icon: <Zap size={18} />,
                 key: 'intelligence',
-                summary: 'Daily market news & simple sentiment summaries so you know what is moving stock prices today.',
-                howToUse: 'Read quick news headlines before investing or placing trades.'
+                summary: 'Live stock market news & simple sentiment summaries so you always know what is moving stock prices today.',
+                howToUse: 'Scan headlines before buying or selling to stay updated on company & sector news.'
             },
         ]
     },
@@ -49,24 +47,24 @@ const navGroups = [
                 label: 'Trades',
                 icon: <ScrollText size={18} />,
                 key: 'trades',
-                summary: 'Your real trading logbook — record Intraday, Swing, or MTF stock trades with target & safety stop-loss.',
-                howToUse: 'Click "+ Open Trade" when you buy/sell a short-term stock in your real Demat account.'
+                summary: 'Your real short-term trading logbook — record Intraday, Swing, or MTF trades with target goals, stop-loss, and Demat account.',
+                howToUse: 'First add your Demat account in Your Accounts, then click "+ Open Trade" whenever you take a trade.'
             },
             {
                 to: '/portfolio',
                 label: 'Portfolio',
                 icon: <PieChart size={18} />,
                 key: 'portfolio',
-                summary: 'Long-term wealth tracker — monitor shares you hold for months or years and compare vs NIFTY 50.',
-                howToUse: 'Log long-term investments to track total value, profit %, and weightage.'
+                summary: 'Long-term wealth tracker — monitor shares you hold for months or years, portfolio allocation %, and NIFTY 50 comparison.',
+                howToUse: 'Add your long-term shares linked to the right Demat account (yours or family & friends) to track real growth.'
             },
             {
                 to: '/paper-trade',
                 label: 'Paper Trading',
                 icon: <Briefcase size={18} />,
                 key: 'paperTrade',
-                summary: 'Practice trading with fake (virtual) cash at live stock prices — learn safely with zero real money risk.',
-                howToUse: 'Add virtual cash first, then place practice buy/sell orders to build confidence.'
+                summary: 'Practice trading risk-free with fake (virtual) cash at real market prices — no real money or Demat account needed!',
+                howToUse: 'Start from ₹0, add virtual money anytime, and practice buying/selling real shares safely.'
             },
         ]
     },
@@ -78,16 +76,16 @@ const navGroups = [
                 label: 'Research',
                 icon: <Microscope size={18} />,
                 key: 'analysis',
-                summary: 'Complete company checkup — view price charts, quarterly profits, valuation ratios, pros & cons.',
-                howToUse: 'Search any stock or click a watchlist company before deciding to invest.'
+                summary: 'Deep company checkup before investing — inspect interactive 6-timeframe charts with drawing tools, quarterly profits, valuation PE, pros & cons.',
+                howToUse: 'Search any company name above or click any stock from your Watchlist for complete research.'
             },
             {
                 to: '/notes',
                 label: 'Notes',
                 icon: <FileText size={18} />,
                 key: 'notes',
-                summary: 'Your private finance notebook — write why you bought a share, key learnings, and price alerts.',
-                howToUse: 'Note your reasoning before buying so you stay disciplined when markets move.'
+                summary: 'Your private finance notebook — write why you picked a share, chart observations, rules, and review full edit history.',
+                howToUse: 'Record your reasons before buying a stock so you build disciplined investing habits.'
             },
         ]
     },
@@ -99,82 +97,145 @@ const navGroups = [
                 label: 'Your Accounts',
                 icon: <Users size={18} />,
                 key: 'clients',
-                summary: 'Your Demat & capital hub — add your own Demat account or manage portfolios for your brother or family.',
-                howToUse: 'Add account holder name, broker (Zerodha, Groww, etc.), and capital allocated.'
+                summary: 'Your Demat accounts & capital hub — save your own Demat account(s) (like Zerodha or Groww) or accounts you manage for family & friends.',
+                howToUse: 'Add your Demat account & capital here BEFORE logging a real trade or Portfolio stock so you know exactly which account holds what.'
             },
         ]
     }
 ];
+
+const ALL_TOUR_ITEMS = navGroups.flatMap(g => g.items);
 
 const SETTINGS_ITEM = {
     to: '/settings',
     label: 'Settings',
     key: 'settings',
     summary: 'Personalize your workspace — switch between Dark & Light mode, pick accent colors, or update your password.',
-    howToUse: 'Change theme preferences or account security anytime.'
+    howToUse: 'Adjust theme preferences or account security anytime.'
 };
 
 export default function Sidebar({ isOpen, onClose }) {
-    const { user } = useAuth();
+    const { user, updateUserPreferences } = useAuth();
+    const navigate = useNavigate();
+    const sidebarRef = useRef(null);
+    const linkRefs = useRef({});
 
-    const [isFirstTimeTour, setIsFirstTimeTour] = useState(() => {
-        if (typeof window === 'undefined') return false;
-        if (localStorage.getItem(TOUR_DONE_KEY) === 'true') return false;
-        return localStorage.getItem(TOUR_ACTIVE_KEY) === 'active';
-    });
-
-    const [visitedKeys, setVisitedKeys] = useState(() => {
-        try {
-            const raw = localStorage.getItem(VISITED_KEYS_STORAGE);
-            return raw ? JSON.parse(raw) : [];
-        } catch {
-            return [];
-        }
-    });
-
+    const [tourActive, setTourActive] = useState(false);
+    const [tourStep, setTourStep] = useState(0);
+    const [tourAnchor, setTourAnchor] = useState(null);
     const [hoveredTooltip, setHoveredTooltip] = useState(null);
 
-    // Activate guided highlight automatically on a brand-new user's first login session
+    const getTourDoneKey = (uid) => `ts_tour_completed_${uid || 'anon'}`;
+
+    // Trigger one-time spotlight tour once per user (waits if Welcome modal is currently open)
     useEffect(() => {
-        if (!user || user.role === 'superadmin') return;
-        const alreadyDone = localStorage.getItem(TOUR_DONE_KEY) === 'true';
-        const isFirstSession = localStorage.getItem(TOUR_ACTIVE_KEY) === 'active' || (user.login_count != null && Number(user.login_count) <= 1);
-        if (!alreadyDone && isFirstSession) {
-            localStorage.setItem(TOUR_ACTIVE_KEY, 'active');
-            setIsFirstTimeTour(true);
+        if (!user || user.role === 'superadmin') {
+            setTourActive(false);
+            return;
         }
+        const alreadyDone =
+            user?.preferences?.hasCompletedTour === true ||
+            localStorage.getItem(getTourDoneKey(user.id)) === 'true';
+
+        if (alreadyDone) {
+            setTourActive(false);
+            return;
+        }
+
+        const startIfModalClosed = () => {
+            if (sessionStorage.getItem('justLoggedIn') === 'true' || sessionStorage.getItem('ts_welcome_open') === '1') return;
+            setTourStep(0);
+            setTourActive(true);
+        };
+
+        startIfModalClosed();
+        window.addEventListener('ts-welcome-closed', startIfModalClosed);
+        return () => window.removeEventListener('ts-welcome-closed', startIfModalClosed);
     }, [user]);
 
-    const markItemVisited = useCallback((key) => {
-        setVisitedKeys(prev => {
-            if (prev.includes(key)) return prev;
-            const next = [...prev, key];
-            localStorage.setItem(VISITED_KEYS_STORAGE, JSON.stringify(next));
-            // Once user explores most features (6+), auto-graduate from blinking guide
-            if (next.length >= 7) {
-                localStorage.setItem(TOUR_DONE_KEY, 'true');
-                localStorage.removeItem(TOUR_ACTIVE_KEY);
-                setIsFirstTimeTour(false);
-            }
-            return next;
-        });
-    }, []);
+    const currentTourItem = tourActive ? ALL_TOUR_ITEMS[tourStep] : null;
 
-    const dismissGuide = () => {
-        localStorage.setItem(TOUR_DONE_KEY, 'true');
-        localStorage.removeItem(TOUR_ACTIVE_KEY);
-        setIsFirstTimeTour(false);
+    // Position the spotlight card next to the active sidebar item (or bottom-center on mobile)
+    const updateTourAnchor = useCallback(() => {
+        if (!tourActive || !currentTourItem) {
+            setTourAnchor(null);
+            return;
+        }
+        if (window.innerWidth <= 768) {
+            setTourAnchor({ mobile: true });
+            return;
+        }
+        const el = linkRefs.current[currentTourItem.key];
+        const sbRect = sidebarRef.current?.getBoundingClientRect();
+        if (el && sbRect) {
+            el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            const rect = el.getBoundingClientRect();
+            const cardHeight = 230;
+            const maxTop = Math.max(70, window.innerHeight - cardHeight - 16);
+            const clampedTop = Math.max(70, Math.min(rect.top - 12, maxTop));
+            setTourAnchor({
+                mobile: false,
+                top: clampedTop,
+                left: sbRect.right + 16,
+                arrowTop: Math.max(18, Math.min(rect.top + rect.height / 2 - clampedTop - 6, cardHeight - 28)),
+            });
+        }
+    }, [tourActive, currentTourItem]);
+
+    useEffect(() => {
+        updateTourAnchor();
+        window.addEventListener('resize', updateTourAnchor);
+        window.addEventListener('scroll', updateTourAnchor, true);
+        return () => {
+            window.removeEventListener('resize', updateTourAnchor);
+            window.removeEventListener('scroll', updateTourAnchor, true);
+        };
+    }, [updateTourAnchor]);
+
+    const completeTourPermanently = useCallback(async () => {
+        setTourActive(false);
+        setTourAnchor(null);
+        if (user?.id) {
+            localStorage.setItem(getTourDoneKey(user.id), 'true');
+        }
+        const updatedPrefs = {
+            ...(user?.preferences || {}),
+            hasCompletedTour: true
+        };
+        if (updateUserPreferences) updateUserPreferences(updatedPrefs);
+        try {
+            await api.put('/auth/preferences', { preferences: updatedPrefs });
+        } catch (err) {
+            console.error('Failed to persist tour completion:', err);
+        }
+    }, [user, updateUserPreferences]);
+
+    const handleNextStep = () => {
+        if (tourStep >= ALL_TOUR_ITEMS.length - 1) {
+            completeTourPermanently();
+        } else {
+            setTourStep(prev => prev + 1);
+        }
+    };
+
+    const handleOpenCurrentFeature = () => {
+        if (!currentTourItem) return;
+        navigate(currentTourItem.to);
+        onClose();
     };
 
     const handleMouseEnter = (item, e) => {
         if (typeof window !== 'undefined' && window.innerWidth <= 768) return;
+        if (tourActive) return; // Don't stack hover tooltip over active tour spotlight card
         const rect = e.currentTarget.getBoundingClientRect();
-        const maxTop = window.innerHeight - 145;
-        const clampedTop = Math.max(64, Math.min(rect.top - 6, maxTop));
+        const sbRect = sidebarRef.current?.getBoundingClientRect();
+        const leftPos = (sbRect ? sbRect.right : rect.right) + 14;
+        const maxTop = window.innerHeight - 155;
+        const clampedTop = Math.max(68, Math.min(rect.top - 6, maxTop));
         setHoveredTooltip({
             ...item,
             top: clampedTop,
-            left: rect.right + 12,
+            left: leftPos,
         });
     };
 
@@ -188,7 +249,7 @@ export default function Sidebar({ isOpen, onClose }) {
                 <div className="sidebar-overlay" onClick={onClose} aria-hidden="true" />
             )}
 
-            <aside className={`sidebar ${isOpen ? 'sidebar--open' : ''}`}>
+            <aside ref={sidebarRef} className={`sidebar ${isOpen ? 'sidebar--open' : ''}`}>
                 {/* Mobile Header with Brand & Close Button */}
                 <div className="sidebar__mobile-header">
                     <div className="sidebar__mobile-brand">
@@ -207,28 +268,6 @@ export default function Sidebar({ isOpen, onClose }) {
                         <X size={18} />
                     </button>
                 </div>
-
-                {/* First-Time Tour Banner inside Sidebar */}
-                {user?.role !== 'superadmin' && isFirstTimeTour && (
-                    <div className="sidebar__tour-banner">
-                        <div className="sidebar__tour-banner-top">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 700, color: 'var(--color-gold)' }}>
-                                <Sparkles size={13} /> First-Time Guide
-                            </span>
-                            <button
-                                type="button"
-                                className="sidebar__tour-dismiss"
-                                onClick={dismissGuide}
-                                title="Hide guide highlights"
-                            >
-                                Done
-                            </button>
-                        </div>
-                        <p className="sidebar__tour-banner-text">
-                            Hover over any blinking feature to see what it does &amp; how to use it.
-                        </p>
-                    </div>
-                )}
 
                 {/* Navigation */}
                 <nav className="sidebar__nav" aria-label="Main navigation">
@@ -252,24 +291,25 @@ export default function Sidebar({ isOpen, onClose }) {
                                     <div className="sidebar__group-title">{group.title}</div>
                                     <ul className="sidebar__list">
                                         {group.items.map((item) => {
-                                            const shouldBlink = isFirstTimeTour && !visitedKeys.includes(item.key);
+                                            const isSpotlight = tourActive && currentTourItem?.key === item.key;
+                                            const isGlow = tourActive && currentTourItem?.key !== item.key;
                                             return (
                                                 <li key={item.to} className="sidebar__item">
                                                     <NavLink
+                                                        ref={(el) => { linkRefs.current[item.key] = el; }}
                                                         to={item.to}
-                                                        onClick={() => {
-                                                            markItemVisited(item.key);
-                                                            onClose();
-                                                        }}
+                                                        onClick={onClose}
                                                         onMouseEnter={(e) => handleMouseEnter(item, e)}
                                                         onMouseLeave={handleMouseLeave}
                                                         className={({ isActive }) =>
-                                                            `sidebar__link ${isActive ? 'sidebar__link--active' : ''} ${shouldBlink ? 'sidebar__link--tour-highlight' : ''}`
+                                                            `sidebar__link ${isActive ? 'sidebar__link--active' : ''} ${isGlow ? 'sidebar__link--tour-highlight' : ''} ${isSpotlight ? 'sidebar__link--tour-spotlight' : ''}`
                                                         }
                                                     >
                                                         <span className="sidebar__icon">{item.icon}</span>
                                                         <span className="sidebar__label">{item.label}</span>
-                                                        {shouldBlink && <span className="sidebar__tour-dot" aria-hidden="true" />}
+                                                        {(isGlow || isSpotlight) && (
+                                                            <span className={`sidebar__tour-dot ${isSpotlight ? 'sidebar__tour-dot--spotlight' : ''}`} aria-hidden="true" />
+                                                        )}
                                                     </NavLink>
                                                 </li>
                                             );
@@ -282,21 +322,15 @@ export default function Sidebar({ isOpen, onClose }) {
                             <li className="sidebar__item" style={{ marginTop: 'auto', paddingTop: '1rem' }}>
                                 <NavLink
                                     to={SETTINGS_ITEM.to}
-                                    onClick={() => {
-                                        markItemVisited(SETTINGS_ITEM.key);
-                                        onClose();
-                                    }}
+                                    onClick={onClose}
                                     onMouseEnter={(e) => handleMouseEnter(SETTINGS_ITEM, e)}
                                     onMouseLeave={handleMouseLeave}
                                     className={({ isActive }) =>
-                                        `sidebar__link ${isActive ? 'sidebar__link--active' : ''} ${isFirstTimeTour && !visitedKeys.includes('settings') ? 'sidebar__link--tour-highlight' : ''}`
+                                        `sidebar__link ${isActive ? 'sidebar__link--active' : ''}`
                                     }
                                 >
                                     <span className="sidebar__icon"><Settings size={18} /></span>
                                     <span className="sidebar__label">Settings</span>
-                                    {isFirstTimeTour && !visitedKeys.includes('settings') && (
-                                        <span className="sidebar__tour-dot" aria-hidden="true" />
-                                    )}
                                 </NavLink>
                             </li>
                         )}
@@ -304,8 +338,87 @@ export default function Sidebar({ isOpen, onClose }) {
                 </nav>
             </aside>
 
-            {/* Floating Hover Guide Tooltip (Rendered fixed outside scroll container) */}
-            {hoveredTooltip && (
+            {/* One-Time Step-by-Step Guided Feature Tour Card (Portal to body so never clipped) */}
+            {tourActive && currentTourItem && tourAnchor && typeof document !== 'undefined' && createPortal(
+                <div
+                    className={`sidebar-tour-card ${tourAnchor.mobile ? 'sidebar-tour-card--mobile' : ''}`}
+                    style={tourAnchor.mobile ? undefined : { top: `${tourAnchor.top}px`, left: `${tourAnchor.left}px` }}
+                    role="dialog"
+                    aria-label="How TradeSphere works tour"
+                >
+                    {!tourAnchor.mobile && (
+                        <div className="sidebar-tour-card__pointer" style={{ top: `${tourAnchor.arrowTop}px` }} />
+                    )}
+                    <div className="sidebar-tour-card__header">
+                        <span className="sidebar-tour-card__step-badge">
+                            <Sparkles size={12} /> How It Works • {tourStep + 1} / {ALL_TOUR_ITEMS.length}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={completeTourPermanently}
+                            className="sidebar-tour-card__close"
+                            title="Skip tour"
+                            aria-label="Skip tour"
+                        >
+                            <X size={14} />
+                        </button>
+                    </div>
+
+                    <div className="sidebar-tour-card__title">
+                        <span>{currentTourItem.icon}</span>
+                        <span>{currentTourItem.label}</span>
+                    </div>
+
+                    <p className="sidebar-tour-card__summary">{currentTourItem.summary}</p>
+                    <div className="sidebar-tour-card__usage">
+                        <strong>Tip:</strong> {currentTourItem.howToUse}
+                    </div>
+
+                    {/* Progress Dots */}
+                    <div className="sidebar-tour-card__dots">
+                        {ALL_TOUR_ITEMS.map((stepItem, i) => (
+                            <span
+                                key={stepItem.key}
+                                className={`sidebar-tour-card__dot ${i === tourStep ? 'active' : i < tourStep ? 'done' : ''}`}
+                            />
+                        ))}
+                    </div>
+
+                    <div className="sidebar-tour-card__actions">
+                        <button
+                            type="button"
+                            className="sidebar-tour-btn sidebar-tour-btn--skip"
+                            onClick={completeTourPermanently}
+                        >
+                            Skip
+                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <button
+                                type="button"
+                                className="sidebar-tour-btn sidebar-tour-btn--open"
+                                onClick={handleOpenCurrentFeature}
+                            >
+                                <span>Open</span> <ExternalLink size={12} />
+                            </button>
+                            <button
+                                type="button"
+                                className="sidebar-tour-btn sidebar-tour-btn--next"
+                                onClick={handleNextStep}
+                            >
+                                {tourStep === ALL_TOUR_ITEMS.length - 1 ? (
+                                    <><span>Finish</span> <Check size={13} /></>
+                                ) : (
+                                    <><span>Next</span> <ArrowRight size={13} /></>
+                                )}
+                            </button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            {/* Hover Feature Tooltip (Portal to body so never clipped or tucked behind sidebar) */}
+            {hoveredTooltip && !tourActive && typeof document !== 'undefined' && createPortal(
                 <div
                     className="sidebar-feature-tooltip"
                     style={{ top: `${hoveredTooltip.top}px`, left: `${hoveredTooltip.left}px` }}
@@ -316,7 +429,8 @@ export default function Sidebar({ isOpen, onClose }) {
                     <div className="sidebar-feature-tooltip__usage">
                         <strong>How to use:</strong> {hoveredTooltip.howToUse}
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </>
     );

@@ -567,11 +567,11 @@ export const updatePaperTrade = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Trade not found' });
         }
 
-        const newEntryPrice = (entry_price !== undefined && entry_price !== null && entry_price !== '') 
-            ? Number(entry_price) 
+        const newEntryPrice = (entry_price !== undefined && entry_price !== null && entry_price !== '')
+            ? Number(entry_price)
             : Number(trade.entry_price);
-        const newQuantity = (quantity !== undefined && quantity !== null && quantity !== '') 
-            ? Number(quantity) 
+        const newQuantity = (quantity !== undefined && quantity !== null && quantity !== '')
+            ? Number(quantity)
             : Number(trade.quantity);
 
         if (isNaN(newEntryPrice) || newEntryPrice <= 0) {
@@ -644,11 +644,11 @@ export const updatePaperTrade = async (req, res) => {
                      ORDER BY id ASC LIMIT 1`,
                     [newEntryPrice, newQuantity, newTotalVal, id]
                 );
-            } catch (_) {}
+            } catch (_) { }
         } else {
             // CLOSED trade update
-            const newExitPrice = (exit_price !== undefined && exit_price !== null && exit_price !== '') 
-                ? Number(exit_price) 
+            const newExitPrice = (exit_price !== undefined && exit_price !== null && exit_price !== '')
+                ? Number(exit_price)
                 : (trade.exit_price !== null ? Number(trade.exit_price) : null);
 
             await db.query(

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Users, Coins, BarChart2, TrendingUp, Triangle, Info, 
-  ArrowLeft, ChevronDown 
+import {
+  Users, Coins, BarChart2, TrendingUp, Triangle, Info,
+  ArrowLeft, ChevronDown
 } from 'lucide-react';
 import TS2Logo from '../../assets/TS2.png';
 import Profitability from '../../components/dashboard/Profitability';
@@ -87,9 +87,9 @@ export default function ExplorePlatform() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--color-bg, #0B0B0D)', color: 'var(--color-text)', display: 'flex', flexDirection: 'column' }}>
-      
+
       {/* Top Navbar */}
-      <header className="explore-header" style={{ 
+      <header className="explore-header" style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -104,20 +104,20 @@ export default function ExplorePlatform() {
         gap: '0.75rem'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-          <button 
+          <button
             className="explore-back-btn"
-            onClick={() => navigate('/')} 
+            onClick={() => navigate('/')}
             title="Back to Home"
-            style={{ 
+            style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.45rem',
-              background: 'var(--color-surface)', 
-              color: 'var(--color-text)', 
-              border: '1px solid var(--color-border)', 
+              background: 'var(--color-surface)',
+              color: 'var(--color-text)',
+              border: '1px solid var(--color-border)',
               borderRadius: 'var(--radius-full)',
               padding: '0.42rem 0.9rem',
-              cursor: 'pointer', 
+              cursor: 'pointer',
               fontSize: '0.82rem',
               fontWeight: 600,
               transition: 'all 0.2s',
@@ -138,8 +138,8 @@ export default function ExplorePlatform() {
             <span>Back</span>
           </button>
 
-          <div 
-            onClick={() => navigate('/')} 
+          <div
+            onClick={() => navigate('/')}
             style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', cursor: 'pointer' }}
           >
             <img src={TS2Logo} alt="TradeSphere Logo" style={{ width: '28px', height: '28px' }} />
@@ -148,26 +148,26 @@ export default function ExplorePlatform() {
             </span>
           </div>
 
-          <span className="hide-mobile" style={{ 
-            padding: '3px 9px', 
-            background: 'rgba(212,175,55,0.1)', 
-            color: 'var(--color-gold)', 
-            borderRadius: '12px', 
-            fontSize: '0.72rem', 
-            fontWeight: 700, 
+          <span className="hide-mobile" style={{
+            padding: '3px 9px',
+            background: 'rgba(212,175,55,0.1)',
+            color: 'var(--color-gold)',
+            borderRadius: '12px',
+            fontSize: '0.72rem',
+            fontWeight: 700,
             letterSpacing: '0.04em',
-            border: '1px solid rgba(212,175,55,0.25)' 
+            border: '1px solid rgba(212,175,55,0.25)'
           }}>
             INTERACTIVE PREVIEW
           </span>
         </div>
-        
+
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button 
+          <button
             className="landing-btn landing-btn--primary"
-            onClick={() => navigate('/register')} 
-            style={{ 
-              padding: '0.5rem 1.15rem', 
+            onClick={() => navigate('/register')}
+            style={{
+              padding: '0.5rem 1.15rem',
               fontSize: '0.85rem',
               fontWeight: 700,
               borderRadius: 'var(--radius-md)'
@@ -180,7 +180,7 @@ export default function ExplorePlatform() {
 
       {/* Main Content Area */}
       <main style={{ flex: 1, padding: '2rem 5%', maxWidth: '1400px', margin: '0 auto', width: '100%' }}>
-        
+
         {/* Title Header */}
         <div style={{ marginBottom: '2rem', textAlign: 'center' }}>
           <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.45rem', color: '#fff', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em' }}>
@@ -193,7 +193,7 @@ export default function ExplorePlatform() {
 
         {/* Dashboard Grid Container */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          
+
           {/* ── Stat Cards (Same 2x2 UI as Dashboard) ── */}
           <div className="stats-grid market-overview-grid dashboard-kpi-grid">
             {/* Total Clients */}

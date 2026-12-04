@@ -805,7 +805,7 @@ export default function OpenTrade() {
                         <Card>
                             <div className="trade-card-header">
                                 <h3 className="trade-card-header__title">
-                                    <Shield size={18} color="var(--color-gold)" /> Select Account / Portfolio <span className="required-mark">*</span>
+                                    <Shield size={18} color="var(--color-gold)" /> Select Demat Account <span className="required-mark">*</span>
                                 </h3>
                                 <div className="clients-quick-actions">
                                     <button
@@ -830,6 +830,10 @@ export default function OpenTrade() {
                                 </div>
                             </div>
 
+                            <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.8rem', color: 'var(--color-text-dim)', lineHeight: 1.5 }}>
+                                Choose which Demat account took this trade or investment (for example: your own Zerodha account or your Mom&apos;s Groww account). This helps track exact capital per account.
+                            </p>
+
                             <div className="clients-selection-bar">
                                 <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
                                     Selected: <strong style={{ color: form.client_ids.length > 0 ? 'var(--color-gold)' : 'var(--color-text-muted)' }}>{form.client_ids.length}</strong> of {availableClients.length} accounts
@@ -837,17 +841,38 @@ export default function OpenTrade() {
                             </div>
 
                             {availableClients.length === 0 ? (
-                                <div style={{ padding: '0.85rem 1rem', background: 'var(--color-surface-alt)', border: '1px dashed var(--color-border)', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-                                    <span style={{ fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
-                                        No Demat account added yet. Add your own or a family member&apos;s account first to log trades.
-                                    </span>
-                                    <button
-                                        type="button"
-                                        className="clients-quick-btn"
-                                        onClick={() => navigate('/clients')}
-                                    >
-                                        + Add Account →
-                                    </button>
+                                <div style={{
+                                    padding: '1rem 1.15rem',
+                                    background: 'rgba(212, 175, 55, 0.08)',
+                                    border: '1px solid rgba(212, 175, 55, 0.45)',
+                                    borderRadius: '10px',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '0.75rem'
+                                }}>
+                                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--color-gold)' }}>
+                                        Add an Account First in &ldquo;Your Accounts&rdquo;
+                                    </div>
+                                    <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-text-muted)', lineHeight: 1.55 }}>
+                                        Before opening a real trade or adding a Portfolio stock, please add at least one Demat account &amp; capital (e.g., your own Zerodha account or your Mom&apos;s account). Want to practice without adding an account? Use <strong>Paper Trading</strong>!
+                                    </p>
+                                    <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                        <button
+                                            type="button"
+                                            className="clients-quick-btn"
+                                            style={{ background: 'var(--color-gold)', color: '#0b0e14', fontWeight: 700, borderColor: 'var(--color-gold)' }}
+                                            onClick={() => navigate('/clients')}
+                                        >
+                                            + Add Demat Account →
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="clients-quick-btn"
+                                            onClick={() => navigate('/paper-trade')}
+                                        >
+                                            Try Paper Trading →
+                                        </button>
+                                    </div>
                                 </div>
                             ) : (
                                 <div className="clients-chip-grid">

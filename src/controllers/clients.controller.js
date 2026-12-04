@@ -11,10 +11,12 @@ export const createClient = async (req, res) => {
         const clientStatus = status || 'ACTIVE';
         const adminId = req.user.id;
 
+        const cleanJoinDate = join_date && String(join_date).trim() ? join_date : null;
+
         const [result] = await db.query(
             `INSERT INTO clients (name, broker, capital_invested, join_date, status, admin_id)
        VALUES (?, ?, ?, ?, ?, ?)`,
-            [name, broker, capital_invested, join_date, clientStatus, adminId]
+            [name, broker, capital_invested, cleanJoinDate, clientStatus, adminId]
         );
         await recalculateCapital(adminId);
 
@@ -136,7 +138,10 @@ export const updateClientDetails = async (req, res) => {
         if (broker !== undefined) { fields.push('broker = ?'); values.push(broker); }
         const capitalChanged = capital_invested !== undefined;
         if (capitalChanged) { fields.push('capital_invested = ?'); values.push(capital_invested); }
-        if (join_date) { fields.push('join_date = ?'); values.push(join_date); }
+        if (join_date !== undefined) {
+            fields.push('join_date = ?');
+            values.push(join_date && String(join_date).trim() ? join_date : null);
+        }
 
         if (fields.length === 0) return res.status(400).json({ message: 'Nothing to update' });
 

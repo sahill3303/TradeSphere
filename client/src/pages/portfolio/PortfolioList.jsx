@@ -1455,7 +1455,7 @@ export default function PortfolioList() {
                     </h3>
                     <p className="portfolio-empty__desc">
                         {activeTab === 'ACTIVE'
-                            ? 'Build your conviction equity portfolio with real-time unrealized P&L, live quotes, and NIFTY 50 benchmark tracking.'
+                            ? 'Build your long-term equity portfolio with real-time P&L and NIFTY 50 comparison. Make sure your Demat account & capital are added in Your Accounts before logging a holding.'
                             : 'When you book profits or exit long-term holdings, their historical realized ROI and holding period will appear here.'}
                     </p>
                     {activeTab === 'ACTIVE' && (

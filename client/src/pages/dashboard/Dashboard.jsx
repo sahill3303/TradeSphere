@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { 
     Users, Coins, Sparkles, BarChart2, TrendingUp, ClipboardList, 
     PenTool, ChevronRight, Triangle, Info, Plus, Calendar, 
-    Sun, Moon, Sunrise, Briefcase, Crown
+    Sun, Moon, Sunrise, Briefcase, Microscope, Zap, PieChart
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
@@ -90,6 +90,7 @@ export default function Dashboard() {
     useEffect(() => {
         if (sessionStorage.getItem('justLoggedIn') === 'true') {
             setShowWelcomeModal(true);
+            sessionStorage.setItem('ts_welcome_open', '1');
             sessionStorage.removeItem('justLoggedIn');
         }
 
@@ -234,7 +235,7 @@ export default function Dashboard() {
                             <div className="onboarding-card">
                                 <div className="onboarding-card__icon" style={{ color: 'var(--color-gold)', background: 'var(--color-gold-soft)' }}><Users size={24} /></div>
                                 <h4>Your Accounts</h4>
-                                <p>Shows how many Demat accounts you track — your own (e.g. Zerodha, Groww), or accounts you manage for your brother or family.</p>
+                                <p>Shows how many Demat accounts you track — your own (e.g. Zerodha, Groww), or accounts you manage for your family and friends.</p>
                             </div>
                             <div className="onboarding-card">
                                 <div className="onboarding-card__icon" style={{ color: '#60A5FA', background: 'rgba(96, 165, 250, 0.1)' }}><TrendingUp size={24} /></div>
@@ -257,58 +258,108 @@ export default function Dashboard() {
                     {/* Features & Actions */}
                     <div className="onboarding-section">
                         <h3>How to Start in 4 Easy Steps</h3>
-                        <p className="onboarding-section__subtitle">Pick any step below — even if you have never bought a share before:</p>
+                        <p className="onboarding-section__subtitle">Follow these simple steps in order — clear even if you have never bought a share before:</p>
 
-                        <div className="onboarding-actions-list">
-                            <div className="onboarding-action-row">
+                        <div className="onboarding-steps-grid">
+                            <div className="onboarding-action-row onboarding-step-card" style={{ '--step-delay': '0.05s' }}>
+                                <div className="onboarding-step-num">1</div>
                                 <div className="onboarding-action-row__content">
                                     <div className="onboarding-action-row__title">
-                                        <span className="onboarding-action-row__emoji"><Users size={18} /></span>
-                                        <h4>1. Add Your Demat Account (Self or Family)</h4>
+                                        <span className="onboarding-action-row__emoji"><Users size={18} color="var(--color-gold)" /></span>
+                                        <h4>Add Your Demat Account</h4>
                                     </div>
-                                    <p>Add your own name, Demat broker (Zerodha, Groww, Angel One), and starting money — or add your brother&apos;s / family member&apos;s portfolio.</p>
+                                    <p>Before taking a real trade or adding a Portfolio stock (not needed for Paper Trading), save your Demat account &amp; capital — e.g. your own Zerodha or Mom&apos;s Groww for family and friends.</p>
                                 </div>
                                 <button className="onboarding-action-btn" onClick={() => navigate('/clients')}>
-                                    Go to Accounts →
+                                    Go to Your Accounts →
                                 </button>
                             </div>
 
-                            <div className="onboarding-action-row">
+                            <div className="onboarding-action-row onboarding-step-card" style={{ '--step-delay': '0.12s' }}>
+                                <div className="onboarding-step-num">2</div>
                                 <div className="onboarding-action-row__content">
                                     <div className="onboarding-action-row__title">
-                                        <span className="onboarding-action-row__emoji"><ClipboardList size={18} /></span>
-                                        <h4>2. Create a Watchlist &amp; Follow Live Prices</h4>
+                                        <span className="onboarding-action-row__emoji"><ClipboardList size={18} color="#38bdf8" /></span>
+                                        <h4>Create a Watchlist &amp; Track Live Prices</h4>
                                     </div>
-                                    <p>Make a list of companies you want to watch (like Tata, Reliance, HDFC) and track their live market prices without spending a rupee.</p>
+                                    <p>Make custom lists of companies you want to watch (like Tata, Reliance, HDFC) and track live market prices risk-free.</p>
                                 </div>
                                 <button className="onboarding-action-btn" onClick={() => navigate('/watchlist')}>
                                     Set Watchlist →
                                 </button>
                             </div>
 
-                            <div className="onboarding-action-row">
+                            <div className="onboarding-action-row onboarding-step-card" style={{ '--step-delay': '0.19s' }}>
+                                <div className="onboarding-step-num">3</div>
                                 <div className="onboarding-action-row__content">
                                     <div className="onboarding-action-row__title">
-                                        <span className="onboarding-action-row__emoji"><Briefcase size={18} /></span>
-                                        <h4>3. Practice Risk-Free with Paper Trading</h4>
+                                        <span className="onboarding-action-row__emoji"><Microscope size={18} color="#a78bfa" /></span>
+                                        <h4>Research Stocks Deeply</h4>
                                     </div>
-                                    <p>Add fake (virtual) cash and practice buying/selling real shares at live NSE prices — learn without risking real money.</p>
+                                    <p>Check multi-timeframe price charts with drawing tools, quarterly &amp; yearly profits, PE valuation, pros &amp; cons before investing real money.</p>
                                 </div>
-                                <button className="onboarding-action-btn" onClick={() => navigate('/paper-trade')}>
-                                    Try Paper Trade →
+                                <button className="onboarding-action-btn" onClick={() => navigate('/analysis')}>
+                                    Open Research →
                                 </button>
                             </div>
 
-                            <div className="onboarding-action-row">
+                            <div className="onboarding-action-row onboarding-step-card" style={{ '--step-delay': '0.26s' }}>
+                                <div className="onboarding-step-num">4</div>
                                 <div className="onboarding-action-row__content">
                                     <div className="onboarding-action-row__title">
-                                        <span className="onboarding-action-row__emoji"><TrendingUp size={18} /></span>
-                                        <h4>4. Log Your Real Trades</h4>
+                                        <span className="onboarding-action-row__emoji"><TrendingUp size={18} color="#34d399" /></span>
+                                        <h4>Create Portfolio or Open First Trade</h4>
                                     </div>
-                                    <p>When you trade in your real Demat account, log the entry price, target goal, and safety stop-loss here to track your true performance.</p>
+                                    <p>Track long-term shares in <strong>Portfolio</strong> or log short-term setups (Intraday, Swing, MTF) in <strong>Trades</strong> under your linked Demat account.</p>
                                 </div>
-                                <button className="onboarding-action-btn" onClick={() => navigate('/trades/open')}>
-                                    Open First Trade →
+                                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                    <button className="onboarding-action-btn" onClick={() => navigate('/portfolio')}>
+                                        <PieChart size={13} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} /> Portfolio →
+                                    </button>
+                                    <button className="onboarding-action-btn onboarding-action-btn--primary" onClick={() => navigate('/trades/open')}>
+                                        Open First Trade →
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Our Interesting Features */}
+                    <div className="onboarding-section">
+                        <h3>Explore Our Interesting Features</h3>
+                        <p className="onboarding-section__subtitle">Extra tools built to help you learn safely, stay informed, and build discipline:</p>
+
+                        <div className="onboarding-features-showcase">
+                            <div className="onboarding-feature-tile" style={{ '--step-delay': '0.1s' }}>
+                                <div className="onboarding-feature-tile__icon" style={{ background: 'rgba(250, 204, 21, 0.12)', color: '#facc15' }}>
+                                    <Zap size={22} />
+                                </div>
+                                <h4>Market Intelligence</h4>
+                                <p>Curated daily market headlines &amp; clear bullish/bearish sentiment tags so you understand what is moving stocks today.</p>
+                                <button className="onboarding-action-btn" onClick={() => navigate('/intelligence')}>
+                                    Open Intelligence →
+                                </button>
+                            </div>
+
+                            <div className="onboarding-feature-tile" style={{ '--step-delay': '0.18s' }}>
+                                <div className="onboarding-feature-tile__icon" style={{ background: 'rgba(96, 165, 250, 0.12)', color: '#60a5fa' }}>
+                                    <PenTool size={22} />
+                                </div>
+                                <h4>Trading Notes</h4>
+                                <p>Maintain your private finance journal with edit history — write why you picked a company, lessons learned &amp; setups.</p>
+                                <button className="onboarding-action-btn" onClick={() => navigate('/notes')}>
+                                    Open Notes →
+                                </button>
+                            </div>
+
+                            <div className="onboarding-feature-tile" style={{ '--step-delay': '0.26s' }}>
+                                <div className="onboarding-feature-tile__icon" style={{ background: 'rgba(52, 211, 153, 0.12)', color: '#34d399' }}>
+                                    <Briefcase size={22} />
+                                </div>
+                                <h4>Paper Trading</h4>
+                                <p>Add virtual money starting from ₹0 and practice buying/selling real shares risk-free — zero real cash or Demat needed.</p>
+                                <button className="onboarding-action-btn" onClick={() => navigate('/paper-trade')}>
+                                    Try Paper Trading →
                                 </button>
                             </div>
                         </div>
@@ -831,47 +882,30 @@ export default function Dashboard() {
                             Welcome, {user?.name?.split(' ')[0] || 'Trader'}
                         </h2>
 
-                        {/* Welcome Badge */}
-                        <div style={{
-                            background: 'var(--color-gold-soft)',
-                            border: '1px solid rgba(212, 175, 55, 0.3)',
-                            padding: '0.35rem 0.95rem',
-                            borderRadius: '999px',
-                            color: 'var(--color-gold)',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            letterSpacing: '0.06em',
-                            textTransform: 'uppercase',
-                            marginBottom: '1.25rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            animation: 'fadeInUp 0.5s ease-out both',
-                            animationDelay: '0.3s'
-                        }}>
-                            <span><Sparkles size={14} style={{ display: 'inline' }} /></span> FREE WORKSPACE READY <span><Sparkles size={14} style={{ display: 'inline' }} /></span>
-                        </div>
-
-                        {/* Punchy Subtitle */}
+                        {/* Subtitle */}
                         <p style={{
-                            fontSize: '0.86rem',
+                            fontSize: '0.88rem',
                             lineHeight: 1.55,
                             color: 'var(--color-text-muted)',
-                            marginBottom: '2rem',
+                            margin: '0.4rem 0 2rem 0',
                             fontWeight: 500,
                             padding: '0 0.5rem',
                             animation: 'fadeInUp 0.5s ease-out both',
-                            animationDelay: '0.45s'
+                            animationDelay: '0.35s'
                         }}>
-                            Hover over any blinking menu item on the left sidebar to see what each tool does in simple words.
+                            Let&apos;s walk through each feature one by one so you feel right at home.
                         </p>
 
                         {/* Close button */}
                         <button
-                            onClick={() => setShowWelcomeModal(false)}
+                            onClick={() => {
+                                setShowWelcomeModal(false);
+                                sessionStorage.removeItem('ts_welcome_open');
+                                window.dispatchEvent(new Event('ts-welcome-closed'));
+                            }}
                             style={{
                                 width: '100%',
-                                padding: '0.75rem',
+                                padding: '0.78rem',
                                 background: 'linear-gradient(135deg, var(--color-gold), var(--color-gold-dark))',
                                 color: '#0B0B0D',
                                 border: 'none',
@@ -882,12 +916,12 @@ export default function Dashboard() {
                                 transition: 'all 0.2s',
                                 boxShadow: '0 4px 15px rgba(212, 175, 55, 0.25)',
                                 animation: 'fadeInUp 0.5s ease-out both',
-                                animationDelay: '0.6s'
+                                animationDelay: '0.5s'
                             }}
                             onMouseOver={(e) => e.currentTarget.style.filter = 'brightness(1.08)'}
                             onMouseOut={(e) => e.currentTarget.style.filter = 'none'}
                         >
-                            Access Workspace →
+                            Get Started →
                         </button>
                     </div>
 
@@ -1137,6 +1171,100 @@ export default function Dashboard() {
                     line-height: 1.45;
                 }
 
+                @keyframes stepSlideIn {
+                    from {
+                        opacity: 0;
+                        transform: translateY(14px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
+                }
+
+                .onboarding-steps-grid {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 0.9rem;
+                }
+
+                .onboarding-step-card {
+                    animation: stepSlideIn 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+                    animation-delay: var(--step-delay, 0s);
+                    position: relative;
+                    transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+                }
+
+                .onboarding-step-card:hover {
+                    transform: translateX(4px);
+                    border-color: var(--color-gold);
+                    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(212, 175, 55, 0.16);
+                }
+
+                .onboarding-step-num {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 50%;
+                    background: linear-gradient(135deg, var(--color-gold), var(--color-gold-dark));
+                    color: #0b0e14;
+                    font-weight: 800;
+                    font-size: 0.85rem;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex-shrink: 0;
+                    box-shadow: 0 4px 12px rgba(212, 175, 55, 0.3);
+                }
+
+                .onboarding-features-showcase {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+                    gap: var(--space-lg);
+                }
+
+                .onboarding-feature-tile {
+                    background: var(--color-surface-alt);
+                    border: 1px solid var(--color-border);
+                    border-radius: var(--radius-md);
+                    padding: 1.45rem;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 0.65rem;
+                    animation: stepSlideIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+                    animation-delay: var(--step-delay, 0s);
+                    transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+                }
+
+                .onboarding-feature-tile:hover {
+                    transform: translateY(-4px);
+                    border-color: var(--color-gold);
+                    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+                }
+
+                .onboarding-feature-tile__icon {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 10px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                }
+
+                .onboarding-feature-tile h4 {
+                    font-size: 0.98rem;
+                    font-weight: 700;
+                    color: var(--color-text);
+                    margin: 0.15rem 0 0 0;
+                }
+
+                .onboarding-feature-tile p {
+                    font-size: 0.81rem;
+                    color: var(--color-text-muted);
+                    line-height: 1.55;
+                    margin: 0 0 0.5rem 0;
+                    flex: 1;
+                }
+
                 .onboarding-action-btn {
                     background: none;
                     border: 1px solid var(--color-border);
@@ -1148,11 +1276,24 @@ export default function Dashboard() {
                     cursor: pointer;
                     transition: all var(--transition);
                     white-space: nowrap;
+                    width: fit-content;
                 }
 
                 .onboarding-action-btn:hover {
                     background: var(--color-gold-soft);
                     border-color: var(--color-gold);
+                }
+
+                .onboarding-action-btn--primary {
+                    background: linear-gradient(135deg, #d4af37 0%, #b8972e 100%);
+                    color: #0b0e14;
+                    border-color: rgba(212, 175, 55, 0.5);
+                    font-weight: 700;
+                }
+
+                .onboarding-action-btn--primary:hover {
+                    background: linear-gradient(135deg, #d4af37 0%, #b8972e 100%);
+                    filter: brightness(1.08);
                 }
             `}</style>
         </div>
