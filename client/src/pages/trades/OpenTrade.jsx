@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
+import { fetchBatchPricesCached } from '../../utils/priceClient';
 import { 
     Rocket, ArrowLeft, Check, TrendingUp, TrendingDown, Shield, 
     Target, Sparkles, AlertCircle, RefreshCw, Zap, Scale, Lock, Coins, Info,
@@ -84,27 +85,41 @@ function validate(f) {
     if (!f.quantity) e.quantity = 'Quantity is required.';
     else if (isNaN(f.quantity) || +f.quantity <= 0) e.quantity = 'Invalid quantity.';
 
-    if (!f.target) {
-        e.target = 'Target is required.';
-    } else if (isNaN(tgt) || tgt <= 0) {
-        e.target = 'Invalid target price.';
-    } else if (ep > 0) {
-        if (f.mode === 'BUY' && tgt <= ep) {
-            e.target = 'For BUY trades, target must be higher than entry price.';
-        } else if (f.mode === 'SELL' && tgt >= ep) {
-            e.target = 'For Short Sell trades, target must be lower than entry price.';
-        }
-    }
+    const isLongTermMode = f.trade_type === 'LONG TERM';
 
-    if (!f.stop_loss) {
-        e.stop_loss = 'Stop loss is required.';
-    } else if (isNaN(sl) || sl <= 0) {
-        e.stop_loss = 'Invalid stop loss.';
-    } else if (ep > 0) {
-        if (f.mode === 'BUY' && sl >= ep) {
-            e.stop_loss = 'For BUY trades, stop loss must be lower than entry price.';
-        } else if (f.mode === 'SELL' && sl <= ep) {
-            e.stop_loss = 'For Short Sell trades, stop loss must be higher than entry price.';
+    if (!isLongTermMode) {
+        if (!f.target) {
+            e.target = 'Target is required.';
+        } else if (isNaN(tgt) || tgt <= 0) {
+            e.target = 'Invalid target price.';
+        } else if (ep > 0) {
+            if (f.mode === 'BUY' && tgt <= ep) {
+                e.target = 'For BUY trades, target must be higher than entry price.';
+            } else if (f.mode === 'SELL' && tgt >= ep) {
+                e.target = 'For Short Sell trades, target must be lower than entry price.';
+            }
+        }
+
+        if (!f.stop_loss) {
+            e.stop_loss = 'Stop loss is required.';
+        } else if (isNaN(sl) || sl <= 0) {
+            e.stop_loss = 'Invalid stop loss.';
+        } else if (ep > 0) {
+            if (f.mode === 'BUY' && sl >= ep) {
+                e.stop_loss = 'For BUY trades, stop loss must be lower than entry price.';
+            } else if (f.mode === 'SELL' && sl <= ep) {
+                e.stop_loss = 'For Short Sell trades, stop loss must be higher than entry price.';
+            }
+        }
+    } else {
+        // For LONG TERM Portfolio positions, Target & Stop Loss are optional
+        if (f.target) {
+            if (isNaN(tgt) || tgt <= 0) e.target = 'Invalid target price.';
+            else if (ep > 0 && tgt <= ep) e.target = 'Target must be higher than entry price.';
+        }
+        if (f.stop_loss) {
+            if (isNaN(sl) || sl <= 0) e.stop_loss = 'Invalid stop loss.';
+            else if (ep > 0 && sl >= ep) e.stop_loss = 'Stop loss must be lower than entry price.';
         }
     }
 
@@ -254,15 +269,15 @@ export default function OpenTrade() {
             const cleanSym = symParam.trim().toUpperCase().replace(/^[A-Z]+:/, '');
             setForm(prev => ({ ...prev, stock_name: cleanSym }));
             setPreviewSymbol(cleanSym);
-            api.get(`/watchlist/prices?symbols=${cleanSym}`)
-                .then(({ data }) => {
-                    if (data?.success && data?.data?.[cleanSym]) {
-                        const liveP = typeof data.data[cleanSym] === 'object' ? data.data[cleanSym].price : data.data[cleanSym];
-                        if (liveP && !isNaN(liveP)) {
-                            const priceFormatted = Number(liveP).toFixed(2);
-                            setLiveQuotePrice(priceFormatted);
-                            setForm(prev => ({ ...prev, entry_price: prev.entry_price || priceFormatted }));
-                        }
+            fetchBatchPricesCached([cleanSym])
+                .then((priceMap) => {
+                    const q = priceMap?.[cleanSym];
+                    const rawP = typeof q === 'object' ? q?.price : q;
+                    const parsed = rawP ? parseFloat(String(rawP).replace(/,/g, '')) : NaN;
+                    if (!isNaN(parsed) && parsed > 0) {
+                        const priceFormatted = parsed.toFixed(2);
+                        setLiveQuotePrice(priceFormatted);
+                        setForm(prev => ({ ...prev, entry_price: prev.entry_price || priceFormatted }));
                     }
                 })
                 .catch(() => {});
@@ -311,6 +326,25 @@ export default function OpenTrade() {
         if (errors.leverage) setErrors(prev => ({ ...prev, leverage: '' }));
     }
 
+    async function fetchAndApplyStockQuote(cleanSym) {
+        if (!cleanSym) return false;
+        try {
+            const priceMap = await fetchBatchPricesCached([cleanSym]);
+            const q = priceMap?.[cleanSym];
+            const rawP = typeof q === 'object' ? q?.price : q;
+            const parsed = rawP ? parseFloat(String(rawP).replace(/,/g, '')) : NaN;
+            if (!isNaN(parsed) && parsed > 0) {
+                const priceFormatted = parsed.toFixed(2);
+                setLiveQuotePrice(priceFormatted);
+                setForm(prev => ({ ...prev, stock_name: cleanSym, entry_price: priceFormatted }));
+                setPreviewSymbol(cleanSym);
+                if (errors.entry_price) setErrors(prev => ({ ...prev, entry_price: '' }));
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    }
+
     function handleStockInput(e) {
         const value = e.target.value;
         setForm(prev => ({ ...prev, stock_name: value }));
@@ -332,12 +366,19 @@ export default function OpenTrade() {
             try {
                 setIsSearchingStock(true);
                 const { data } = await api.get(`/watchlist/search?q=${encodeURIComponent(value)}`);
-                if (data.success && data.data && data.data.length > 0) {
-                    setStockSuggestions(data.data.slice(0, 6));
+                const list = (data.success && data.data) ? data.data : (Array.isArray(data) ? data : []);
+                if (list.length > 0) {
+                    setStockSuggestions(list.slice(0, 6));
                     setShowSuggestions(true);
-                } else if (Array.isArray(data) && data.length > 0) {
-                    setStockSuggestions(data.slice(0, 6));
-                    setShowSuggestions(true);
+                    // If user typed an exact ticker match (e.g. "E2E" or "TCS"), immediately verify quote & enable chart
+                    const exactMatch = list.find(s => {
+                        const symClean = (s.symbol || s.ticker || '').replace(/^[A-Z]+:/, '').toUpperCase();
+                        return symClean === trimmed;
+                    });
+                    if (exactMatch) {
+                        const cleanSym = (exactMatch.symbol || exactMatch.ticker || trimmed).replace(/^[A-Z]+:/, '').toUpperCase();
+                        fetchAndApplyStockQuote(cleanSym);
+                    }
                 } else {
                     setStockSuggestions([]);
                     setShowSuggestions(false);
@@ -347,7 +388,7 @@ export default function OpenTrade() {
             } finally {
                 setIsSearchingStock(false);
             }
-        }, 350);
+        }, 300);
     }
 
     async function handleSelectStock(suggestion) {
@@ -355,42 +396,18 @@ export default function OpenTrade() {
         setForm(prev => ({ ...prev, stock_name: cleanSymbol }));
         setStockSuggestions([]);
         setShowSuggestions(false);
-        setPreviewSymbol('');
+        // Enable Chart Overview bar immediately on explicit stock selection (kept closed by default)
+        setPreviewSymbol(cleanSymbol);
         setShowChartPreview(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
-        // Fetch latest live quote first; reveal Chart Overview bar only once stock is fetched
-        try {
-            const { data } = await api.get(`/watchlist/prices?symbols=${cleanSymbol}`);
-            if (data?.success && data?.data?.[cleanSymbol]) {
-                const liveP = typeof data.data[cleanSymbol] === 'object' ? data.data[cleanSymbol].price : data.data[cleanSymbol];
-                if (liveP && !isNaN(liveP)) {
-                    const priceFormatted = Number(liveP).toFixed(2);
-                    setLiveQuotePrice(priceFormatted);
-                    setForm(prev => ({ ...prev, stock_name: cleanSymbol, entry_price: priceFormatted }));
-                    setPreviewSymbol(cleanSymbol);
-                    if (errors.entry_price) setErrors(prev => ({ ...prev, entry_price: '' }));
-                }
-            }
-        } catch (_) {}
+        await fetchAndApplyStockQuote(cleanSymbol);
     }
 
     async function handleStockBlur() {
         const clean = String(form.stock_name || '').trim().toUpperCase().replace(/^[A-Z]+:/, '');
-        if (clean.length < 2 || clean === previewSymbol) return;
-        // Verify full symbol against live market quote before enabling chart
-        try {
-            const { data } = await api.get(`/watchlist/prices?symbols=${clean}`);
-            if (data?.success && data?.data?.[clean]) {
-                const liveP = typeof data.data[clean] === 'object' ? data.data[clean].price : data.data[clean];
-                if (liveP && !isNaN(liveP)) {
-                    const priceFormatted = Number(liveP).toFixed(2);
-                    setLiveQuotePrice(priceFormatted);
-                    setForm(prev => ({ ...prev, stock_name: clean, entry_price: prev.entry_price || priceFormatted }));
-                    setPreviewSymbol(clean);
-                }
-            }
-        } catch (_) {}
+        if (clean.length < 2 || (clean === previewSymbol && liveQuotePrice)) return;
+        await fetchAndApplyStockQuote(clean);
     }
 
     // ── Financial Calculations ──────────────────────────────────────────────────
@@ -808,25 +825,25 @@ export default function OpenTrade() {
                                 />
                                 <Input
                                     id="target"
-                                    label={isShortSell ? "Profit Target ₹ (Lower Price)" : "Profit Target ₹ (Higher Price)"}
+                                    label={isLongTerm ? "Profit Target ₹ (Optional)" : (isShortSell ? "Profit Target ₹ (Lower Price)" : "Profit Target ₹ (Higher Price)")}
                                     type="number"
                                     step="0.05"
                                     value={form.target}
                                     onChange={handleChange}
                                     placeholder={isShortSell ? "Lower target e.g. 380.00" : "Higher target e.g. 420.00"}
                                     error={errors.target}
-                                    required
+                                    required={!isLongTerm}
                                 />
                                 <Input
                                     id="stop_loss"
-                                    label={isShortSell ? "Stop Loss ₹ (Protective Stop)" : "Stop Loss ₹ (Protective Stop)"}
+                                    label={isLongTerm ? "Stop Loss ₹ (Optional)" : "Stop Loss ₹ (Protective Stop)"}
                                     type="number"
                                     step="0.05"
                                     value={form.stop_loss}
                                     onChange={handleChange}
                                     placeholder={isShortSell ? "Higher stop e.g. 410.00" : "Lower stop e.g. 390.00"}
                                     error={errors.stop_loss}
-                                    required
+                                    required={!isLongTerm}
                                 />
                             </div>
 
@@ -1175,7 +1192,8 @@ export default function OpenTrade() {
                                 </div>
                             </div>
 
-                            {/* Conviction Slider (OPTIONAL) */}
+                            {/* Conviction Slider (hidden for LONG TERM Portfolio positions) */}
+                            {!isLongTerm && (
                             <div className="conviction-slider-container" style={{ marginTop: 'var(--space-md)' }}>
                                 <div className="conviction-header">
                                     <label htmlFor="conviction_level" className="form-label" style={{ marginBottom: 0 }}>
@@ -1201,8 +1219,10 @@ export default function OpenTrade() {
                                     <span>10 — Maximum Conviction</span>
                                 </div>
                             </div>
+                            )}
 
-                            {/* Market Mood (OPTIONAL) */}
+                            {/* Market Mood (hidden for LONG TERM Portfolio positions) */}
+                            {!isLongTerm && (
                             <div className="form-group" style={{ marginTop: 'var(--space-md)' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-xs)' }}>
                                     <label className="form-label" style={{ marginBottom: 0 }}>
@@ -1240,6 +1260,7 @@ export default function OpenTrade() {
                                     })}
                                 </div>
                             </div>
+                            )}
 
                             {/* Execution Date */}
                             <div className="form-grid" style={{ marginTop: 'var(--space-md)' }}>
@@ -1420,6 +1441,7 @@ export default function OpenTrade() {
                                     </div>
                                 )}
 
+                                {!isLongTerm && (
                                 <div>
                                     <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                                         <span>Conviction Rating:</span>
@@ -1429,6 +1451,7 @@ export default function OpenTrade() {
                                         <div style={{ height: '100%', width: `${(Number(form.conviction_level) / 10) * 100}%`, background: 'var(--color-primary)', borderRadius: 3, transition: 'width 0.3s ease' }} />
                                     </div>
                                 </div>
+                                )}
 
                                 <div className="ticket-actions">
                                     <Button

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import api from '../../api/axios';
+import { fetchBatchPricesCached } from '../../utils/priceClient';
 import { useNavigate } from 'react-router-dom';
 import { 
     Rocket, Shield, Zap, TrendingUp, TrendingDown, Target, 
@@ -198,6 +199,22 @@ export default function OpenPaperTrade() {
         }));
     };
 
+    const fetchAndApplyPaperQuote = async (cleanSym) => {
+        if (!cleanSym) return false;
+        try {
+            const priceMap = await fetchBatchPricesCached([cleanSym]);
+            const q = priceMap?.[cleanSym];
+            const rawP = typeof q === 'object' ? q?.price : q;
+            const parsed = rawP ? parseFloat(String(rawP).replace(/,/g, '')) : NaN;
+            if (!isNaN(parsed) && parsed > 0) {
+                setOrderForm(prev => ({ ...prev, stock_name: cleanSym, entry_price: parsed.toFixed(2) }));
+                setPreviewSymbol(cleanSym);
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    };
+
     // Symbol autocompletion handler
     const handleStockInput = async (e) => {
         const value = e.target.value;
@@ -219,12 +236,18 @@ export default function OpenPaperTrade() {
             try {
                 setIsSearchingStock(true);
                 const { data } = await api.get(`/watchlist/search?q=${encodeURIComponent(value.trim())}`);
-                if (data.success && data.data && data.data.length > 0) {
-                    setStockSuggestions(data.data.slice(0, 6));
+                const list = (data.success && data.data) ? data.data : (Array.isArray(data) ? data : []);
+                if (list.length > 0) {
+                    setStockSuggestions(list.slice(0, 6));
                     setShowSuggestions(true);
-                } else if (Array.isArray(data) && data.length > 0) {
-                    setStockSuggestions(data.slice(0, 6));
-                    setShowSuggestions(true);
+                    const exactMatch = list.find(s => {
+                        const symClean = (s.symbol || s.ticker || '').replace(/^[A-Z]+:/, '').toUpperCase();
+                        return symClean === trimmed;
+                    });
+                    if (exactMatch) {
+                        const cleanSym = (exactMatch.symbol || exactMatch.ticker || trimmed).replace(/^[A-Z]+:/, '').toUpperCase();
+                        fetchAndApplyPaperQuote(cleanSym);
+                    }
                 } else {
                     setStockSuggestions([]);
                     setShowSuggestions(false);
@@ -234,7 +257,7 @@ export default function OpenPaperTrade() {
             } finally {
                 setIsSearchingStock(false);
             }
-        }, 400);
+        }, 300);
     };
 
     const handleSelectStock = async (sym) => {
@@ -242,36 +265,17 @@ export default function OpenPaperTrade() {
         setOrderForm(prev => ({ ...prev, stock_name: cleanSym }));
         setStockSuggestions([]);
         setShowSuggestions(false);
-        setPreviewSymbol('');
+        setPreviewSymbol(cleanSym);
         setShowChartPreview(false);
         if (errors.stock_name) setErrors(prev => ({ ...prev, stock_name: '' }));
 
-        // Fetch live price first; enable Chart Overview once verified & fetched
-        try {
-            const { data } = await api.get(`/watchlist/prices?symbols=${cleanSym}`);
-            if (data.success && data.data && data.data[cleanSym]) {
-                const liveP = typeof data.data[cleanSym] === 'object' ? data.data[cleanSym].price : data.data[cleanSym];
-                if (liveP && !isNaN(liveP)) {
-                    setOrderForm(prev => ({ ...prev, stock_name: cleanSym, entry_price: Number(liveP).toFixed(2) }));
-                    setPreviewSymbol(cleanSym);
-                }
-            }
-        } catch (_) {}
+        await fetchAndApplyPaperQuote(cleanSym);
     };
 
     const handleStockBlur = async () => {
         const clean = String(orderForm.stock_name || '').trim().toUpperCase().replace(/^[A-Z]+:/, '');
-        if (clean.length < 2 || clean === previewSymbol) return;
-        try {
-            const { data } = await api.get(`/watchlist/prices?symbols=${clean}`);
-            if (data?.success && data?.data?.[clean]) {
-                const liveP = typeof data.data[clean] === 'object' ? data.data[clean].price : data.data[clean];
-                if (liveP && !isNaN(liveP)) {
-                    setOrderForm(prev => ({ ...prev, stock_name: clean, entry_price: prev.entry_price || Number(liveP).toFixed(2) }));
-                    setPreviewSymbol(clean);
-                }
-            }
-        } catch (_) {}
+        if (clean.length < 2 || (clean === previewSymbol && orderForm.entry_price)) return;
+        await fetchAndApplyPaperQuote(clean);
     };
 
     // ── Financial Calculations ──────────────────────────────────────────────────

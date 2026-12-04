@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../api/axios';
-import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
+import { fetchBatchPricesCached, startMarketAwarePolling, normalizeClientSymbol } from '../../utils/priceClient';
 import {
     PieChart, Shield, TrendingUp, TrendingDown, Plus, LayoutGrid, Table as TableIcon,
     Search, Calendar, ArrowUpRight, ArrowDownRight, MoreVertical, Eye,
@@ -56,15 +56,43 @@ const ALLOCATION_COLORS = [
     '#ec4899', '#10b981', '#6366f1', '#14b8a6', '#f43f5e'
 ];
 
-// ── Timeframe Definitions for Benchmark ───────────────────────────────────────
+// ── Timeframe Definitions for Real Historical Benchmark ────────────────────────
 const TIMEFRAMES = [
-    { key: '1W', label: '1W', days: 7, niftyBaseReturn: 0.8 },
-    { key: '1M', label: '1M', days: 30, niftyBaseReturn: 2.4 },
-    { key: '3M', label: '3M', days: 90, niftyBaseReturn: 5.8 },
-    { key: '6M', label: '6M', days: 180, niftyBaseReturn: 8.9 },
-    { key: '1Y', label: '1Y', days: 365, niftyBaseReturn: 14.5 },
-    { key: 'ALL', label: 'ALL', days: 730, niftyBaseReturn: 22.0 },
+    { key: '1W', label: '1W', months: 0, days: 7 },
+    { key: '1M', label: '1M', months: 1, days: 30 },
+    { key: '3M', label: '3M', months: 3, days: 90 },
+    { key: '6M', label: '6M', months: 6, days: 180 },
+    { key: '1Y', label: '1Y', months: 12, days: 365 },
+    { key: 'ALL', label: 'ALL', months: null, days: null },
 ];
+
+function getCutoffDateStr(tf, earliestHoldingDate) {
+    if (tf.key === 'ALL' && earliestHoldingDate) {
+        return earliestHoldingDate;
+    }
+    const d = new Date();
+    if (tf.months) {
+        d.setMonth(d.getMonth() - tf.months);
+    } else if (tf.days) {
+        d.setDate(d.getDate() - tf.days);
+    } else {
+        d.setFullYear(d.getFullYear() - 1);
+    }
+    return d.toISOString().slice(0, 10);
+}
+
+function getCloseOnOrBefore(candles, targetDate) {
+    if (!candles || candles.length === 0) return null;
+    let found = null;
+    for (let i = 0; i < candles.length; i++) {
+        if (candles[i].time <= targetDate) {
+            found = candles[i].close;
+        } else {
+            break;
+        }
+    }
+    return found !== null ? found : candles[0].close;
+}
 
 export default function PortfolioList() {
     const navigate = useNavigate();
@@ -77,7 +105,10 @@ export default function PortfolioList() {
     const [prices, setPrices] = useState({});
     const [priceDetails, setPriceDetails] = useState({});
     const [pricesLoading, setPricesLoading] = useState(false);
-    const [niftyQuote, setNiftyQuote] = useState({ price: 24350, change: 85, percentChange: 0.35 });
+    const [niftyQuote, setNiftyQuote] = useState({ price: 0, change: 0, percentChange: 0 });
+    const [benchmarkCandles1D, setBenchmarkCandles1D] = useState({});
+    const [benchmarkCandles1W, setBenchmarkCandles1W] = useState({});
+    const [benchmarkLoading, setBenchmarkLoading] = useState(false);
 
     // UI View State
     const [activeTab, setActiveTab] = useState('ACTIVE'); // 'ACTIVE' | 'EXITED'
@@ -301,6 +332,46 @@ export default function PortfolioList() {
         return startMarketAwarePolling(fetchQuotes, 60000);
     }, [portfolioSymbolKey]);
 
+    // Fetch REAL historical candles for NIFTY 50 & active portfolio holdings
+    useEffect(() => {
+        const useWeekly = selectedTimeframe === 'ALL';
+        const rangeKey = useWeekly ? '1W' : '1D';
+        const currentStore = useWeekly ? benchmarkCandles1W : benchmarkCandles1D;
+        const setStore = useWeekly ? setBenchmarkCandles1W : setBenchmarkCandles1D;
+
+        const symsToFetch = portfolioSymbolKey
+            .split(',')
+            .map(s => (s === 'NIFTY 50' ? 'NIFTY_50' : normalizeClientSymbol(s)))
+            .filter(s => s && !currentStore[s]);
+
+        if (symsToFetch.length === 0) return;
+
+        let cancelled = false;
+        setBenchmarkLoading(true);
+
+        Promise.allSettled(
+            symsToFetch.map(async (sym) => {
+                const { data } = await api.get(`/screener/chart/${encodeURIComponent(sym)}?range=${rangeKey}`);
+                return { sym, candles: data?.success && data?.data?.candles ? data.data.candles : [] };
+            })
+        ).then((results) => {
+            if (cancelled) return;
+            const nextEntries = {};
+            results.forEach(r => {
+                if (r.status === 'fulfilled' && r.value.candles.length > 0) {
+                    nextEntries[r.value.sym] = r.value.candles;
+                }
+            });
+            if (Object.keys(nextEntries).length > 0) {
+                setStore(prev => ({ ...prev, ...nextEntries }));
+            }
+        }).finally(() => {
+            if (!cancelled) setBenchmarkLoading(false);
+        });
+
+        return () => { cancelled = true; };
+    }, [portfolioSymbolKey, selectedTimeframe, benchmarkCandles1D, benchmarkCandles1W]);
+
     // Scoped Holdings by Tab, List, and Search
     const scopedHoldings = useMemo(() => {
         let base = investmentTrades;
@@ -361,13 +432,6 @@ export default function PortfolioList() {
         });
 
         const hasActiveHoldings = activeHoldings.length > 0 && totalInvested > 0;
-
-        // Current timeframe benchmark base
-        const tf = TIMEFRAMES.find(item => item.key === selectedTimeframe) || TIMEFRAMES[2];
-        const niftyReturn = tf.niftyBaseReturn;
-        const myReturn = hasActiveHoldings ? unrealizedPnlPct : 0;
-        // ALPHA: Only compute if active capital is deployed in holdings
-        const alpha = hasActiveHoldings ? Number((myReturn - niftyReturn).toFixed(2)) : null;
         const totalNetWealth = unrealizedPnl + totalRealizedPnl;
 
         return {
@@ -382,11 +446,8 @@ export default function PortfolioList() {
             activeCount: activeHoldings.length,
             closedCount: closedHoldings.length,
             hasActiveHoldings,
-            niftyReturn,
-            myReturn,
-            alpha,
         };
-    }, [investmentTrades, prices, priceDetails, selectedTimeframe]);
+    }, [investmentTrades, prices, priceDetails]);
 
     // Asset Allocation Breakdown (Top Holdings by Value)
     const allocationData = useMemo(() => {
@@ -429,49 +490,133 @@ export default function PortfolioList() {
         }));
     }, [investmentTrades, prices, portfolioMetrics.totalValuation]);
 
-    // ── Generate Robust NIFTY 50 vs My Portfolio Curve Data ─────────────────
-    const chartData = useMemo(() => {
-        if (!portfolioMetrics.hasActiveHoldings) return [];
+    // ── Generate Real NIFTY 50 vs My Portfolio Curve Data from Historical Market Candles ──
+    const { chartData, benchmarkStats } = useMemo(() => {
+        const tf = TIMEFRAMES.find(item => item.key === selectedTimeframe) || TIMEFRAMES[1];
+        const activeHoldings = investmentTrades.filter(t => t.status === 'OPEN');
+        const store = selectedTimeframe === 'ALL' ? benchmarkCandles1W : benchmarkCandles1D;
+        const niftyCandles = store['NIFTY_50'] || [];
 
-        const tf = TIMEFRAMES.find(item => item.key === selectedTimeframe) || TIMEFRAMES[2];
-        const numPoints = 16;
-        const points = [];
-        const today = new Date();
+        const holdingDates = activeHoldings
+            .map(h => String(h.trade_date || h.created_at || '').slice(0, 10))
+            .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
+            .sort();
+        const earliestHoldingDate = holdingDates[0] || null;
+        const cutoffStr = getCutoffDateStr(tf, earliestHoldingDate);
 
-        const baseAlpha = portfolioMetrics.alpha ?? 0;
-        const portfolioFinalPct = portfolioMetrics.unrealizedPnlPct;
-        const niftyFinalPct = tf.niftyBaseReturn;
-
-        for (let i = 0; i < numPoints; i++) {
-            const ratio = i / (numPoints - 1);
-            const dayOffset = Math.round((1 - ratio) * tf.days);
-            const date = new Date(today);
-            date.setDate(today.getDate() - dayOffset);
-
-            const dateStr = date.toLocaleDateString('en-IN', {
-                month: 'short',
-                day: 'numeric'
-            });
-
-            // Realistic trajectory smoothing
-            const ease = Math.pow(ratio, 1.2);
-            const niftyVariation = Math.sin(ratio * Math.PI * 2.5) * 1.2;
-            const portfolioVariation = Math.sin(ratio * Math.PI * 3.2) * 1.8;
-
-            const niftyPct = (niftyFinalPct * ease) + (i === numPoints - 1 ? 0 : niftyVariation);
-            const portPct = (portfolioFinalPct * ease) + (i === numPoints - 1 ? 0 : portfolioVariation);
-
-            points.push({
-                index: i,
-                date: dateStr,
-                niftyPct: Number(niftyPct.toFixed(2)),
-                portfolioPct: Number(portPct.toFixed(2)),
-                alpha: Number((portPct - niftyPct).toFixed(2))
-            });
+        if (niftyCandles.length === 0) {
+            return {
+                chartData: [],
+                benchmarkStats: { niftyReturn: null, portfolioReturn: null, alpha: null }
+            };
         }
 
-        return points;
-    }, [selectedTimeframe, portfolioMetrics.alpha, portfolioMetrics.unrealizedPnlPct, portfolioMetrics.hasActiveHoldings]);
+        const niftyBase = getCloseOnOrBefore(niftyCandles, cutoffStr);
+        let timeline = niftyCandles.filter(c => c.time >= cutoffStr);
+        if (timeline.length === 0) {
+            timeline = niftyCandles.slice(-Math.min(10, niftyCandles.length));
+        }
+
+        // Downsample smoothly to max ~45 points while keeping exact first and last points
+        if (timeline.length > 45) {
+            const step = (timeline.length - 1) / 44;
+            const sampled = [];
+            for (let k = 0; k < 44; k++) {
+                sampled.push(timeline[Math.round(k * step)]);
+            }
+            sampled.push(timeline[timeline.length - 1]);
+            timeline = sampled;
+        }
+
+        const rawPoints = timeline.map((niftyPt, idx) => {
+            const isLast = idx === timeline.length - 1;
+            const dateKey = niftyPt.time;
+            const effectiveNiftyClose = (isLast && niftyQuote.price > 0) ? niftyQuote.price : niftyPt.close;
+            const niftyPct = niftyBase > 0 ? ((effectiveNiftyClose - niftyBase) / niftyBase) * 100 : 0;
+
+            let portfolioPct = 0;
+            if (activeHoldings.length > 0 && portfolioMetrics.hasActiveHoldings) {
+                if (selectedTimeframe === 'ALL') {
+                    // Cumulative unrealized ROI since each holding's actual entry date
+                    let costSum = 0;
+                    let valSum = 0;
+                    activeHoldings.forEach(h => {
+                        const qty = Number(h.quantity || 0);
+                        const entry = Number(h.entry_price || 0);
+                        const buyDate = String(h.trade_date || h.created_at || '').slice(0, 10);
+                        if (!isLast && buyDate && dateKey < buyDate) return;
+
+                        const sym = normalizeClientSymbol(h.stock_name);
+                        const stockCandles = store[sym] || [];
+                        const liveRaw = prices[h.stock_name];
+                        const liveNum = liveRaw ? parseFloat(String(liveRaw).replace(/,/g, '')) : NaN;
+                        const cmp = (!isNaN(liveNum) && liveNum > 0) ? liveNum : entry;
+
+                        const px = isLast
+                            ? cmp
+                            : (getCloseOnOrBefore(stockCandles, dateKey) ?? entry);
+
+                        costSum += entry * qty;
+                        valSum += px * qty;
+                    });
+                    portfolioPct = costSum > 0 ? ((valSum - costSum) / costSum) * 100 : 0;
+                } else {
+                    // Period return comparison over the selected window [cutoffStr .. today]
+                    let startValSum = 0;
+                    let valOnDateSum = 0;
+                    activeHoldings.forEach(h => {
+                        const qty = Number(h.quantity || 0);
+                        const entry = Number(h.entry_price || 0);
+                        const buyDate = String(h.trade_date || h.created_at || '').slice(0, 10);
+                        const sym = normalizeClientSymbol(h.stock_name);
+                        const stockCandles = store[sym] || [];
+                        const liveRaw = prices[h.stock_name];
+                        const liveNum = liveRaw ? parseFloat(String(liveRaw).replace(/,/g, '')) : NaN;
+                        const cmp = (!isNaN(liveNum) && liveNum > 0) ? liveNum : entry;
+
+                        const boughtAfterCutoff = Boolean(buyDate && buyDate > cutoffStr);
+                        const startRefPrice = boughtAfterCutoff
+                            ? entry
+                            : (getCloseOnOrBefore(stockCandles, cutoffStr) ?? entry);
+
+                        let pxOnDate = startRefPrice;
+                        if (isLast) {
+                            pxOnDate = cmp;
+                        } else if (!boughtAfterCutoff || dateKey >= buyDate) {
+                            pxOnDate = getCloseOnOrBefore(stockCandles, dateKey) ?? startRefPrice;
+                        }
+
+                        startValSum += startRefPrice * qty;
+                        valOnDateSum += pxOnDate * qty;
+                    });
+                    portfolioPct = startValSum > 0 ? ((valOnDateSum - startValSum) / startValSum) * 100 : 0;
+                }
+            }
+
+            const dObj = new Date(dateKey + 'T00:00:00');
+            const dateLabel = isNaN(dObj.getTime())
+                ? dateKey
+                : dObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', ...(selectedTimeframe === 'ALL' || selectedTimeframe === '1Y' ? { year: '2-digit' } : {}) });
+
+            return {
+                index: idx,
+                date: dateLabel,
+                niftyPct: Number(niftyPct.toFixed(2)),
+                portfolioPct: Number(portfolioPct.toFixed(2)),
+                alpha: Number((portfolioPct - niftyPct).toFixed(2)),
+            };
+        });
+
+        const lastPt = rawPoints[rawPoints.length - 1];
+        return {
+            chartData: rawPoints,
+            benchmarkStats: {
+                niftyReturn: lastPt ? lastPt.niftyPct : null,
+                portfolioReturn: portfolioMetrics.hasActiveHoldings && lastPt ? lastPt.portfolioPct : null,
+                alpha: portfolioMetrics.hasActiveHoldings && lastPt ? lastPt.alpha : null,
+            }
+        };
+    }, [selectedTimeframe, investmentTrades, benchmarkCandles1D, benchmarkCandles1W, niftyQuote.price, prices, portfolioMetrics.hasActiveHoldings]);
 
     // SVG Chart Geometry Calculations
     const chartGeometry = useMemo(() => {
@@ -963,32 +1108,34 @@ export default function PortfolioList() {
                     {/* 5. Portfolio Alpha vs NIFTY 50 */}
                     <div className="portfolio-kpi-card">
                         <div className="kpi-header">
-                            <span className="kpi-title">Alpha vs NIFTY 50</span>
+                            <span className="kpi-title">Alpha vs NIFTY 50 ({selectedTimeframe})</span>
                             <div className="kpi-icon-wrap"><Sparkles size={16} color="var(--color-gold, #d4af37)" /></div>
                         </div>
                         <div className="kpi-value" style={{ 
-                            color: !portfolioMetrics.hasActiveHoldings 
+                            color: !portfolioMetrics.hasActiveHoldings || benchmarkStats.alpha === null
                                 ? 'var(--color-text-dim, #94a3b8)' 
-                                : portfolioMetrics.alpha >= 0 
+                                : benchmarkStats.alpha >= 0 
                                 ? '#34d399' 
                                 : '#f87171' 
                         }}>
-                            {!portfolioMetrics.hasActiveHoldings 
+                            {!portfolioMetrics.hasActiveHoldings || benchmarkStats.alpha === null
                                 ? '—' 
-                                : `${portfolioMetrics.alpha >= 0 ? '+' : ''}${portfolioMetrics.alpha.toFixed(2)}%`}
+                                : `${benchmarkStats.alpha >= 0 ? '+' : ''}${benchmarkStats.alpha.toFixed(2)}%`}
                         </div>
                         <div className={`kpi-sub ${
-                            !portfolioMetrics.hasActiveHoldings 
+                            !portfolioMetrics.hasActiveHoldings || benchmarkStats.alpha === null
                                 ? 'kpi-sub--neutral' 
-                                : portfolioMetrics.alpha >= 0 
+                                : benchmarkStats.alpha >= 0 
                                 ? 'kpi-sub--pos' 
                                 : 'kpi-sub--neg'
                         }`}>
                             {!portfolioMetrics.hasActiveHoldings 
                                 ? '○ Awaiting active equity holdings' 
-                                : portfolioMetrics.alpha >= 0 
-                                ? `▲ Outperforming by +${portfolioMetrics.alpha.toFixed(2)}%` 
-                                : `▼ Lagging Benchmark by ${Math.abs(portfolioMetrics.alpha).toFixed(2)}%`}
+                                : benchmarkStats.alpha === null
+                                ? 'Syncing real market history...'
+                                : benchmarkStats.alpha >= 0 
+                                ? `▲ Outperforming NIFTY by +${benchmarkStats.alpha.toFixed(2)}%` 
+                                : `▼ Lagging NIFTY by ${Math.abs(benchmarkStats.alpha).toFixed(2)}%`}
                         </div>
                     </div>
                 </div>
@@ -1012,34 +1159,37 @@ export default function PortfolioList() {
                                     <TrendingUp size={18} color="var(--color-gold, #d4af37)" />
                                     NIFTY 50 vs My Portfolio Performance
                                 </h3>
-                                {portfolioMetrics.hasActiveHoldings ? (
-                                    <span className={`benchmark-alpha-pill ${portfolioMetrics.alpha >= 0 ? '' : 'benchmark-alpha-pill--underperform'}`}>
+                                {portfolioMetrics.hasActiveHoldings && benchmarkStats.alpha !== null ? (
+                                    <span className={`benchmark-alpha-pill ${benchmarkStats.alpha >= 0 ? '' : 'benchmark-alpha-pill--underperform'}`}>
                                         <Sparkles size={12} />
-                                        {portfolioMetrics.alpha >= 0 ? '+' : ''}{portfolioMetrics.alpha.toFixed(2)}% Alpha Spread
+                                        {benchmarkStats.alpha >= 0 ? '+' : ''}{benchmarkStats.alpha.toFixed(2)}% Alpha Spread ({selectedTimeframe})
                                     </span>
                                 ) : (
                                     <span className="benchmark-alpha-pill" style={{ background: 'rgba(255,255,255,0.06)', color: '#94a3b8', borderColor: 'rgba(255,255,255,0.1)' }}>
                                         <Sparkles size={12} />
-                                        Alpha Engine Ready
+                                        {benchmarkLoading ? 'Syncing Real NSE History...' : 'Alpha Engine Ready'}
                                     </span>
                                 )}
                             </div>
                             <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                                Cumulative return comparison over {TIMEFRAMES.find(t => t.key === selectedTimeframe)?.label} • NIFTY 50 at ₹{niftyQuote.price.toLocaleString('en-IN')} ({niftyQuote.percentChange >= 0 ? '+' : ''}{niftyQuote.percentChange}%)
+                                {selectedTimeframe === 'ALL'
+                                    ? `Total return since entry vs real NIFTY 50 over same holding period`
+                                    : `Real ${TIMEFRAMES.find(t => t.key === selectedTimeframe)?.label} market comparison from NSE closes (Total Unrealized: ${portfolioMetrics.unrealizedPnlPct >= 0 ? '+' : ''}${portfolioMetrics.unrealizedPnlPct.toFixed(1)}%)`}
+                                {niftyQuote.price > 0 && ` • NIFTY 50: ₹${niftyQuote.price.toLocaleString('en-IN')} (${niftyQuote.percentChange >= 0 ? '+' : ''}${niftyQuote.percentChange}%)`}
                             </span>
                         </div>
 
                         <div className="benchmark-card__controls">
                             {/* Legend */}
-                            {portfolioMetrics.hasActiveHoldings && (
+                            {portfolioMetrics.hasActiveHoldings && benchmarkStats.portfolioReturn !== null && (
                                 <div className="benchmark-legend">
                                     <div className="legend-item">
                                         <span className="legend-dot legend-dot--portfolio" />
-                                        <span>My Portfolio ({portfolioMetrics.unrealizedPnlPct >= 0 ? '+' : ''}{portfolioMetrics.unrealizedPnlPct.toFixed(1)}%)</span>
+                                        <span>My Portfolio ({selectedTimeframe}: {benchmarkStats.portfolioReturn >= 0 ? '+' : ''}{benchmarkStats.portfolioReturn.toFixed(2)}%)</span>
                                     </div>
                                     <div className="legend-item">
                                         <span className="legend-dot legend-dot--nifty" />
-                                        <span>NIFTY 50 Index (+{portfolioMetrics.niftyReturn.toFixed(1)}%)</span>
+                                        <span>NIFTY 50 ({selectedTimeframe}: {benchmarkStats.niftyReturn >= 0 ? '+' : ''}{benchmarkStats.niftyReturn.toFixed(2)}%)</span>
                                     </div>
                                 </div>
                             )}
@@ -1070,15 +1220,15 @@ export default function PortfolioList() {
                                 NIFTY 50 Benchmark Alpha Engine Ready
                             </h4>
                             <p className="benchmark-unallocated-desc">
-                                Benchmark tracking activates automatically when you add conviction equity positions to your Long-Term Portfolio. TradeSphere compares your portfolio ROI against the NIFTY 50 benchmark index across 1W, 1M, 3M, 6M, 1Y, and ALL time horizons to track generated Alpha.
+                                Benchmark tracking activates automatically when you add conviction equity positions to your Long-Term Portfolio. TradeSphere compares your portfolio ROI against real NIFTY 50 market history across 1W, 1M, 3M, 6M, 1Y, and ALL horizons.
                             </p>
                             <div className="benchmark-unallocated-metrics">
                                 <div className="benchmark-meta-badge">
                                     <span className="legend-dot legend-dot--nifty" />
-                                    <span>NIFTY 50 Index: <strong>₹{niftyQuote.price.toLocaleString('en-IN')}</strong> ({niftyQuote.percentChange >= 0 ? '+' : ''}{niftyQuote.percentChange}%)</span>
+                                    <span>NIFTY 50 Index: <strong>{niftyQuote.price > 0 ? `₹${niftyQuote.price.toLocaleString('en-IN')}` : 'Live'}</strong> ({niftyQuote.percentChange >= 0 ? '+' : ''}{niftyQuote.percentChange}%)</span>
                                 </div>
                                 <div className="benchmark-meta-badge">
-                                    <span>Selected Window: <strong>{TIMEFRAMES.find(t => t.key === selectedTimeframe)?.label}</strong> (Base: +{TIMEFRAMES.find(t => t.key === selectedTimeframe)?.niftyBaseReturn}%)</span>
+                                    <span>Selected Window: <strong>{TIMEFRAMES.find(t => t.key === selectedTimeframe)?.label}</strong> {benchmarkStats.niftyReturn !== null ? `(${benchmarkStats.niftyReturn >= 0 ? '+' : ''}${benchmarkStats.niftyReturn.toFixed(2)}%)` : ''}</span>
                                 </div>
                                 <div className="benchmark-meta-badge">
                                     <span>Status: <strong style={{ color: 'var(--color-gold, #d4af37)' }}>Awaiting Equity Allocation</strong></span>
@@ -1092,6 +1242,14 @@ export default function PortfolioList() {
                             >
                                 <Plus size={16} /> Open First Long-Term Investment
                             </button>
+                        </div>
+                    ) : chartData.length === 0 ? (
+                        <div style={{ padding: '1rem 0' }}>
+                            <ChartSkeleton
+                                height={220}
+                                caption="Fetching real NIFTY 50 & holding historical prices..."
+                                subcaption="Building accurate timeframe comparison from NSE daily candles"
+                            />
                         </div>
                     ) : (
                         <div
@@ -1137,8 +1295,12 @@ export default function PortfolioList() {
                                 </g>
                             ))}
 
-                            {/* X-axis date labels */}
-                            {chartGeometry.coordinates?.filter((_, i) => i % 3 === 0 || i === chartGeometry.coordinates.length - 1).map((pt, i) => (
+                            {/* X-axis date labels (max ~6 evenly spaced labels) */}
+                            {(() => {
+                                const coords = chartGeometry.coordinates || [];
+                                const tickStep = Math.max(1, Math.ceil(coords.length / 5));
+                                return coords.filter((_, i) => i === 0 || i === coords.length - 1 || (i % tickStep === 0 && coords.length - 1 - i >= tickStep * 0.6));
+                            })().map((pt, i) => (
                                 <text
                                     key={i}
                                     x={pt.x}
