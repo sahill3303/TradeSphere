@@ -12,9 +12,10 @@ import {
     TrendingUp, TrendingDown, BarChart2, Activity, MousePointer,
     Slash, Minus, ArrowRight, MoveUpRight, Square, ArrowUpRight, ArrowDownRight,
     Ruler, AlignJustify, Magnet, Repeat, Undo2, Trash2, Copy,
-    SlidersHorizontal, Maximize2, Minimize2, XCircle
+    SlidersHorizontal, Maximize2, Minimize2, XCircle, Cloud, CloudOff, Loader2
 } from 'lucide-react';
 import api from '../../api/axios';
+import { useAuth } from '../../context/AuthContext';
 
 const TIMEFRAMES = [
     { key: '5m', label: '5m' },
@@ -99,12 +100,63 @@ function formatPrice(val) {
     return `₹${Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function getStorageKey(symbol) {
-    return `ts_chart_drawings_v1_${String(symbol || '').toUpperCase()}`;
+const INDEX_ALIASES = new Set([
+    'NIFTY 50', 'NIFTY', 'NIFTY50', 'NSE:NIFTY', '%5ENSEI', '^NSEI',
+    'SENSEX', 'BSE:SENSEX', '%5EBSESN', '^BSESN',
+    'BANK NIFTY', 'BANKNIFTY', 'NSE:BANKNIFTY',
+    'NIFTY IT', 'CNXIT', 'GOLD',
+]);
+
+function normalizeChartSymbol(raw) {
+    if (!raw) return '';
+    let sym = String(raw).trim();
+    try { sym = decodeURIComponent(sym); } catch {}
+    sym = sym.toUpperCase();
+    if (INDEX_ALIASES.has(sym)) return sym;
+    return sym.replace(/^[A-Z0-9]+:/, '').replace(/\.(NS|BO)$/i, '').trim();
 }
 
-function getIndicatorPrefsKey() {
-    return 'ts_chart_indicators_v1';
+const DEFAULT_INDICATORS = { ema20: false, ema50: false, sma200: false, rsi14: false };
+const DEFAULT_CHART_PREFS = {
+    timeframe: '1D',
+    chartType: 'candles',
+    magnetEnabled: true,
+    stayInTool: false,
+    indicators: DEFAULT_INDICATORS,
+};
+
+function getDrawingCacheKey(userId, canonicalSymbol) {
+    return `ts_chart_drawings_v2_u${userId}_${canonicalSymbol}`;
+}
+
+function getPrefsCacheKey(userId) {
+    return `ts_chart_prefs_v2_u${userId}`;
+}
+
+function readCachedDrawings(userId, canonicalSymbol) {
+    if (!canonicalSymbol) return [];
+    try {
+        const raw = localStorage.getItem(getDrawingCacheKey(userId, canonicalSymbol));
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function readCachedPrefs(userId) {
+    try {
+        const raw = localStorage.getItem(getPrefsCacheKey(userId));
+        if (!raw) return DEFAULT_CHART_PREFS;
+        const parsed = JSON.parse(raw);
+        return {
+            ...DEFAULT_CHART_PREFS,
+            ...parsed,
+            indicators: { ...DEFAULT_INDICATORS, ...(parsed?.indicators || {}) },
+        };
+    } catch {
+        return DEFAULT_CHART_PREFS;
+    }
 }
 
 let drawingSeq = 0;
@@ -174,21 +226,20 @@ function computeRSI(candles, period = 14) {
 }
 
 export default function StockChart({ symbol, height = 410 }) {
-    const [timeframe, setTimeframe] = useState('1D');
-    const [chartType, setChartType] = useState('candles'); // 'candles' | 'area'
+    const { user } = useAuth();
+    const userId = user?.id ? String(user.id) : 'guest';
+    const isAuthenticated = Boolean(user?.id);
+    const canonicalSymbol = useMemo(() => normalizeChartSymbol(symbol), [symbol]);
+
+    const initialPrefs = useMemo(() => readCachedPrefs(userId), [userId]);
+    const [timeframe, setTimeframe] = useState(() => initialPrefs.timeframe);
+    const [chartType, setChartType] = useState(() => initialPrefs.chartType); // 'candles' | 'area'
     const [activeTool, setActiveTool] = useState('pan');
-    const [magnetEnabled, setMagnetEnabled] = useState(true);
-    const [stayInTool, setStayInTool] = useState(false);
+    const [magnetEnabled, setMagnetEnabled] = useState(() => initialPrefs.magnetEnabled);
+    const [stayInTool, setStayInTool] = useState(() => initialPrefs.stayInTool);
     const [isExpanded, setIsExpanded] = useState(false);
     const [showIndicatorMenu, setShowIndicatorMenu] = useState(false);
-    const [enabledIndicators, setEnabledIndicators] = useState(() => {
-        try {
-            const raw = localStorage.getItem(getIndicatorPrefsKey());
-            return raw ? JSON.parse(raw) : { ema20: false, ema50: false, sma200: false, rsi14: false };
-        } catch {
-            return { ema20: false, ema50: false, sma200: false, rsi14: false };
-        }
-    });
+    const [enabledIndicators, setEnabledIndicators] = useState(() => initialPrefs.indicators);
 
     const [chartData, setChartData] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -200,11 +251,13 @@ export default function StockChart({ symbol, height = 410 }) {
         () => document.documentElement.getAttribute('data-theme') === 'light'
     );
 
-    // Drawings state (persisted per symbol)
-    const [drawings, setDrawings] = useState([]);
+    // Drawings state (account-isolated & autosaved to backend + user-scoped local cache)
+    const [drawings, setDrawings] = useState(() => readCachedDrawings(userId, canonicalSymbol));
     const [selectedId, setSelectedId] = useState(null);
     const [draftDrawing, setDraftDrawing] = useState(null);
     const [, setRenderTick] = useState(0); // forces SVG re-projection on pan/zoom/resize
+    const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'loading' | 'saving' | 'saved' | 'error'
+    const [lastSavedAt, setLastSavedAt] = useState(null);
 
     const containerRef = useRef(null);
     const chartRef = useRef(null);
@@ -217,39 +270,270 @@ export default function StockChart({ symbol, height = 410 }) {
     const dragStateRef = useRef(null);
     const draftStartPxRef = useRef(null);
 
+    const drawingsRef = useRef(drawings);
+    const prefsRef = useRef({
+        timeframe,
+        chartType,
+        magnetEnabled,
+        stayInTool,
+        indicators: enabledIndicators,
+    });
+    const dirtyRef = useRef({ symbol: canonicalSymbol, userId, drawings: false, prefs: false });
+    const hasEditedSymbolRef = useRef(false);
+    const saveTimerRef = useRef(null);
+    const isMountedRef = useRef(true);
+    const activeContextRef = useRef({ symbol: canonicalSymbol, userId, isAuthenticated });
+
+    useEffect(() => {
+        drawingsRef.current = drawings;
+    }, [drawings]);
+
+    useEffect(() => {
+        prefsRef.current = { timeframe, chartType, magnetEnabled, stayInTool, indicators: enabledIndicators };
+    }, [timeframe, chartType, magnetEnabled, stayInTool, enabledIndicators]);
+
+    useEffect(() => {
+        activeContextRef.current = { symbol: canonicalSymbol, userId, isAuthenticated };
+    }, [canonicalSymbol, userId, isAuthenticated]);
+
     const effectiveHeight = isExpanded
         ? Math.max(520, typeof window !== 'undefined' ? window.innerHeight - 190 : 620)
         : height;
     const useLeftRail = effectiveHeight >= 350;
 
-    // Load saved drawings whenever symbol changes
-    useEffect(() => {
-        if (!symbol) return;
-        try {
-            const raw = localStorage.getItem(getStorageKey(symbol));
-            setDrawings(raw ? JSON.parse(raw) : []);
-        } catch {
-            setDrawings([]);
+    // Flush pending drawings / prefs to user's backend account
+    const flushSave = useCallback(async (targetSym, targetUid, useKeepalive = false) => {
+        const pending = dirtyRef.current;
+        if (!pending.drawings && !pending.prefs) return;
+        const sym = targetSym || pending.symbol;
+        const uid = targetUid || pending.userId;
+        if (!sym || !uid || uid === 'guest') return;
+
+        const payload = {};
+        if (pending.drawings) payload.drawings = drawingsRef.current;
+        if (pending.prefs) payload.prefs = prefsRef.current;
+
+        const sentDrawings = pending.drawings;
+        const sentPrefs = pending.prefs;
+        pending.drawings = false;
+        pending.prefs = false;
+
+        if (useKeepalive) {
+            try {
+                const token = localStorage.getItem('token');
+                const baseUrl = (api.defaults.baseURL || '').replace(/\/$/, '');
+                if (token && baseUrl) {
+                    fetch(`${baseUrl}/chart-state/${encodeURIComponent(sym)}`, {
+                        method: 'PUT',
+                        keepalive: true,
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${token}`,
+                        },
+                        body: JSON.stringify(payload),
+                    }).catch(() => {});
+                }
+            } catch {}
+            return;
         }
+
+        if (isMountedRef.current && activeContextRef.current.symbol === sym && activeContextRef.current.userId === uid) {
+            setSyncStatus('saving');
+        }
+
+        try {
+            await api.put(`/chart-state/${encodeURIComponent(sym)}`, payload);
+            if (isMountedRef.current && activeContextRef.current.symbol === sym && activeContextRef.current.userId === uid) {
+                const stillDirty = dirtyRef.current.drawings || dirtyRef.current.prefs;
+                if (!stillDirty) {
+                    setSyncStatus('saved');
+                    setLastSavedAt(new Date());
+                }
+            }
+        } catch {
+            if (sentDrawings) dirtyRef.current.drawings = true;
+            if (sentPrefs) dirtyRef.current.prefs = true;
+            if (isMountedRef.current && activeContextRef.current.symbol === sym && activeContextRef.current.userId === uid) {
+                setSyncStatus('error');
+            }
+        }
+    }, []);
+
+    const scheduleAutosave = useCallback(({ drawingsChanged = false, prefsChanged = false, debounceMs = 450 } = {}) => {
+        const { symbol: sym, userId: uid, isAuthenticated: authed } = activeContextRef.current;
+        hasEditedSymbolRef.current = true;
+
+        if (drawingsChanged && sym) {
+            try {
+                localStorage.setItem(getDrawingCacheKey(uid, sym), JSON.stringify(drawingsRef.current));
+            } catch {}
+        }
+        if (prefsChanged) {
+            try {
+                localStorage.setItem(getPrefsCacheKey(uid), JSON.stringify(prefsRef.current));
+            } catch {}
+        }
+
+        if (!authed || !sym) return;
+
+        dirtyRef.current.symbol = sym;
+        dirtyRef.current.userId = uid;
+        if (drawingsChanged) dirtyRef.current.drawings = true;
+        if (prefsChanged) dirtyRef.current.prefs = true;
+
+        setSyncStatus('saving');
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = setTimeout(() => {
+            saveTimerRef.current = null;
+            flushSave(sym, uid, false);
+        }, debounceMs);
+    }, [flushSave]);
+
+    const updateDrawings = useCallback((updater, { debounceMs = 450 } = {}) => {
+        setDrawings(prev => {
+            const next = typeof updater === 'function' ? updater(prev) : updater;
+            drawingsRef.current = next;
+            return next;
+        });
+        scheduleAutosave({ drawingsChanged: true, debounceMs });
+    }, [scheduleAutosave]);
+
+    const updateChartPrefs = useCallback((patchOrUpdater, { debounceMs = 350 } = {}) => {
+        const prev = prefsRef.current;
+        const patch = typeof patchOrUpdater === 'function' ? patchOrUpdater(prev) : patchOrUpdater;
+        const next = {
+            ...prev,
+            ...patch,
+            indicators: patch.indicators
+                ? { ...prev.indicators, ...patch.indicators }
+                : prev.indicators,
+        };
+        prefsRef.current = next;
+
+        if (patch.timeframe !== undefined) setTimeframe(next.timeframe);
+        if (patch.chartType !== undefined) setChartType(next.chartType);
+        if (patch.magnetEnabled !== undefined) setMagnetEnabled(next.magnetEnabled);
+        if (patch.stayInTool !== undefined) setStayInTool(next.stayInTool);
+        if (patch.indicators !== undefined) setEnabledIndicators(next.indicators);
+
+        scheduleAutosave({ prefsChanged: true, debounceMs });
+    }, [scheduleAutosave]);
+
+    // Track mounted lifecycle & flush dirty edits on tab close / hide
+    useEffect(() => {
+        isMountedRef.current = true;
+        const handleBeforeUnload = () => {
+            if (dirtyRef.current.drawings || dirtyRef.current.prefs) {
+                if (saveTimerRef.current) {
+                    clearTimeout(saveTimerRef.current);
+                    saveTimerRef.current = null;
+                }
+                flushSave(dirtyRef.current.symbol, dirtyRef.current.userId, true);
+            }
+        };
+        window.addEventListener('pagehide', handleBeforeUnload);
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => {
+            isMountedRef.current = false;
+            window.removeEventListener('pagehide', handleBeforeUnload);
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+            if (saveTimerRef.current) {
+                clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+            }
+            if (dirtyRef.current.drawings || dirtyRef.current.prefs) {
+                flushSave(dirtyRef.current.symbol, dirtyRef.current.userId, true);
+            }
+        };
+    }, [flushSave]);
+
+    // Load account-specific drawings & chart prefs whenever user account or symbol changes
+    useEffect(() => {
+        if (!canonicalSymbol) return undefined;
+        let cancelled = false;
+
+        // Instant hydration from this user's own local cache while backend sync runs
+        const cachedDrawings = readCachedDrawings(userId, canonicalSymbol);
+        const cachedPrefs = readCachedPrefs(userId);
+        drawingsRef.current = cachedDrawings;
+        setDrawings(cachedDrawings);
+        prefsRef.current = cachedPrefs;
+        setTimeframe(cachedPrefs.timeframe);
+        setChartType(cachedPrefs.chartType);
+        setMagnetEnabled(cachedPrefs.magnetEnabled);
+        setStayInTool(cachedPrefs.stayInTool);
+        setEnabledIndicators(cachedPrefs.indicators);
+
         setSelectedId(null);
         setDraftDrawing(null);
         setMeasureResult(null);
-    }, [symbol]);
+        hasEditedSymbolRef.current = false;
+        dirtyRef.current = { symbol: canonicalSymbol, userId, drawings: false, prefs: false };
 
-    // Persist drawings
-    useEffect(() => {
-        if (!symbol) return;
-        try {
-            localStorage.setItem(getStorageKey(symbol), JSON.stringify(drawings));
-        } catch {}
-    }, [symbol, drawings]);
+        if (!isAuthenticated) {
+            setSyncStatus('idle');
+            return undefined;
+        }
 
-    // Persist indicator selections
-    useEffect(() => {
-        try {
-            localStorage.setItem(getIndicatorPrefsKey(), JSON.stringify(enabledIndicators));
-        } catch {}
-    }, [enabledIndicators]);
+        setSyncStatus('loading');
+        api.get(`/chart-state/${encodeURIComponent(canonicalSymbol)}`)
+            .then(({ data }) => {
+                if (cancelled || !data?.success || !data?.data) return;
+                const serverDrawings = Array.isArray(data.data.drawings) ? data.data.drawings : [];
+                const serverPrefs = data.data.prefs;
+
+                if (!hasEditedSymbolRef.current) {
+                    drawingsRef.current = serverDrawings;
+                    setDrawings(serverDrawings);
+                    try {
+                        localStorage.setItem(getDrawingCacheKey(userId, canonicalSymbol), JSON.stringify(serverDrawings));
+                    } catch {}
+
+                    if (serverPrefs && typeof serverPrefs === 'object') {
+                        const mergedPrefs = {
+                            ...DEFAULT_CHART_PREFS,
+                            ...serverPrefs,
+                            indicators: { ...DEFAULT_INDICATORS, ...(serverPrefs.indicators || {}) },
+                        };
+                        prefsRef.current = mergedPrefs;
+                        setTimeframe(mergedPrefs.timeframe);
+                        setChartType(mergedPrefs.chartType);
+                        setMagnetEnabled(mergedPrefs.magnetEnabled);
+                        setStayInTool(mergedPrefs.stayInTool);
+                        setEnabledIndicators(mergedPrefs.indicators);
+                        try {
+                            localStorage.setItem(getPrefsCacheKey(userId), JSON.stringify(mergedPrefs));
+                        } catch {}
+                    }
+                    setSyncStatus(serverDrawings.length > 0 || serverPrefs ? 'saved' : 'idle');
+                    setLastSavedAt(data.data.updatedAt ? new Date(data.data.updatedAt) : null);
+                } else {
+                    // User drew before initial GET returned — preserve new shapes & merge missing server shapes
+                    const localIds = new Set(drawingsRef.current.map(d => d.id));
+                    const missingFromLocal = serverDrawings.filter(d => d?.id && !localIds.has(d.id));
+                    if (missingFromLocal.length > 0) {
+                        const combined = [...missingFromLocal, ...drawingsRef.current];
+                        drawingsRef.current = combined;
+                        setDrawings(combined);
+                        scheduleAutosave({ drawingsChanged: true, debounceMs: 120 });
+                    }
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setSyncStatus('error');
+            });
+
+        return () => {
+            cancelled = true;
+            if (saveTimerRef.current) {
+                clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+            }
+            if (dirtyRef.current.symbol === canonicalSymbol && dirtyRef.current.userId === userId && (dirtyRef.current.drawings || dirtyRef.current.prefs)) {
+                flushSave(canonicalSymbol, userId, true);
+            }
+        };
+    }, [canonicalSymbol, userId, isAuthenticated, flushSave, scheduleAutosave]);
 
     // Close indicator popover on outside click
     useEffect(() => {
@@ -270,13 +554,13 @@ export default function StockChart({ symbol, height = 410 }) {
 
             if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
                 e.preventDefault();
-                setDrawings(prev => prev.filter(d => d.id !== selectedId));
+                updateDrawings(prev => prev.filter(d => d.id !== selectedId));
                 setSelectedId(null);
                 return;
             }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
                 e.preventDefault();
-                setDrawings(prev => prev.slice(0, -1));
+                updateDrawings(prev => prev.slice(0, -1));
                 setSelectedId(null);
                 return;
             }
@@ -305,7 +589,7 @@ export default function StockChart({ symbol, height = 410 }) {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [selectedId, draftDrawing, measureResult, activeTool, isExpanded]);
+    }, [selectedId, draftDrawing, measureResult, activeTool, isExpanded, updateDrawings]);
 
     // Watch theme changes
     useEffect(() => {
@@ -708,11 +992,11 @@ export default function StockChart({ symbol, height = 410 }) {
             return;
         }
         const finalized = { ...draft, p2: endPt };
-        setDrawings(prev => [...prev, finalized]);
+        updateDrawings(prev => [...prev, finalized], { debounceMs: 150 });
         setSelectedId(finalized.id);
         setDraftDrawing(null);
         if (!stayInTool) setActiveTool('pan');
-    }, [stayInTool]);
+    }, [stayInTool, updateDrawings]);
 
     const handleOverlayMouseDown = (e) => {
         if (activeTool === 'pan' || e.button !== 0) return;
@@ -726,7 +1010,7 @@ export default function StockChart({ symbol, height = 410 }) {
         const color = defaultColorForTool(activeTool);
 
         if (activeTool === 'hline' || activeTool === 'hray') {
-            setDrawings(prev => [
+            updateDrawings(prev => [
                 ...prev,
                 {
                     id,
@@ -737,7 +1021,7 @@ export default function StockChart({ symbol, height = 410 }) {
                     dashed: activeTool === 'hline',
                     width: 2,
                 },
-            ]);
+            ], { debounceMs: 150 });
             setSelectedId(id);
             if (!stayInTool) setActiveTool('pan');
             return;
@@ -757,7 +1041,7 @@ export default function StockChart({ symbol, height = 410 }) {
                 ? Number(Math.max(0.1, pt.price - riskDelta).toFixed(2))
                 : Number((pt.price + riskDelta).toFixed(2));
 
-            setDrawings(prev => [
+            updateDrawings(prev => [
                 ...prev,
                 {
                     id,
@@ -768,7 +1052,7 @@ export default function StockChart({ symbol, height = 410 }) {
                     target: targetPrice,
                     stop: stopPrice,
                 },
-            ]);
+            ], { debounceMs: 150 });
             setSelectedId(id);
             if (!stayInTool) setActiveTool('pan');
             return;
@@ -854,6 +1138,7 @@ export default function StockChart({ symbol, height = 410 }) {
             drawingId: drawing.id,
             handleKey,
             startPt,
+            moved: false,
             orig: JSON.parse(JSON.stringify(drawing)),
         };
 
@@ -866,11 +1151,12 @@ export default function StockChart({ symbol, height = 410 }) {
             const pt = pixelToPoint(c.x, c.y, useMag);
             if (!pt) return;
 
+            st.moved = true;
             const dTime = pt.time - st.startPt.time;
             const dPrice = pt.price - st.startPt.price;
             const orig = st.orig;
 
-            setDrawings(prev => prev.map(d => {
+            updateDrawings(prev => prev.map(d => {
                 if (d.id !== st.drawingId) return d;
 
                 if (d.type === 'hline') {
@@ -940,11 +1226,15 @@ export default function StockChart({ symbol, height = 410 }) {
                     }
                 }
                 return d;
-            }));
+            }), { debounceMs: 700 });
         };
 
         const onUp = () => {
+            const wasMoved = dragStateRef.current?.moved;
             dragStateRef.current = null;
+            if (wasMoved) {
+                scheduleAutosave({ drawingsChanged: true, debounceMs: 80 });
+            }
             if (chartRef.current) {
                 chartRef.current.applyOptions({
                     handleScroll: { mouseWheel: true, pressedMouseMove: activeTool === 'pan' },
@@ -962,7 +1252,7 @@ export default function StockChart({ symbol, height = 410 }) {
     const selectedShape = drawings.find(d => d.id === selectedId) || null;
     const updateSelectedShape = (patch) => {
         if (!selectedId) return;
-        setDrawings(prev => prev.map(d => (d.id === selectedId ? { ...d, ...patch } : d)));
+        updateDrawings(prev => prev.map(d => (d.id === selectedId ? { ...d, ...patch } : d)), { debounceMs: 180 });
     };
     const cloneSelectedShape = () => {
         if (!selectedShape) return;
@@ -978,7 +1268,7 @@ export default function StockChart({ symbol, height = 410 }) {
             copy.startTime += step * 4;
             copy.endTime += step * 4;
         }
-        setDrawings(prev => [...prev, copy]);
+        updateDrawings(prev => [...prev, copy], { debounceMs: 150 });
         setSelectedId(copy.id);
     };
 
@@ -1112,6 +1402,66 @@ export default function StockChart({ symbol, height = 410 }) {
                                 {isPos ? '+' : ''}₹{Number(chartData.periodChange).toLocaleString('en-IN')} ({isPos ? '+' : ''}{chartData.periodChangePct}%)
                             </span>
                         )}
+                        {isAuthenticated && syncStatus !== 'idle' && (
+                            syncStatus === 'error' ? (
+                                <button
+                                    type="button"
+                                    onClick={() => flushSave(canonicalSymbol, userId, false)}
+                                    title="Failed to sync with server. Click to retry saving to your account."
+                                    style={{
+                                        display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                        fontSize: '0.7rem', fontWeight: 600, padding: '2px 7px',
+                                        borderRadius: '6px', border: '1px solid rgba(245, 158, 11, 0.45)',
+                                        background: 'rgba(245, 158, 11, 0.12)', color: '#f59e0b', cursor: 'pointer',
+                                    }}
+                                >
+                                    <CloudOff size={11} /> Retry Save
+                                </button>
+                            ) : (
+                                <span
+                                    title={
+                                        syncStatus === 'saved'
+                                            ? `Auto-saved to ${user?.email || 'your account'}${lastSavedAt ? ` at ${lastSavedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                                            : syncStatus === 'saving'
+                                                ? 'Auto-saving changes to your account...'
+                                                : 'Loading saved chart state from your account...'
+                                    }
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 600,
+                                        padding: '2px 7px',
+                                        borderRadius: '6px',
+                                        border: syncStatus === 'saving'
+                                            ? '1px solid rgba(212, 175, 55, 0.35)'
+                                            : syncStatus === 'saved'
+                                                ? '1px solid rgba(16, 185, 129, 0.32)'
+                                                : '1px solid var(--color-border)',
+                                        background: syncStatus === 'saving'
+                                            ? 'rgba(212, 175, 55, 0.1)'
+                                            : syncStatus === 'saved'
+                                                ? 'rgba(16, 185, 129, 0.1)'
+                                                : 'var(--color-surface-alt)',
+                                        color: syncStatus === 'saving'
+                                            ? 'var(--color-gold)'
+                                            : syncStatus === 'saved'
+                                                ? '#10b981'
+                                                : 'var(--color-text-dim)',
+                                    }}
+                                >
+                                    {(syncStatus === 'saving' || syncStatus === 'loading') ? (
+                                        <Loader2 size={11} style={{ animation: 'spin 0.9s linear infinite' }} />
+                                    ) : (
+                                        <Cloud size={11} />
+                                    )}
+                                    <span>
+                                        {syncStatus === 'loading' ? 'Syncing' : syncStatus === 'saving' ? 'Saving...' : 'Saved'}
+                                    </span>
+                                </span>
+                            )
+                        )}
                     </div>
 
                     {latest && chartData && (
@@ -1164,7 +1514,7 @@ export default function StockChart({ symbol, height = 410 }) {
                             <button
                                 key={tf.key}
                                 type="button"
-                                onClick={() => setTimeframe(tf.key)}
+                                onClick={() => updateChartPrefs({ timeframe: tf.key })}
                                 style={{
                                     padding: '4px 8px',
                                     borderRadius: '6px',
@@ -1192,7 +1542,7 @@ export default function StockChart({ symbol, height = 410 }) {
                     }}>
                         <button
                             type="button"
-                            onClick={() => setChartType('candles')}
+                            onClick={() => updateChartPrefs({ chartType: 'candles' })}
                             title="OHLC Candlesticks"
                             style={{
                                 padding: '4px 8px', borderRadius: '6px', border: 'none', fontSize: '0.73rem',
@@ -1206,7 +1556,7 @@ export default function StockChart({ symbol, height = 410 }) {
                         </button>
                         <button
                             type="button"
-                            onClick={() => setChartType('area')}
+                            onClick={() => updateChartPrefs({ chartType: 'area' })}
                             title="Area / Line"
                             style={{
                                 padding: '4px 8px', borderRadius: '6px', border: 'none', fontSize: '0.73rem',
@@ -1268,7 +1618,12 @@ export default function StockChart({ symbol, height = 410 }) {
                                         <button
                                             key={ind.key}
                                             type="button"
-                                            onClick={() => setEnabledIndicators(prev => ({ ...prev, [ind.key]: !prev[ind.key] }))}
+                                            onClick={() => updateChartPrefs(prev => ({
+                                                indicators: {
+                                                    ...prev.indicators,
+                                                    [ind.key]: !prev.indicators[ind.key],
+                                                },
+                                            }))}
                                             style={{
                                                 display: 'flex',
                                                 alignItems: 'center',
@@ -1421,7 +1776,7 @@ export default function StockChart({ symbol, height = 410 }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginLeft: 'auto' }}>
                         <button
                             type="button"
-                            onClick={() => setMagnetEnabled(p => !p)}
+                            onClick={() => updateChartPrefs(prev => ({ magnetEnabled: !prev.magnetEnabled }))}
                             title="OHLC Magnet Snap (Hold Ctrl while dragging to toggle temporarily)"
                             style={{
                                 display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
@@ -1435,7 +1790,7 @@ export default function StockChart({ symbol, height = 410 }) {
                         </button>
                         <button
                             type="button"
-                            onClick={() => setStayInTool(p => !p)}
+                            onClick={() => updateChartPrefs(prev => ({ stayInTool: !prev.stayInTool }))}
                             title="Keep active drawing tool selected for consecutive drawings"
                             style={{
                                 display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
@@ -1465,7 +1820,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        setDrawings(prev => prev.filter(d => d.id !== selectedId));
+                                        updateDrawings(prev => prev.filter(d => d.id !== selectedId), { debounceMs: 150 });
                                         setSelectedId(null);
                                     }}
                                     title="Delete selected (Del)"
@@ -1484,7 +1839,7 @@ export default function StockChart({ symbol, height = 410 }) {
                             <>
                                 <button
                                     type="button"
-                                    onClick={() => { setDrawings(prev => prev.slice(0, -1)); setSelectedId(null); }}
+                                    onClick={() => { updateDrawings(prev => prev.slice(0, -1), { debounceMs: 150 }); setSelectedId(null); }}
                                     title="Undo (Ctrl+Z)"
                                     style={{
                                         display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
@@ -1496,7 +1851,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => { setDrawings([]); setSelectedId(null); setDraftDrawing(null); }}
+                                    onClick={() => { updateDrawings([], { debounceMs: 150 }); setSelectedId(null); setDraftDrawing(null); }}
                                     title="Clear all drawings"
                                     style={{
                                         display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',

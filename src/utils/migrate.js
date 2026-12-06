@@ -290,6 +290,23 @@ export const runMigrations = async () => {
         `);
         console.log('✅ Trade transactions & paper trade transactions tables verified.');
 
+        // 9. Verify Chart Drawings & Account Workspace Preferences Table
+        await db.query(`
+            CREATE TABLE IF NOT EXISTS chart_drawings (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                admin_id INT NOT NULL,
+                symbol VARCHAR(64) NOT NULL,
+                drawings LONGTEXT NOT NULL,
+                settings LONGTEXT DEFAULT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_admin_symbol (admin_id, symbol),
+                INDEX idx_chart_admin (admin_id),
+                FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+            )
+        `);
+        console.log('✅ Chart drawings & workspace prefs table verified.');
+
         console.log('✅ Database migrations and seed completed.');
     } catch (err) {
         console.error('❌ Migration failed:', err);

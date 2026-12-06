@@ -36,7 +36,7 @@ export function AuthProvider({ children }) {
         setUser(adminData);
     }, []);
 
-    // Logout — also clear any local preference caches
+    // Logout — also clear any local preference & chart caches
     const logout = useCallback(() => {
         localStorage.removeItem('token');
         localStorage.removeItem('sidebarFeatures');
@@ -44,6 +44,13 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('theme');
         localStorage.removeItem('tradesphere_analysis_notes');
         localStorage.removeItem('tradesphere_analysis_notes_v2');
+        try {
+            Object.keys(localStorage).forEach((key) => {
+                if (key.startsWith('ts_chart_')) {
+                    localStorage.removeItem(key);
+                }
+            });
+        } catch {}
         setToken(null);
         setUser(null);
     }, []);
