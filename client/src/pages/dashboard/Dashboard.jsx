@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { KpiSkeleton, ChartSkeleton, TableSkeleton } from '../../components/common/Skeleton';
 import StockLogo from '../../components/common/StockLogo';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
+import TS2Logo from '../../assets/TS2.png';
 import '../trades/PaperTrade.css';
 
 // Safe date formatter (DD/MM/YYYY, no timezone issues)
@@ -1067,19 +1068,20 @@ export default function Dashboard() {
                                 animationDelay: '0.6s'
                             }} />
                             <div style={{
-                                width: '70px',
-                                height: '70px',
+                                width: '74px',
+                                height: '74px',
                                 borderRadius: '50%',
-                                background: 'linear-gradient(135deg, var(--color-gold), var(--color-gold-dark))',
+                                background: 'linear-gradient(135deg, rgba(212, 175, 55, 0.2), rgba(212, 175, 55, 0.06))',
+                                border: '2px solid var(--color-gold)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                fontSize: '2.2rem',
-                                boxShadow: '0 0 20px rgba(212, 175, 55, 0.4)',
+                                boxShadow: '0 0 22px rgba(212, 175, 55, 0.4)',
                                 animation: 'float 3.5s ease-in-out infinite',
-                                color: '#0B0B0D',
                                 zIndex: 2
-                            }}><Sparkles size={26} /></div>
+                            }}>
+                                <img src={TS2Logo} alt="TradeSphere Logo" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
+                            </div>
                         </div>
 
                         {/* Title */}

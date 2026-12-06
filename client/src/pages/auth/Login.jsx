@@ -9,6 +9,15 @@ import Button from '../../components/ui/Button';
 import AuthInfo from '../../components/auth/AuthInfo';
 import TS2Logo from '../../assets/TS2.png';
 
+const TRADING_QUOTES = [
+    { text: 'The goal of a successful trader is to make the best trades. Money is secondary.', author: 'Alexander Elder' },
+    { text: 'Risk comes from not knowing what you are doing.', author: 'Warren Buffett' },
+    { text: 'Plan your trade and trade your plan — discipline beats prediction every time.', author: 'TradeSphere Edge' },
+    { text: 'Cut your losers quickly, let your winners compound with patience.', author: 'William O\'Neil' },
+    { text: 'The stock market is a device for transferring money from the impatient to the patient.', author: 'Warren Buffett' },
+    { text: 'Consistency is built one disciplined journaled trade at a time.', author: 'TradeSphere Edge' },
+];
+
 export default function Login() {
     const { login } = useAuth();
     const { setTheme, hydrateFromPreferences } = useTheme();
@@ -36,6 +45,7 @@ export default function Login() {
         return searchParams.get('error') || '';
     });
     const [loading, setLoading] = useState(false);
+    const [signInPhase, setSignInPhase] = useState(null); // { quote, status, userName }
 
     // Auto-clear error after 3.5 seconds
     useEffect(() => {
@@ -82,12 +92,29 @@ export default function Login() {
             return;
         }
 
+        const chosenQuote = TRADING_QUOTES[Math.floor(Math.random() * TRADING_QUOTES.length)];
         setLoading(true);
+        setSignInPhase({
+            quote: chosenQuote,
+            status: 'Authenticating credentials & securing workspace...',
+            userName: ''
+        });
         try {
-            const { data } = await api.post('/auth/login', {
-                email: form.email.trim(),
-                password: form.password,
+            const minDelay = new Promise(resolve => setTimeout(resolve, 2500));
+            const [{ data }] = await Promise.all([
+                api.post('/auth/login', {
+                    email: form.email.trim(),
+                    password: form.password,
+                }),
+                minDelay,
+            ]);
+            const firstName = data.admin?.name ? data.admin.name.split(' ')[0] : '';
+            setSignInPhase({
+                quote: chosenQuote,
+                status: firstName ? `Welcome back, ${firstName}! Launching terminal...` : 'Launching your trading terminal...',
+                userName: firstName
             });
+            await new Promise(resolve => setTimeout(resolve, 450));
             login(data.token, data.admin);
             if (data.admin?.preferences) {
                 hydrateFromPreferences(data.admin.preferences);
@@ -99,6 +126,7 @@ export default function Login() {
                 navigate('/dashboard', { replace: true });
             }
         } catch (err) {
+            setSignInPhase(null);
             const errorCode = err.response?.data?.code;
             const errorMsg = err.response?.data?.message || 'Login failed. Please check your credentials.';
             setError(errorMsg);
@@ -211,6 +239,163 @@ export default function Login() {
                     </div>
                 </div>
             </div>
+
+            {signInPhase && (
+                <div className="signin-overlay">
+                    <div className="signin-modal-card">
+                        <div style={{
+                            position: 'absolute',
+                            top: '-45px',
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                            width: '140px',
+                            height: '140px',
+                            background: 'var(--color-gold)',
+                            filter: 'blur(55px)',
+                            opacity: 0.25,
+                            pointerEvents: 'none'
+                        }} />
+
+                        {/* TradeSphere Emblem with Pulsing Golden Rings */}
+                        <div style={{ position: 'relative', marginBottom: '1.65rem', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '104px', width: '104px' }}>
+                            <div style={{
+                                position: 'absolute',
+                                width: '84px',
+                                height: '84px',
+                                borderRadius: '50%',
+                                border: '2px solid var(--color-gold)',
+                                animation: 'signinRingPulse 2s infinite ease-out'
+                            }} />
+                            <div style={{
+                                position: 'absolute',
+                                width: '112px',
+                                height: '112px',
+                                borderRadius: '50%',
+                                border: '1px solid var(--color-gold)',
+                                animation: 'signinRingPulse 2s infinite ease-out',
+                                animationDelay: '0.6s'
+                            }} />
+                            <div style={{
+                                width: '74px',
+                                height: '74px',
+                                borderRadius: '50%',
+                                background: 'linear-gradient(135deg, rgba(212, 175, 55, 0.18), rgba(212, 175, 55, 0.06))',
+                                border: '2px solid var(--color-gold)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                boxShadow: '0 0 24px rgba(212, 175, 55, 0.35)',
+                                animation: 'signinFloat 3s ease-in-out infinite',
+                                zIndex: 2
+                            }}>
+                                <img src={TS2Logo} alt="TradeSphere Logo" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
+                            </div>
+                        </div>
+
+                        <h2 style={{
+                            fontFamily: 'var(--font-heading)',
+                            fontSize: '1.38rem',
+                            fontWeight: 800,
+                            color: 'var(--color-gold)',
+                            margin: '0 0 0.45rem 0',
+                            letterSpacing: '-0.02em',
+                        }}>
+                            {signInPhase.userName ? `Welcome, ${signInPhase.userName}` : 'Signing Into TradeSphere'}
+                        </h2>
+
+                        <p style={{
+                            fontSize: '0.82rem',
+                            color: 'var(--color-text-muted)',
+                            margin: '0 0 1.25rem 0',
+                            fontWeight: 500,
+                        }}>
+                            {signInPhase.status}
+                        </p>
+
+                        {/* Smooth Shimmer Progress Track */}
+                        <div className="signin-progress-track">
+                            <div className="signin-progress-bar" />
+                        </div>
+
+                        {/* Curated Quote */}
+                        <blockquote className="signin-quote-box">
+                            <p className="signin-quote-text">&ldquo;{signInPhase.quote.text}&rdquo;</p>
+                            <footer className="signin-quote-author">— {signInPhase.quote.author}</footer>
+                        </blockquote>
+                    </div>
+
+                    <style>{`
+                        .signin-overlay {
+                            position: fixed;
+                            inset: 0;
+                            background: rgba(8, 10, 14, 0.88);
+                            backdrop-filter: blur(12px);
+                            z-index: 99999;
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                            padding: 1.5rem;
+                            animation: signinFadeIn 0.25s ease-out;
+                        }
+                        .signin-modal-card {
+                            width: 100%;
+                            max-width: 420px;
+                            background: var(--color-surface, #141417);
+                            border: 1px solid var(--color-gold, #D4AF37);
+                            border-radius: 18px;
+                            padding: 2.5rem 2rem 2rem;
+                            box-shadow: 0 0 48px rgba(212, 175, 55, 0.28), 0 20px 50px rgba(0,0,0,0.65);
+                            display: flex;
+                            flex-direction: column;
+                            align-items: center;
+                            text-align: center;
+                            position: relative;
+                            animation: signinZoomIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+                        }
+                        .signin-progress-track {
+                            width: 100%;
+                            height: 4px;
+                            border-radius: 999px;
+                            background: rgba(212, 175, 55, 0.14);
+                            overflow: hidden;
+                            margin-bottom: 1.4rem;
+                        }
+                        .signin-progress-bar {
+                            height: 100%;
+                            width: 55%;
+                            border-radius: 999px;
+                            background: linear-gradient(90deg, var(--color-gold-dark, #b8972e), var(--color-gold, #d4af37), #fde68a);
+                            animation: signinSweep 1.35s ease-in-out infinite;
+                        }
+                        .signin-quote-box {
+                            margin: 0;
+                            padding: 0.9rem 1rem;
+                            width: 100%;
+                            background: rgba(255, 255, 255, 0.03);
+                            border: 1px solid var(--color-border, #28282E);
+                            border-radius: 10px;
+                        }
+                        .signin-quote-text {
+                            margin: 0 0 0.35rem 0;
+                            font-size: 0.82rem;
+                            line-height: 1.5;
+                            font-style: italic;
+                            color: var(--color-text, #f1f5f9);
+                        }
+                        .signin-quote-author {
+                            font-size: 0.72rem;
+                            font-weight: 700;
+                            color: var(--color-gold, #d4af37);
+                            letter-spacing: 0.03em;
+                        }
+                        @keyframes signinFadeIn { from { opacity: 0; } to { opacity: 1; } }
+                        @keyframes signinZoomIn { from { transform: scale(0.92) translateY(10px); opacity: 0; } to { transform: scale(1) translateY(0); opacity: 1; } }
+                        @keyframes signinFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+                        @keyframes signinRingPulse { 0% { transform: scale(0.85); opacity: 0.6; } 100% { transform: scale(1.22); opacity: 0; } }
+                        @keyframes signinSweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(220%); } }
+                    `}</style>
+                </div>
+            )}
         </div>
     );
 }

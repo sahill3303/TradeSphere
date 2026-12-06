@@ -66,7 +66,9 @@ const INDICATOR_DEFS = [
 
 function toUnixSec(time) {
     if (typeof time === 'number') return time;
-    return Math.floor(new Date(`${time}T00:00:00Z`).getTime() / 1000);
+    // Anchor calendar dates to 12:00 IST (06:30 UTC) — midpoint of Indian market session (09:15–15:30 IST)
+    // so daily/weekly points project accurately into the middle of that day's intraday bars.
+    return Math.floor(new Date(`${time}T06:30:00Z`).getTime() / 1000);
 }
 
 function formatVolume(v) {
@@ -211,6 +213,7 @@ export default function StockChart({ symbol, height = 410 }) {
     const candleTimesRef = useRef([]);
     const candlesRef = useRef([]);
     const barStepSecRef = useRef(86400);
+    const calendarStepSecRef = useRef(86400);
     const dragStateRef = useRef(null);
     const draftStartPxRef = useRef(null);
 
@@ -370,8 +373,11 @@ export default function StockChart({ symbol, height = 410 }) {
             }
             diffs.sort((a, b) => a - b);
             barStepSecRef.current = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 86400;
+            const totalSpan = timesSec[timesSec.length - 1] - timesSec[0];
+            calendarStepSecRef.current = totalSpan > 0 ? totalSpan / (timesSec.length - 1) : barStepSecRef.current;
         } else {
             barStepSecRef.current = 86400;
+            calendarStepSecRef.current = 86400;
         }
 
         const isPositive = chartData.periodChange >= 0;
@@ -527,6 +533,7 @@ export default function StockChart({ symbol, height = 410 }) {
 
         const bumpTick = () => setRenderTick(t => t + 1);
         chart.timeScale().subscribeVisibleLogicalRangeChange(bumpTick);
+        chart.timeScale().subscribeVisibleTimeRangeChange(bumpTick);
         chart.subscribeClick(() => setSelectedId(null));
 
         const resizeObserver = new ResizeObserver((entries) => {
@@ -537,9 +544,12 @@ export default function StockChart({ symbol, height = 410 }) {
         });
         resizeObserver.observe(el);
 
-        requestAnimationFrame(bumpTick);
+        const rafId = requestAnimationFrame(bumpTick);
+        const syncTimer = setTimeout(bumpTick, 80);
 
         return () => {
+            cancelAnimationFrame(rafId);
+            clearTimeout(syncTimer);
             resizeObserver.disconnect();
             chartRef.current = null;
             seriesRef.current = null;
@@ -569,12 +579,12 @@ export default function StockChart({ symbol, height = 410 }) {
         if (rawPrice == null || logical == null || isNaN(rawPrice) || isNaN(logical)) return null;
 
         const n = times.length;
-        const step = barStepSecRef.current || 86400;
+        const calStep = calendarStepSecRef.current || 86400;
         let unixSec;
         if (logical <= 0) {
-            unixSec = times[0] + logical * step;
+            unixSec = times[0] + logical * calStep;
         } else if (logical >= n - 1) {
-            unixSec = times[n - 1] + (logical - (n - 1)) * step;
+            unixSec = times[n - 1] + (logical - (n - 1)) * calStep;
         } else {
             const idx = Math.floor(logical);
             const frac = logical - idx;
@@ -623,12 +633,12 @@ export default function StockChart({ symbol, height = 410 }) {
         if (y == null || isNaN(y)) return null;
 
         const n = times.length;
-        const step = barStepSecRef.current || 86400;
+        const calStep = calendarStepSecRef.current || 86400;
         let logical;
         if (pt.time <= times[0]) {
-            logical = (pt.time - times[0]) / step;
+            logical = (pt.time - times[0]) / calStep;
         } else if (pt.time >= times[n - 1]) {
-            logical = (n - 1) + (pt.time - times[n - 1]) / step;
+            logical = (n - 1) + (pt.time - times[n - 1]) / calStep;
         } else {
             let lo = 0;
             let hi = n - 1;
@@ -642,9 +652,15 @@ export default function StockChart({ symbol, height = 410 }) {
             logical = lo + frac;
         }
 
-        const x = chart.timeScale().logicalToCoordinate(logical);
-        if (x == null || isNaN(x)) return null;
+        // CRITICAL: Lightweight Charts' logicalToCoordinate() requires integer logical indices
+        // (it returns 0 whenever !Number.isInteger(index)). Interpolate cleanly between adjacent integers!
+        const floorIdx = Math.floor(logical);
+        const subFrac = logical - floorIdx;
+        const x0 = chart.timeScale().logicalToCoordinate(floorIdx);
+        const x1 = chart.timeScale().logicalToCoordinate(floorIdx + 1);
+        if (x0 == null || x1 == null || isNaN(x0) || isNaN(x1)) return null;
 
+        const x = x0 + subFrac * (x1 - x0);
         return { x, y };
     }, []);
 
@@ -1594,6 +1610,11 @@ export default function StockChart({ symbol, height = 410 }) {
                                     overflow: 'hidden',
                                 }}
                             >
+                                <defs>
+                                    <clipPath id="tsChartPlotAreaClip">
+                                        <rect x={0} y={0} width={plotWidth} height={overlayHeight} />
+                                    </clipPath>
+                                </defs>
                                 {/* Live Ghost Preview & Magnet Indicator Before Placing */}
                                 {activeTool !== 'pan' && cursorPreview && (
                                     <g style={{ pointerEvents: 'none' }}>
@@ -1725,7 +1746,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                         if (!c1 || !c2) return null;
                                         const endPt = getRayEnd(c1, c2, d.type === 'ray');
                                         return (
-                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
                                                 <line
                                                     x1={c1.x}
                                                     y1={c1.y}
@@ -1780,7 +1801,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                         const w = Math.max(6, Math.abs(c2.x - c1.x));
                                         const h = Math.max(6, Math.abs(c2.y - c1.y));
                                         return (
-                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
                                                 <rect
                                                     x={x}
                                                     y={y}
@@ -1813,7 +1834,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                         const diff = d.p2.price - d.p1.price;
 
                                         return (
-                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
                                                 {/* Trend anchor line */}
                                                 <line
                                                     x1={c1.x} y1={c1.y} x2={c2.x} y2={c2.y}
@@ -1875,6 +1896,7 @@ export default function StockChart({ symbol, height = 410 }) {
 
                                         return (
                                             <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                                <g clipPath="url(#tsChartPlotAreaClip)">
                                                 {/* Profit Zone (drag body to move whole position) */}
                                                 <rect
                                                     x={xLeft}
@@ -1972,6 +1994,12 @@ export default function StockChart({ symbol, height = 410 }) {
                                                         Stop: ₹{d.stop} (-{slPct}%)
                                                     </text>
                                                 )}
+                                                {/* Corner & Handle Dots (Target, Stop, Entry, EndWidth) */}
+                                                <circle cx={xLeft + boxW / 2} cy={targetEdgeY} r={isSelected ? 6 : 4.5} fill="#10b981" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'target')} />
+                                                <circle cx={xLeft + boxW / 2} cy={stopEdgeY} r={isSelected ? 6 : 4.5} fill="#ef4444" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'stop')} />
+                                                <circle cx={xLeft} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#ffd700" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'grab' }} onMouseDown={(e) => startShapeDrag(e, d, 'move')} />
+                                                <circle cx={xLeft + boxW} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#e2e8f0" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ew-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'endTime')} />
+                                                </g>
 
                                                 {/* Price Tags Along Right Price Scale */}
                                                 <rect x={plotWidth + 2} y={targetEdgeY - 9} width={64} height={18} rx={3} fill="#10b981" style={{ pointerEvents: 'none' }} />
@@ -1982,12 +2010,6 @@ export default function StockChart({ symbol, height = 410 }) {
                                                 <text x={plotWidth + 34} y={stopEdgeY + 3.5} textAnchor="middle" fill="#ffffff" fontSize={9.5} fontWeight={800} style={{ pointerEvents: 'none' }}>
                                                     ₹{Number(d.stop).toFixed(1)}
                                                 </text>
-
-                                                {/* Corner & Handle Dots (Target, Stop, Entry, EndWidth) */}
-                                                <circle cx={xLeft + boxW / 2} cy={targetEdgeY} r={isSelected ? 6 : 4.5} fill="#10b981" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'target')} />
-                                                <circle cx={xLeft + boxW / 2} cy={stopEdgeY} r={isSelected ? 6 : 4.5} fill="#ef4444" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'stop')} />
-                                                <circle cx={xLeft} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#ffd700" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'grab' }} onMouseDown={(e) => startShapeDrag(e, d, 'move')} />
-                                                <circle cx={xLeft + boxW} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#e2e8f0" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ew-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'endTime')} />
                                             </g>
                                         );
                                     }

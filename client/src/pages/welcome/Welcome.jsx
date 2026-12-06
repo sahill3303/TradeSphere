@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { Sun, Moon, Palette, Sparkles } from 'lucide-react';
+import { Sun, Moon, Palette } from 'lucide-react';
 import api from '../../api/axios';
+import TS2Logo from '../../assets/TS2.png';
 import './Welcome.css';
 
 const COLORS = [
@@ -81,7 +82,20 @@ export default function Welcome() {
         <div className="welcome-page">
             <div className="welcome-card">
                 <div className="welcome-header">
-                    <div className="welcome-emoji"><Sparkles size={42} color="var(--color-gold)" /></div>
+                    <div className="welcome-emoji" style={{
+                        width: '72px',
+                        height: '72px',
+                        margin: '0 auto 1rem auto',
+                        borderRadius: '18px',
+                        background: 'rgba(212, 175, 55, 0.12)',
+                        border: '1px solid rgba(212, 175, 55, 0.35)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        boxShadow: '0 0 24px rgba(212, 175, 55, 0.2)',
+                    }}>
+                        <img src={TS2Logo} alt="TradeSphere Logo" style={{ width: '46px', height: '46px', objectFit: 'contain' }} />
+                    </div>
                     <h1>Welcome to TradeSphere{user?.name ? `, ${user.name.split(' ')[0]}` : ''}!</h1>
                     <p>Personalize your workspace look and jump straight into your dashboard.</p>
                 </div>
