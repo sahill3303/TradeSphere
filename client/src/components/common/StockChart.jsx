@@ -1,34 +1,67 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
     createChart,
     AreaSeries,
     CandlestickSeries,
     HistogramSeries,
+    LineSeries,
     ColorType,
     CrosshairMode,
 } from 'lightweight-charts';
 import {
     TrendingUp, TrendingDown, BarChart2, Activity, MousePointer,
-    Slash, Minus, Square, ArrowUpRight, ArrowDownRight, Undo2, Trash2, XCircle
+    Slash, Minus, ArrowRight, MoveUpRight, Square, ArrowUpRight, ArrowDownRight,
+    Ruler, AlignJustify, Magnet, Repeat, Undo2, Trash2, Copy,
+    SlidersHorizontal, Maximize2, Minimize2, XCircle
 } from 'lucide-react';
 import api from '../../api/axios';
 
 const TIMEFRAMES = [
-    { key: '5m', label: '5 min' },
-    { key: '15m', label: '15 min' },
-    { key: '1h', label: '1 hr' },
-    { key: '1D', label: '1 day' },
-    { key: '1W', label: '1 wk' },
-    { key: '1M', label: '1 month' },
+    { key: '5m', label: '5m' },
+    { key: '15m', label: '15m' },
+    { key: '1h', label: '1h' },
+    { key: '1D', label: '1D' },
+    { key: '1W', label: '1W' },
+    { key: '1M', label: '1M' },
 ];
 
 const TOOLS = [
-    { id: 'pan', label: 'Select / Pan', icon: MousePointer },
-    { id: 'line', label: 'Trend Line', icon: Slash },
-    { id: 'hline', label: 'Horiz. Line', icon: Minus },
-    { id: 'rect', label: 'Rectangle', icon: Square },
-    { id: 'long', label: 'Long Position', icon: ArrowUpRight },
-    { id: 'short', label: 'Short Position', icon: ArrowDownRight },
+    { id: 'pan', label: 'Cursor / Pan', shortcut: 'Esc', icon: MousePointer },
+    { id: 'line', label: 'Trend Line', shortcut: 'Alt+T', icon: Slash },
+    { id: 'ray', label: 'Trend Ray', shortcut: '', icon: MoveUpRight },
+    { id: 'hline', label: 'Horizontal Line', shortcut: 'Alt+H', icon: Minus },
+    { id: 'hray', label: 'Horizontal Ray', shortcut: '', icon: ArrowRight },
+    { id: 'rect', label: 'Rectangle Zone', shortcut: 'Alt+R', icon: Square },
+    { id: 'fib', label: 'Fib Retracement', shortcut: '', icon: AlignJustify },
+    { id: 'long', label: 'Long Position', shortcut: 'Alt+L', icon: ArrowUpRight },
+    { id: 'short', label: 'Short Position', shortcut: 'Alt+S', icon: ArrowDownRight },
+    { id: 'measure', label: 'Price Range', shortcut: '', icon: Ruler },
+];
+
+const DRAWING_COLORS = [
+    { name: 'Amber Gold', value: '#f59e0b' },
+    { name: 'TV Blue', value: '#2962ff' },
+    { name: 'Sky Cyan', value: '#38bdf8' },
+    { name: 'Emerald', value: '#10b981' },
+    { name: 'Rose Red', value: '#ef4444' },
+    { name: 'Slate White', value: '#e2e8f0' },
+];
+
+const FIB_LEVELS = [
+    { level: 0, color: '#94a3b8' },
+    { level: 0.236, color: '#ef4444' },
+    { level: 0.382, color: '#f59e0b' },
+    { level: 0.5, color: '#10b981' },
+    { level: 0.618, color: '#38bdf8' },
+    { level: 0.786, color: '#6366f1' },
+    { level: 1, color: '#94a3b8' },
+];
+
+const INDICATOR_DEFS = [
+    { key: 'ema20', label: 'EMA 20', color: '#2962ff', period: 20, type: 'ema' },
+    { key: 'ema50', label: 'EMA 50', color: '#f59e0b', period: 50, type: 'ema' },
+    { key: 'sma200', label: 'SMA 200', color: '#ec4899', period: 200, type: 'sma' },
+    { key: 'rsi14', label: 'RSI 14', color: '#a855f7', period: 14, type: 'rsi' },
 ];
 
 function toUnixSec(time) {
@@ -59,18 +92,108 @@ function formatCrosshairTime(time, isIntraday) {
     });
 }
 
+function formatPrice(val) {
+    if (val == null || isNaN(val)) return '—';
+    return `₹${Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 function getStorageKey(symbol) {
     return `ts_chart_drawings_v1_${String(symbol || '').toUpperCase()}`;
+}
+
+function getIndicatorPrefsKey() {
+    return 'ts_chart_indicators_v1';
+}
+
+let drawingSeq = 0;
+function makeDrawingId() {
+    drawingSeq += 1;
+    return `drw_${drawingSeq}_${new Date().getTime()}`;
+}
+
+function defaultColorForTool(tool) {
+    if (tool === 'hline' || tool === 'hray') return '#38bdf8';
+    if (tool === 'rect') return '#2962ff';
+    if (tool === 'fib') return '#f59e0b';
+    if (tool === 'measure') return '#a855f7';
+    return '#f59e0b';
+}
+
+// ── Technical Indicator Math ──────────────────────────────────────────────────
+function computeSMA(candles, period) {
+    const out = [];
+    let sum = 0;
+    for (let i = 0; i < candles.length; i++) {
+        sum += candles[i].close;
+        if (i >= period) sum -= candles[i - period].close;
+        if (i >= period - 1) {
+            out.push({ time: candles[i].time, value: Number((sum / period).toFixed(2)) });
+        }
+    }
+    return out;
+}
+
+function computeEMA(candles, period) {
+    if (candles.length < period) return [];
+    const k = 2 / (period + 1);
+    const out = [];
+    let ema = candles.slice(0, period).reduce((acc, c) => acc + c.close, 0) / period;
+    out.push({ time: candles[period - 1].time, value: Number(ema.toFixed(2)) });
+    for (let i = period; i < candles.length; i++) {
+        ema = candles[i].close * k + ema * (1 - k);
+        out.push({ time: candles[i].time, value: Number(ema.toFixed(2)) });
+    }
+    return out;
+}
+
+function computeRSI(candles, period = 14) {
+    if (candles.length <= period) return [];
+    const out = [];
+    let gainSum = 0;
+    let lossSum = 0;
+    for (let i = 1; i <= period; i++) {
+        const diff = candles[i].close - candles[i - 1].close;
+        if (diff >= 0) gainSum += diff;
+        else lossSum += Math.abs(diff);
+    }
+    let avgGain = gainSum / period;
+    let avgLoss = lossSum / period;
+    const calc = (g, l) => (l === 0 ? 100 : 100 - 100 / (1 + g / l));
+    out.push({ time: candles[period].time, value: Number(calc(avgGain, avgLoss).toFixed(2)) });
+    for (let i = period + 1; i < candles.length; i++) {
+        const diff = candles[i].close - candles[i - 1].close;
+        const g = diff > 0 ? diff : 0;
+        const l = diff < 0 ? Math.abs(diff) : 0;
+        avgGain = (avgGain * (period - 1) + g) / period;
+        avgLoss = (avgLoss * (period - 1) + l) / period;
+        out.push({ time: candles[i].time, value: Number(calc(avgGain, avgLoss).toFixed(2)) });
+    }
+    return out;
 }
 
 export default function StockChart({ symbol, height = 410 }) {
     const [timeframe, setTimeframe] = useState('1D');
     const [chartType, setChartType] = useState('candles'); // 'candles' | 'area'
     const [activeTool, setActiveTool] = useState('pan');
+    const [magnetEnabled, setMagnetEnabled] = useState(true);
+    const [stayInTool, setStayInTool] = useState(false);
+    const [isExpanded, setIsExpanded] = useState(false);
+    const [showIndicatorMenu, setShowIndicatorMenu] = useState(false);
+    const [enabledIndicators, setEnabledIndicators] = useState(() => {
+        try {
+            const raw = localStorage.getItem(getIndicatorPrefsKey());
+            return raw ? JSON.parse(raw) : { ema20: false, ema50: false, sma200: false, rsi14: false };
+        } catch {
+            return { ema20: false, ema50: false, sma200: false, rsi14: false };
+        }
+    });
+
     const [chartData, setChartData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [hoverPoint, setHoverPoint] = useState(null);
+    const [cursorPreview, setCursorPreview] = useState(null); // { pt, snapped: bool, x, y }
+    const [measureResult, setMeasureResult] = useState(null);
     const [isLight, setIsLight] = useState(
         () => document.documentElement.getAttribute('data-theme') === 'light'
     );
@@ -84,9 +207,17 @@ export default function StockChart({ symbol, height = 410 }) {
     const containerRef = useRef(null);
     const chartRef = useRef(null);
     const seriesRef = useRef(null);
-    const candleTimesRef = useRef([]); // sorted Unix seconds matching candle indices
+    const indicatorMenuRef = useRef(null);
+    const candleTimesRef = useRef([]);
+    const candlesRef = useRef([]);
     const barStepSecRef = useRef(86400);
     const dragStateRef = useRef(null);
+    const draftStartPxRef = useRef(null);
+
+    const effectiveHeight = isExpanded
+        ? Math.max(520, typeof window !== 'undefined' ? window.innerHeight - 190 : 620)
+        : height;
+    const useLeftRail = effectiveHeight >= 350;
 
     // Load saved drawings whenever symbol changes
     useEffect(() => {
@@ -99,9 +230,10 @@ export default function StockChart({ symbol, height = 410 }) {
         }
         setSelectedId(null);
         setDraftDrawing(null);
+        setMeasureResult(null);
     }, [symbol]);
 
-    // Persist drawings whenever they change
+    // Persist drawings
     useEffect(() => {
         if (!symbol) return;
         try {
@@ -109,24 +241,68 @@ export default function StockChart({ symbol, height = 410 }) {
         } catch {}
     }, [symbol, drawings]);
 
-    // Delete key deletes selected drawing
+    // Persist indicator selections
+    useEffect(() => {
+        try {
+            localStorage.setItem(getIndicatorPrefsKey(), JSON.stringify(enabledIndicators));
+        } catch {}
+    }, [enabledIndicators]);
+
+    // Close indicator popover on outside click
+    useEffect(() => {
+        const handleOutside = (e) => {
+            if (indicatorMenuRef.current && !indicatorMenuRef.current.contains(e.target)) {
+                setShowIndicatorMenu(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => document.removeEventListener('mousedown', handleOutside);
+    }, []);
+
+    // Keyboard shortcuts (TradingView style)
     useEffect(() => {
         const onKeyDown = (e) => {
+            const tag = document.activeElement?.tagName?.toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
             if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
-                const tag = document.activeElement?.tagName?.toLowerCase();
-                if (tag === 'input' || tag === 'textarea') return;
                 e.preventDefault();
                 setDrawings(prev => prev.filter(d => d.id !== selectedId));
                 setSelectedId(null);
-            } else if (e.key === 'Escape') {
-                setDraftDrawing(null);
-                setActiveTool('pan');
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                setDrawings(prev => prev.slice(0, -1));
                 setSelectedId(null);
+                return;
+            }
+            if (e.key === 'Escape') {
+                if (draftDrawing) {
+                    setDraftDrawing(null);
+                } else if (measureResult) {
+                    setMeasureResult(null);
+                } else if (activeTool !== 'pan') {
+                    setActiveTool('pan');
+                } else if (selectedId) {
+                    setSelectedId(null);
+                } else if (isExpanded) {
+                    setIsExpanded(false);
+                }
+                return;
+            }
+            if (e.altKey) {
+                const k = e.key.toLowerCase();
+                if (k === 'h') { e.preventDefault(); setDraftDrawing(null); setActiveTool('hline'); }
+                else if (k === 't') { e.preventDefault(); setDraftDrawing(null); setActiveTool('line'); }
+                else if (k === 'r') { e.preventDefault(); setDraftDrawing(null); setActiveTool('rect'); }
+                else if (k === 'l') { e.preventDefault(); setDraftDrawing(null); setActiveTool('long'); }
+                else if (k === 's') { e.preventDefault(); setDraftDrawing(null); setActiveTool('short'); }
             }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [selectedId]);
+    }, [selectedId, draftDrawing, measureResult, activeTool, isExpanded]);
 
     // Watch theme changes
     useEffect(() => {
@@ -147,33 +323,43 @@ export default function StockChart({ symbol, height = 410 }) {
         setHoverPoint(null);
 
         api.get(`/screener/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(timeframe)}`)
-            .then(({ data: res }) => {
-                if (cancelled) return;
-                if (res?.success && res.data?.candles?.length > 0) {
-                    setChartData(res.data);
-                } else {
-                    setChartData(null);
-                    setError('Price chart unavailable for this stock.');
+            .then(({ data }) => {
+                if (!cancelled && data.success && data.data) {
+                    setChartData(data.data);
+                } else if (!cancelled) {
+                    setError('Chart data unavailable for this symbol.');
                 }
             })
             .catch(() => {
-                if (!cancelled) {
-                    setChartData(null);
-                    setError('Price chart unavailable for this symbol.');
-                }
+                if (!cancelled) setError('Price chart unavailable for this symbol.');
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
             });
 
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+        };
     }, [symbol, timeframe]);
 
-    // Render Lightweight Chart & keep references synced for SVG drawing layer
+    // Precompute indicators for display & legend values
+    const computedIndicators = useMemo(() => {
+        const candles = chartData?.candles || [];
+        if (!candles.length) return {};
+        return {
+            ema20: enabledIndicators.ema20 ? computeEMA(candles, 20) : [],
+            ema50: enabledIndicators.ema50 ? computeEMA(candles, 50) : [],
+            sma200: enabledIndicators.sma200 ? computeSMA(candles, 200) : [],
+            rsi14: enabledIndicators.rsi14 ? computeRSI(candles, 14) : [],
+        };
+    }, [chartData, enabledIndicators]);
+
+    // Build / update Lightweight Charts instance
     useEffect(() => {
         const el = containerRef.current;
         if (!el || !chartData?.candles?.length) return;
 
+        candlesRef.current = chartData.candles;
         const timesSec = chartData.candles.map(c => toUnixSec(c.time));
         candleTimesRef.current = timesSec;
         if (timesSec.length >= 2) {
@@ -194,12 +380,12 @@ export default function StockChart({ symbol, height = 410 }) {
         const bottomFill = isPositive ? 'rgba(16, 185, 129, 0.01)' : 'rgba(239, 68, 68, 0.01)';
 
         const textColor = isLight ? '#475569' : '#94a3b8';
-        const gridColor = isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.05)';
-        const borderColor = isLight ? 'rgba(15, 23, 42, 0.1)' : 'rgba(255, 255, 255, 0.08)';
+        const gridColor = isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.045)';
+        const borderColor = isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.08)';
 
         const chart = createChart(el, {
             width: el.clientWidth,
-            height,
+            height: effectiveHeight,
             layout: {
                 background: { type: ColorType.Solid, color: 'transparent' },
                 textColor,
@@ -212,18 +398,18 @@ export default function StockChart({ symbol, height = 410 }) {
             },
             crosshair: {
                 mode: CrosshairMode.Normal,
-                vertLine: { color: 'rgba(212, 175, 55, 0.45)', labelBackgroundColor: '#d4af37' },
-                horzLine: { color: 'rgba(212, 175, 55, 0.45)', labelBackgroundColor: '#d4af37' },
+                vertLine: { color: 'rgba(212, 175, 55, 0.5)', labelBackgroundColor: '#d4af37', style: 2 },
+                horzLine: { color: 'rgba(212, 175, 55, 0.5)', labelBackgroundColor: '#d4af37', style: 2 },
             },
             rightPriceScale: {
                 borderColor,
-                scaleMargins: { top: 0.08, bottom: 0.18 },
+                scaleMargins: { top: 0.07, bottom: 0.16 },
             },
             timeScale: {
                 borderColor,
                 timeVisible: chartData.intraday,
                 secondsVisible: false,
-                rightOffset: 16,
+                rightOffset: 18,
             },
             localization: {
                 priceFormatter: (p) => `₹${Number(p).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
@@ -271,6 +457,7 @@ export default function StockChart({ symbol, height = 410 }) {
             );
         }
 
+        // Volume histogram at bottom of main price pane
         const hasVolume = chartData.candles.some(c => c.volume > 0);
         if (hasVolume) {
             const volumeSeries = chart.addSeries(HistogramSeries, {
@@ -289,6 +476,39 @@ export default function StockChart({ symbol, height = 410 }) {
                         : 'rgba(239, 68, 68, 0.25)',
                 }))
             );
+        }
+
+        // Price overlay indicators (EMA 20 / EMA 50 / SMA 200)
+        for (const ind of INDICATOR_DEFS) {
+            if (ind.type === 'rsi') continue;
+            const seriesData = computedIndicators[ind.key];
+            if (enabledIndicators[ind.key] && seriesData?.length) {
+                const indSeries = chart.addSeries(LineSeries, {
+                    color: ind.color,
+                    lineWidth: 1.6,
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    crosshairMarkerVisible: false,
+                });
+                indSeries.setData(seriesData);
+            }
+        }
+
+        // RSI(14) sub-pane
+        if (enabledIndicators.rsi14 && computedIndicators.rsi14?.length) {
+            const panes = chart.panes?.();
+            if (panes?.[0]) panes[0].setStretchFactor(3.1);
+            const rsiPane = chart.addPane();
+            rsiPane.setStretchFactor(1.0);
+            const rsiSeries = rsiPane.addSeries(LineSeries, {
+                color: '#a855f7',
+                lineWidth: 1.8,
+                priceLineVisible: false,
+                lastValueVisible: true,
+            });
+            rsiSeries.setData(computedIndicators.rsi14);
+            rsiSeries.createPriceLine({ price: 70, color: 'rgba(239, 68, 68, 0.45)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
+            rsiSeries.createPriceLine({ price: 30, color: 'rgba(16, 185, 129, 0.45)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
         }
 
         chart.timeScale().fitContent();
@@ -317,7 +537,6 @@ export default function StockChart({ symbol, height = 410 }) {
         });
         resizeObserver.observe(el);
 
-        // Initial projection sync
         requestAnimationFrame(bumpTick);
 
         return () => {
@@ -326,9 +545,9 @@ export default function StockChart({ symbol, height = 410 }) {
             seriesRef.current = null;
             chart.remove();
         };
-    }, [chartData, chartType, isLight, height]);
+    }, [chartData, chartType, isLight, effectiveHeight, enabledIndicators, computedIndicators]);
 
-    // Update pan interaction without rebuilding chart when switching drawing tools
+    // Update pan interaction cleanly when switching tools
     useEffect(() => {
         if (chartRef.current) {
             chartRef.current.applyOptions({
@@ -337,16 +556,17 @@ export default function StockChart({ symbol, height = 410 }) {
         }
     }, [activeTool]);
 
-    // Coordinate conversion helpers: Pixel (x, y) <-> Data (unixSec, price)
-    const pixelToPoint = useCallback((x, y) => {
+    // ── Coordinate Conversions: Pixel <-> (unixSec, price) ──────────────────
+    const pixelToPoint = useCallback((x, y, applyMagnet = false) => {
         const chart = chartRef.current;
         const series = seriesRef.current;
         const times = candleTimesRef.current;
+        const candles = candlesRef.current;
         if (!chart || !series || times.length === 0) return null;
 
-        const price = series.coordinateToPrice(y);
+        const rawPrice = series.coordinateToPrice(y);
         const logical = chart.timeScale().coordinateToLogical(x);
-        if (price == null || logical == null || isNaN(price) || isNaN(logical)) return null;
+        if (rawPrice == null || logical == null || isNaN(rawPrice) || isNaN(logical)) return null;
 
         const n = times.length;
         const step = barStepSecRef.current || 86400;
@@ -361,7 +581,36 @@ export default function StockChart({ symbol, height = 410 }) {
             unixSec = times[idx] + frac * (times[Math.min(n - 1, idx + 1)] - times[idx]);
         }
 
-        return { time: Math.round(unixSec), price: Number(price.toFixed(2)) };
+        let finalPrice = Number(rawPrice.toFixed(2));
+        let snapped = false;
+
+        // TradingView-style OHLC Magnet snap (only when close vertically to O/H/L/C of nearest bar)
+        if (applyMagnet) {
+            const nearestIdx = Math.max(0, Math.min(n - 1, Math.round(logical)));
+            if (Math.abs(logical - nearestIdx) < 1.2 && candles[nearestIdx]) {
+                const c = candles[nearestIdx];
+                const candidates = [c.high, c.low, c.open, c.close];
+                let bestDiffPx = 18; // max 18px vertical snap tolerance
+                let bestPrice = finalPrice;
+                for (const p of candidates) {
+                    const py = series.priceToCoordinate(p);
+                    if (py != null && !isNaN(py)) {
+                        const dPx = Math.abs(py - y);
+                        if (dPx < bestDiffPx) {
+                            bestDiffPx = dPx;
+                            bestPrice = p;
+                            snapped = true;
+                        }
+                    }
+                }
+                if (snapped) {
+                    finalPrice = Number(bestPrice.toFixed(2));
+                    unixSec = times[nearestIdx];
+                }
+            }
+        }
+
+        return { time: Math.round(unixSec), price: Math.max(0.05, finalPrice), snapped };
     }, []);
 
     const pointToPixel = useCallback((pt) => {
@@ -405,31 +654,92 @@ export default function StockChart({ symbol, height = 410 }) {
         return { x: e.clientX - rect.left, y: e.clientY - rect.top, width: rect.width, height: rect.height };
     };
 
+    // Apply Shift-key 0/45/90 deg constraint for trend lines
+    const applyAngleConstraint = (p1, p2, shiftKey) => {
+        if (!shiftKey || !p1 || !p2) return p2;
+        const c1 = pointToPixel(p1);
+        const c2 = pointToPixel(p2);
+        if (!c1 || !c2) return p2;
+        const dx = c2.x - c1.x;
+        const dy = c2.y - c1.y;
+        const absDx = Math.abs(dx);
+        const absDy = Math.abs(dy);
+        if (absDy < absDx * 0.35) {
+            return { ...p2, price: p1.price }; // flat horizontal
+        }
+        return p2;
+    };
+
+    // Estimate smart visible TP/SL spread so Long/Short position boxes fit any timeframe cleanly
+    const getVisiblePriceSpan = useCallback((fallbackPrice) => {
+        const series = seriesRef.current;
+        const paneH = chartRef.current?.paneSize?.(0)?.height || effectiveHeight - 28;
+        if (series && paneH > 40) {
+            const topP = series.coordinateToPrice(10);
+            const botP = series.coordinateToPrice(paneH - 10);
+            if (topP != null && botP != null && topP > botP) {
+                return topP - botP;
+            }
+        }
+        return fallbackPrice * 0.1;
+    }, [effectiveHeight]);
+
+    // ── Overlay Mouse Interactions (Create / Ghost / Click-or-Drag Draw) ─────
+    const finalizeTwoPointShape = useCallback((draft, endPt, toolUsed) => {
+        if (toolUsed === 'measure') {
+            setMeasureResult({ p1: draft.p1, p2: endPt });
+            setDraftDrawing(null);
+            return;
+        }
+        const finalized = { ...draft, p2: endPt };
+        setDrawings(prev => [...prev, finalized]);
+        setSelectedId(finalized.id);
+        setDraftDrawing(null);
+        if (!stayInTool) setActiveTool('pan');
+    }, [stayInTool]);
+
     const handleOverlayMouseDown = (e) => {
-        if (activeTool === 'pan') return;
+        if (activeTool === 'pan' || e.button !== 0) return;
         const coords = getLocalCoords(e);
         if (!coords) return;
-        const pt = pixelToPoint(coords.x, coords.y);
+        const useMag = e.ctrlKey || e.metaKey ? !magnetEnabled : magnetEnabled;
+        const pt = pixelToPoint(coords.x, coords.y, useMag);
         if (!pt) return;
 
-        const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const id = makeDrawingId();
+        const color = defaultColorForTool(activeTool);
 
-        if (activeTool === 'hline') {
-            setDrawings(prev => [...prev, { id, type: 'hline', price: pt.price }]);
+        if (activeTool === 'hline' || activeTool === 'hray') {
+            setDrawings(prev => [
+                ...prev,
+                {
+                    id,
+                    type: activeTool,
+                    price: pt.price,
+                    startTime: pt.time,
+                    color,
+                    dashed: activeTool === 'hline',
+                    width: 2,
+                },
+            ]);
             setSelectedId(id);
-            setActiveTool('pan');
+            if (!stayInTool) setActiveTool('pan');
             return;
         }
 
         if (activeTool === 'long' || activeTool === 'short') {
             const step = barStepSecRef.current || 86400;
-            const endTime = pt.time + step * 14;
+            const visibleSpan = getVisiblePriceSpan(pt.price);
+            const rewardDelta = Math.max(0.5, Number((visibleSpan * 0.16).toFixed(2)));
+            const riskDelta = Math.max(0.25, Number((visibleSpan * 0.08).toFixed(2)));
+            const endTime = pt.time + step * 16;
+
             const targetPrice = activeTool === 'long'
-                ? Number((pt.price * 1.04).toFixed(2))
-                : Number((pt.price * 0.96).toFixed(2));
+                ? Number((pt.price + rewardDelta).toFixed(2))
+                : Number(Math.max(0.1, pt.price - rewardDelta).toFixed(2));
             const stopPrice = activeTool === 'long'
-                ? Number((pt.price * 0.98).toFixed(2))
-                : Number((pt.price * 1.02).toFixed(2));
+                ? Number(Math.max(0.1, pt.price - riskDelta).toFixed(2))
+                : Number((pt.price + riskDelta).toFixed(2));
 
             setDrawings(prev => [
                 ...prev,
@@ -444,74 +754,171 @@ export default function StockChart({ symbol, height = 410 }) {
                 },
             ]);
             setSelectedId(id);
-            setActiveTool('pan');
+            if (!stayInTool) setActiveTool('pan');
             return;
         }
 
-        // Two-click drawing for Trend Line or Rectangle
+        // Hybrid Click-Move-Click OR Press-Drag-Release for line, ray, rect, fib, measure
         if (!draftDrawing) {
-            setDraftDrawing({ id, type: activeTool, p1: pt, p2: pt });
+            draftStartPxRef.current = { x: coords.x, y: coords.y };
+            setMeasureResult(null);
+            setDraftDrawing({ id, type: activeTool, p1: pt, p2: pt, color, dashed: false, width: 2 });
         } else {
-            const finalized = { ...draftDrawing, p2: pt };
-            setDrawings(prev => [...prev, finalized]);
-            setSelectedId(finalized.id);
-            setDraftDrawing(null);
-            setActiveTool('pan');
+            const endPt = activeTool === 'line' || activeTool === 'ray'
+                ? applyAngleConstraint(draftDrawing.p1, pt, e.shiftKey)
+                : pt;
+            finalizeTwoPointShape(draftDrawing, endPt, activeTool);
+            draftStartPxRef.current = null;
         }
     };
 
     const handleOverlayMouseMove = (e) => {
-        if (!draftDrawing) return;
+        if (activeTool === 'pan') {
+            if (cursorPreview) setCursorPreview(null);
+            return;
+        }
         const coords = getLocalCoords(e);
         if (!coords) return;
-        const pt = pixelToPoint(coords.x, coords.y);
-        if (pt) {
-            setDraftDrawing(prev => (prev ? { ...prev, p2: pt } : null));
+        const useMag = e.ctrlKey || e.metaKey ? !magnetEnabled : magnetEnabled;
+        const pt = pixelToPoint(coords.x, coords.y, useMag);
+        if (!pt) return;
+
+        const snapPx = pointToPixel(pt);
+        setCursorPreview({
+            pt,
+            snapped: pt.snapped,
+            x: snapPx ? snapPx.x : coords.x,
+            y: snapPx ? snapPx.y : coords.y,
+        });
+
+        if (draftDrawing) {
+            const endPt = activeTool === 'line' || activeTool === 'ray'
+                ? applyAngleConstraint(draftDrawing.p1, pt, e.shiftKey)
+                : pt;
+            setDraftDrawing(prev => (prev ? { ...prev, p2: endPt } : null));
         }
     };
 
-    // Handle dragging handles on existing drawings in Select/Pan mode
-    const startHandleDrag = (e, drawingId, handleKey) => {
+    const handleOverlayMouseUp = (e) => {
+        if (!draftDrawing || !draftStartPxRef.current) return;
+        const coords = getLocalCoords(e);
+        if (!coords) return;
+        const dist = Math.hypot(coords.x - draftStartPxRef.current.x, coords.y - draftStartPxRef.current.y);
+        // If user intentionally press-dragged > 10px, finish drawing cleanly on release!
+        if (dist > 10) {
+            const useMag = e.ctrlKey || e.metaKey ? !magnetEnabled : magnetEnabled;
+            const pt = pixelToPoint(coords.x, coords.y, useMag);
+            if (pt) {
+                const endPt = activeTool === 'line' || activeTool === 'ray'
+                    ? applyAngleConstraint(draftDrawing.p1, pt, e.shiftKey)
+                    : pt;
+                finalizeTwoPointShape(draftDrawing, endPt, activeTool);
+            }
+            draftStartPxRef.current = null;
+        }
+    };
+
+    // ── Direct Dragging of Existing Shapes & Handles (No Two-Click Friction!) ─
+    const startShapeDrag = (e, drawing, handleKey) => {
         e.stopPropagation();
         e.preventDefault();
-        setSelectedId(drawingId);
-        dragStateRef.current = { drawingId, handleKey };
+        setSelectedId(drawing.id);
+
+        const coords = getLocalCoords(e);
+        if (!coords) return;
+        const startPt = pixelToPoint(coords.x, coords.y, false);
+        if (!startPt) return;
+
+        // Lock chart panning immediately so dragging NEVER scrolls the chart
+        if (chartRef.current) {
+            chartRef.current.applyOptions({ handleScroll: { mouseWheel: true, pressedMouseMove: false } });
+        }
+
+        dragStateRef.current = {
+            drawingId: drawing.id,
+            handleKey,
+            startPt,
+            orig: JSON.parse(JSON.stringify(drawing)),
+        };
 
         const onMove = (moveEvt) => {
-            if (!dragStateRef.current) return;
-            const coords = getLocalCoords(moveEvt);
-            if (!coords) return;
-            const pt = pixelToPoint(coords.x, coords.y);
+            const st = dragStateRef.current;
+            if (!st) return;
+            const c = getLocalCoords(moveEvt);
+            if (!c) return;
+            const useMag = moveEvt.ctrlKey || moveEvt.metaKey ? !magnetEnabled : (magnetEnabled && handleKey !== 'move');
+            const pt = pixelToPoint(c.x, c.y, useMag);
             if (!pt) return;
 
+            const dTime = pt.time - st.startPt.time;
+            const dPrice = pt.price - st.startPt.price;
+            const orig = st.orig;
+
             setDrawings(prev => prev.map(d => {
-                if (d.id !== drawingId) return d;
+                if (d.id !== st.drawingId) return d;
+
                 if (d.type === 'hline') {
                     return { ...d, price: pt.price };
                 }
-                if (d.type === 'line' || d.type === 'rect') {
-                    return { ...d, [handleKey]: pt };
+                if (d.type === 'hray') {
+                    if (st.handleKey === 'start') {
+                        return { ...d, startTime: pt.time, price: pt.price };
+                    }
+                    return { ...d, price: pt.price };
                 }
-                if (d.type === 'long' || d.type === 'short') {
-                    if (handleKey === 'entry') {
-                        const delta = pt.price - d.entry;
+
+                if (d.type === 'line' || d.type === 'ray' || d.type === 'rect' || d.type === 'fib') {
+                    if (st.handleKey === 'move') {
                         return {
                             ...d,
-                            startTime: pt.time,
-                            entry: pt.price,
-                            target: Number((d.target + delta).toFixed(2)),
-                            stop: Number((d.stop + delta).toFixed(2)),
+                            p1: { time: Math.round(orig.p1.time + dTime), price: Number(Math.max(0.05, orig.p1.price + dPrice).toFixed(2)) },
+                            p2: { time: Math.round(orig.p2.time + dTime), price: Number(Math.max(0.05, orig.p2.price + dPrice).toFixed(2)) },
                         };
                     }
-                    if (handleKey === 'target') {
+                    if (st.handleKey === 'p1' || st.handleKey === 'p2') {
+                        const anchor = st.handleKey === 'p1' ? orig.p2 : orig.p1;
+                        const updatedPt = (d.type === 'line' || d.type === 'ray') && moveEvt.shiftKey
+                            ? { ...pt, price: anchor.price }
+                            : pt;
+                        return { ...d, [st.handleKey]: updatedPt };
+                    }
+                    // Rectangle extra diagonal corners
+                    if (st.handleKey === 'p1x_p2y') {
+                        return {
+                            ...d,
+                            p1: { ...d.p1, time: pt.time },
+                            p2: { ...d.p2, price: pt.price },
+                        };
+                    }
+                    if (st.handleKey === 'p2x_p1y') {
+                        return {
+                            ...d,
+                            p2: { ...d.p2, time: pt.time },
+                            p1: { ...d.p1, price: pt.price },
+                        };
+                    }
+                }
+
+                if (d.type === 'long' || d.type === 'short') {
+                    if (st.handleKey === 'move' || st.handleKey === 'entry') {
+                        return {
+                            ...d,
+                            startTime: Math.round(orig.startTime + dTime),
+                            endTime: Math.round(orig.endTime + dTime),
+                            entry: Number(Math.max(0.05, orig.entry + dPrice).toFixed(2)),
+                            target: Number(Math.max(0.05, orig.target + dPrice).toFixed(2)),
+                            stop: Number(Math.max(0.05, orig.stop + dPrice).toFixed(2)),
+                        };
+                    }
+                    if (st.handleKey === 'target') {
                         const clamped = d.type === 'long' ? Math.max(pt.price, d.entry + 0.05) : Math.min(pt.price, d.entry - 0.05);
                         return { ...d, target: Number(clamped.toFixed(2)) };
                     }
-                    if (handleKey === 'stop') {
+                    if (st.handleKey === 'stop') {
                         const clamped = d.type === 'long' ? Math.min(pt.price, d.entry - 0.05) : Math.max(pt.price, d.entry + 0.05);
                         return { ...d, stop: Number(clamped.toFixed(2)) };
                     }
-                    if (handleKey === 'endTime') {
+                    if (st.handleKey === 'endTime') {
                         const minEnd = d.startTime + (barStepSecRef.current || 86400) * 2;
                         return { ...d, endTime: Math.max(pt.time, minEnd) };
                     }
@@ -522,6 +929,11 @@ export default function StockChart({ symbol, height = 410 }) {
 
         const onUp = () => {
             dragStateRef.current = null;
+            if (chartRef.current) {
+                chartRef.current.applyOptions({
+                    handleScroll: { mouseWheel: true, pressedMouseMove: activeTool === 'pan' },
+                });
+            }
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
         };
@@ -530,37 +942,150 @@ export default function StockChart({ symbol, height = 410 }) {
         window.addEventListener('mouseup', onUp);
     };
 
+    // Update properties on currently selected shape
+    const selectedShape = drawings.find(d => d.id === selectedId) || null;
+    const updateSelectedShape = (patch) => {
+        if (!selectedId) return;
+        setDrawings(prev => prev.map(d => (d.id === selectedId ? { ...d, ...patch } : d)));
+    };
+    const cloneSelectedShape = () => {
+        if (!selectedShape) return;
+        const step = barStepSecRef.current || 86400;
+        const copy = JSON.parse(JSON.stringify(selectedShape));
+        copy.id = makeDrawingId();
+        if (copy.type === 'hline') copy.price = Number((copy.price * 1.01).toFixed(2));
+        else if (copy.type === 'hray') { copy.price = Number((copy.price * 1.01).toFixed(2)); copy.startTime += step * 2; }
+        else if (copy.p1 && copy.p2) {
+            copy.p1 = { time: copy.p1.time + step * 3, price: copy.p1.price };
+            copy.p2 = { time: copy.p2.time + step * 3, price: copy.p2.price };
+        } else if (copy.type === 'long' || copy.type === 'short') {
+            copy.startTime += step * 4;
+            copy.endTime += step * 4;
+        }
+        setDrawings(prev => [...prev, copy]);
+        setSelectedId(copy.id);
+    };
+
     const allShapes = draftDrawing ? [...drawings, draftDrawing] : drawings;
     const svgWidth = containerRef.current?.clientWidth || 800;
-    const svgHeight = height;
+    const pane0Height = chartRef.current?.paneSize?.(0)?.height;
+    const overlayHeight = pane0Height && pane0Height > 40 ? pane0Height : Math.max(120, effectiveHeight - 28);
     const measuredTimeScaleWidth = chartRef.current?.timeScale?.()?.width?.();
-    const plotWidth = measuredTimeScaleWidth > 0 ? measuredTimeScaleWidth : Math.max(200, svgWidth - 65);
+    const plotWidth = measuredTimeScaleWidth > 0 ? measuredTimeScaleWidth : Math.max(200, svgWidth - 70);
 
     const latest = hoverPoint || (chartData?.candles?.length ? chartData.candles[chartData.candles.length - 1] : null);
     const isPos = (chartData?.periodChange ?? 0) >= 0;
+    const activeIndicatorCount = Object.values(enabledIndicators).filter(Boolean).length;
+
+    // Measurement helper
+    const measureStats = useMemo(() => {
+        const m = activeTool === 'measure' && draftDrawing
+            ? { p1: draftDrawing.p1, p2: draftDrawing.p2 }
+            : measureResult;
+        if (!m || !m.p1 || !m.p2) return null;
+        const c1 = pointToPixel(m.p1);
+        const c2 = pointToPixel(m.p2);
+        if (!c1 || !c2) return null;
+        const delta = m.p2.price - m.p1.price;
+        const pct = m.p1.price > 0 ? (delta / m.p1.price) * 100 : 0;
+        const step = barStepSecRef.current || 86400;
+        const bars = Math.max(1, Math.round(Math.abs(m.p2.time - m.p1.time) / step));
+        return { c1, c2, delta, pct, bars };
+    }, [activeTool, draftDrawing, measureResult, pointToPixel]);
+
+    // Helper for computing ray end coordinates extended cleanly to plotWidth
+    const getRayEnd = (c1, c2, extendRight) => {
+        if (!extendRight) return c2;
+        const dx = c2.x - c1.x;
+        const dy = c2.y - c1.y;
+        if (Math.abs(dx) < 0.5) return c2;
+        const t = dx > 0 ? (plotWidth - c1.x) / dx : (-c1.x) / dx;
+        if (t <= 1) return c2;
+        return { x: c1.x + dx * t, y: c1.y + dy * t };
+    };
+
+    const renderToolButtons = (vertical) => (
+        <>
+            {TOOLS.map(tool => {
+                const Icon = tool.icon;
+                const active = activeTool === tool.id;
+                const accent = tool.id === 'long' ? '#10b981' : tool.id === 'short' ? '#ef4444' : 'var(--color-gold)';
+                return (
+                    <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => {
+                            setDraftDrawing(null);
+                            if (tool.id !== 'measure') setMeasureResult(null);
+                            setActiveTool(tool.id);
+                        }}
+                        title={`${tool.label}${tool.shortcut ? ` (${tool.shortcut})` : ''}`}
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: vertical ? 'center' : 'flex-start',
+                            gap: '5px',
+                            width: vertical ? '32px' : 'auto',
+                            height: vertical ? '32px' : 'auto',
+                            padding: vertical ? '0' : '4px 8px',
+                            borderRadius: '7px',
+                            border: active ? `1px solid ${accent}` : '1px solid transparent',
+                            background: active ? `${accent}24` : 'transparent',
+                            color: active ? accent : 'var(--color-text-dim)',
+                            fontSize: '0.73rem',
+                            fontWeight: active ? 700 : 500,
+                            cursor: 'pointer',
+                            transition: 'all 0.14s ease',
+                            flexShrink: 0,
+                        }}
+                    >
+                        <Icon size={vertical ? 15 : 13} />
+                        {!vertical && <span>{tool.label}</span>}
+                    </button>
+                );
+            })}
+        </>
+    );
 
     return (
-        <div className="card" style={{ padding: 'var(--space-lg)' }}>
-            {/* Top Bar: Timeframes (6 requested) + Price Stats + Chart Style */}
+        <div
+            className="card"
+            style={{
+                padding: isExpanded ? '1rem 1.25rem' : 'var(--space-lg)',
+                ...(isExpanded ? {
+                    position: 'fixed',
+                    inset: '14px',
+                    zIndex: 9990,
+                    overflowY: 'auto',
+                    boxShadow: '0 24px 64px rgba(0,0,0,0.75)',
+                } : {}),
+            }}
+        >
+            {/* ── Top TradingView Header Strip ─────────────────────────────── */}
             <div style={{
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
                 flexWrap: 'wrap',
-                gap: '0.85rem',
+                gap: '0.75rem',
                 marginBottom: '0.75rem',
             }}>
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-dim)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                            <Activity size={14} color="var(--color-gold)" /> Interactive Chart ({TIMEFRAMES.find(t => t.key === timeframe)?.label})
+                        <span style={{
+                            fontSize: '0.82rem', fontWeight: 800, textTransform: 'uppercase',
+                            letterSpacing: '0.04em', color: 'var(--color-text)',
+                            display: 'inline-flex', alignItems: 'center', gap: '6px'
+                        }}>
+                            <Activity size={15} color="var(--color-gold)" />
+                            {String(symbol || '').toUpperCase()} · {TIMEFRAMES.find(t => t.key === timeframe)?.label}
                         </span>
                         {chartData && (
                             <span style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '4px',
-                                fontSize: '0.78rem',
+                                fontSize: '0.77rem',
                                 fontWeight: 700,
                                 padding: '2px 8px',
                                 borderRadius: '6px',
@@ -577,35 +1102,40 @@ export default function StockChart({ symbol, height = 410 }) {
                         <div style={{
                             display: 'flex',
                             flexWrap: 'wrap',
-                            gap: '0.75rem',
-                            marginTop: '0.4rem',
-                            fontSize: '0.76rem',
+                            gap: '0.7rem',
+                            marginTop: '0.35rem',
+                            fontSize: '0.75rem',
                             color: 'var(--color-text-dim)',
+                            alignItems: 'center',
                         }}>
                             {hoverPoint ? (
                                 <>
                                     <span style={{ color: 'var(--color-gold)', fontWeight: 600 }}>
                                         {formatCrosshairTime(hoverPoint.time, chartData.intraday)}
                                     </span>
-                                    <span>O: <strong style={{ color: 'var(--color-text)' }}>₹{hoverPoint.open}</strong></span>
-                                    <span>H: <strong style={{ color: '#10b981' }}>₹{hoverPoint.high}</strong></span>
-                                    <span>L: <strong style={{ color: '#ef4444' }}>₹{hoverPoint.low}</strong></span>
-                                    <span>C: <strong style={{ color: 'var(--color-text)' }}>₹{hoverPoint.close}</strong></span>
-                                    {hoverPoint.volume > 0 && <span>Vol: <strong style={{ color: 'var(--color-text)' }}>{formatVolume(hoverPoint.volume)}</strong></span>}
+                                    <span>O <strong style={{ color: 'var(--color-text)' }}>₹{hoverPoint.open}</strong></span>
+                                    <span>H <strong style={{ color: '#10b981' }}>₹{hoverPoint.high}</strong></span>
+                                    <span>L <strong style={{ color: '#ef4444' }}>₹{hoverPoint.low}</strong></span>
+                                    <span>C <strong style={{ color: 'var(--color-text)' }}>₹{hoverPoint.close}</strong></span>
+                                    {hoverPoint.volume > 0 && <span>Vol <strong style={{ color: 'var(--color-text)' }}>{formatVolume(hoverPoint.volume)}</strong></span>}
                                 </>
                             ) : (
                                 <>
-                                    <span>High: <strong style={{ color: '#10b981' }}>₹{Number(chartData.periodHigh).toLocaleString('en-IN')}</strong></span>
-                                    <span>Low: <strong style={{ color: '#ef4444' }}>₹{Number(chartData.periodLow).toLocaleString('en-IN')}</strong></span>
-                                    <span>{activeTool === 'pan' ? 'Drag to pan · Scroll to zoom · Pick a tool below to draw' : 'Click on chart to place drawing (Esc to cancel)'}</span>
+                                    <span>H <strong style={{ color: '#10b981' }}>₹{Number(chartData.periodHigh).toLocaleString('en-IN')}</strong></span>
+                                    <span>L <strong style={{ color: '#ef4444' }}>₹{Number(chartData.periodLow).toLocaleString('en-IN')}</strong></span>
+                                    <span style={{ opacity: 0.85 }}>
+                                        {activeTool === 'pan'
+                                            ? 'Drag to pan · Click & drag any drawing directly'
+                                            : 'Click or click-drag to draw (Hold Shift for straight line · Esc cancels)'}
+                                    </span>
                                 </>
                             )}
                         </div>
                     )}
                 </div>
 
-                {/* 6 Timeframes + Candle/Area Toggle */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {/* Right Controls: 6 Timeframes + Candles/Area + Indicators + Expand */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                     <div style={{
                         display: 'inline-flex',
                         background: 'var(--color-surface-alt)',
@@ -613,7 +1143,6 @@ export default function StockChart({ symbol, height = 410 }) {
                         borderRadius: '8px',
                         padding: '2px',
                         gap: '2px',
-                        flexWrap: 'wrap',
                     }}>
                         {TIMEFRAMES.map(tf => (
                             <button
@@ -621,7 +1150,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                 type="button"
                                 onClick={() => setTimeframe(tf.key)}
                                 style={{
-                                    padding: '4px 9px',
+                                    padding: '4px 8px',
                                     borderRadius: '6px',
                                     border: 'none',
                                     fontSize: '0.74rem',
@@ -648,17 +1177,11 @@ export default function StockChart({ symbol, height = 410 }) {
                         <button
                             type="button"
                             onClick={() => setChartType('candles')}
-                            title="OHLC Candlestick Chart"
+                            title="OHLC Candlesticks"
                             style={{
-                                padding: '4px 9px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                fontSize: '0.74rem',
-                                fontWeight: chartType === 'candles' ? 700 : 500,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
+                                padding: '4px 8px', borderRadius: '6px', border: 'none', fontSize: '0.73rem',
+                                fontWeight: chartType === 'candles' ? 700 : 500, cursor: 'pointer',
+                                display: 'inline-flex', alignItems: 'center', gap: '4px',
                                 background: chartType === 'candles' ? 'rgba(212, 175, 55, 0.18)' : 'transparent',
                                 color: chartType === 'candles' ? 'var(--color-gold)' : 'var(--color-text-dim)',
                             }}
@@ -668,17 +1191,11 @@ export default function StockChart({ symbol, height = 410 }) {
                         <button
                             type="button"
                             onClick={() => setChartType('area')}
-                            title="Line / Area Chart"
+                            title="Area / Line"
                             style={{
-                                padding: '4px 9px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                fontSize: '0.74rem',
-                                fontWeight: chartType === 'area' ? 700 : 500,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
+                                padding: '4px 8px', borderRadius: '6px', border: 'none', fontSize: '0.73rem',
+                                fontWeight: chartType === 'area' ? 700 : 500, cursor: 'pointer',
+                                display: 'inline-flex', alignItems: 'center', gap: '4px',
                                 background: chartType === 'area' ? 'rgba(212, 175, 55, 0.18)' : 'transparent',
                                 color: chartType === 'area' ? 'var(--color-gold)' : 'var(--color-text-dim)',
                             }}
@@ -686,383 +1203,802 @@ export default function StockChart({ symbol, height = 410 }) {
                             <Activity size={12} /> Area
                         </button>
                     </div>
-                </div>
-            </div>
 
-            {/* Drawing Tools Toolbar */}
-            <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '0.5rem',
-                padding: '0.45rem 0.6rem',
-                marginBottom: '0.75rem',
-                background: 'var(--color-surface-alt)',
-                border: '1px solid var(--color-border)',
-                borderRadius: '8px',
-            }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
-                    {TOOLS.map(tool => {
-                        const Icon = tool.icon;
-                        const active = activeTool === tool.id;
-                        const accentColor = tool.id === 'long' ? '#10b981' : tool.id === 'short' ? '#ef4444' : 'var(--color-gold)';
-                        return (
-                            <button
-                                key={tool.id}
-                                type="button"
-                                onClick={() => {
-                                    setDraftDrawing(null);
-                                    setActiveTool(tool.id);
-                                }}
-                                style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '5px',
-                                    padding: '4px 9px',
-                                    borderRadius: '6px',
-                                    border: active ? `1px solid ${accentColor}` : '1px solid transparent',
-                                    background: active ? `${accentColor}22` : 'transparent',
-                                    color: active ? accentColor : 'var(--color-text-dim)',
-                                    fontSize: '0.74rem',
-                                    fontWeight: active ? 700 : 500,
-                                    cursor: 'pointer',
-                                    transition: 'all 0.15s',
-                                }}
-                            >
-                                <Icon size={13} />
-                                <span>{tool.label}</span>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                {/* Drawing Management Controls */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    {selectedId && (
+                    {/* Technical Indicators Popover */}
+                    <div style={{ position: 'relative' }} ref={indicatorMenuRef}>
                         <button
                             type="button"
-                            onClick={() => {
-                                setDrawings(prev => prev.filter(d => d.id !== selectedId));
-                                setSelectedId(null);
-                            }}
-                            title="Delete selected drawing"
+                            onClick={() => setShowIndicatorMenu(p => !p)}
                             style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                padding: '4px 8px',
-                                borderRadius: '6px',
-                                border: '1px solid rgba(239, 68, 68, 0.35)',
-                                background: 'rgba(239, 68, 68, 0.12)',
-                                color: '#f87171',
+                                padding: '5px 9px',
+                                borderRadius: '8px',
+                                border: activeIndicatorCount > 0 ? '1px solid var(--color-gold)' : '1px solid var(--color-border)',
+                                background: activeIndicatorCount > 0 ? 'rgba(212, 175, 55, 0.12)' : 'var(--color-surface-alt)',
+                                color: activeIndicatorCount > 0 ? 'var(--color-gold)' : 'var(--color-text-dim)',
                                 fontSize: '0.73rem',
                                 fontWeight: 600,
                                 cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
                             }}
                         >
-                            <Trash2 size={12} /> Delete
+                            <SlidersHorizontal size={12} />
+                            <span>Indicators{activeIndicatorCount > 0 ? ` (${activeIndicatorCount})` : ''}</span>
                         </button>
-                    )}
-                    {drawings.length > 0 && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setDrawings(prev => prev.slice(0, -1));
-                                    setSelectedId(null);
-                                }}
-                                title="Undo last drawing"
-                                style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    padding: '4px 8px',
-                                    borderRadius: '6px',
-                                    border: '1px solid var(--color-border)',
-                                    background: 'transparent',
-                                    color: 'var(--color-text-dim)',
-                                    fontSize: '0.73rem',
-                                    cursor: 'pointer',
-                                }}
-                            >
-                                <Undo2 size={12} /> Undo
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setDrawings([]);
-                                    setSelectedId(null);
-                                    setDraftDrawing(null);
-                                }}
-                                title="Clear all drawings"
-                                style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    padding: '4px 8px',
-                                    borderRadius: '6px',
-                                    border: '1px solid var(--color-border)',
-                                    background: 'transparent',
-                                    color: 'var(--color-text-dim)',
-                                    fontSize: '0.73rem',
-                                    cursor: 'pointer',
-                                }}
-                            >
-                                <XCircle size={12} /> Clear ({drawings.length})
-                            </button>
-                        </>
-                    )}
+
+                        {showIndicatorMenu && (
+                            <div style={{
+                                position: 'absolute',
+                                right: 0,
+                                top: 'calc(100% + 6px)',
+                                width: '210px',
+                                background: 'var(--color-surface)',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: '10px',
+                                padding: '0.5rem',
+                                boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+                                zIndex: 50,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '4px',
+                            }}>
+                                <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-text-dim)', padding: '2px 6px 4px' }}>
+                                    Technical Indicators
+                                </div>
+                                {INDICATOR_DEFS.map(ind => {
+                                    const active = !!enabledIndicators[ind.key];
+                                    return (
+                                        <button
+                                            key={ind.key}
+                                            type="button"
+                                            onClick={() => setEnabledIndicators(prev => ({ ...prev, [ind.key]: !prev[ind.key] }))}
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                padding: '6px 8px',
+                                                borderRadius: '7px',
+                                                border: 'none',
+                                                background: active ? `${ind.color}1e` : 'transparent',
+                                                color: active ? 'var(--color-text)' : 'var(--color-text-muted)',
+                                                fontSize: '0.78rem',
+                                                fontWeight: active ? 700 : 500,
+                                                cursor: 'pointer',
+                                                textAlign: 'left',
+                                            }}
+                                        >
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                                                <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: ind.color }} />
+                                                {ind.label}
+                                            </span>
+                                            <span style={{ fontSize: '0.7rem', color: active ? ind.color : 'var(--color-text-dim)' }}>
+                                                {active ? 'ON' : 'OFF'}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setIsExpanded(p => !p)}
+                        title={isExpanded ? 'Exit Fullscreen (Esc)' : 'Expand Chart'}
+                        style={{
+                            padding: '5px 7px',
+                            borderRadius: '8px',
+                            border: '1px solid var(--color-border)',
+                            background: 'var(--color-surface-alt)',
+                            color: 'var(--color-text-dim)',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                        }}
+                    >
+                        {isExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                    </button>
                 </div>
             </div>
 
-            {/* Chart Viewport + Synchronized SVG Drawing Layer */}
-            {loading ? (
+            {/* ── Selected Drawing Inspector Strip / Quick Actions ─────────── */}
+            {(selectedShape || !useLeftRail || drawings.length > 0) && (
                 <div style={{
-                    height: `${height}px`,
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.45rem',
+                    padding: '0.38rem 0.55rem',
+                    marginBottom: '0.6rem',
                     background: 'var(--color-surface-alt)',
-                    borderRadius: '10px',
-                    color: 'var(--color-text-dim)',
-                    fontSize: '0.85rem',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: '8px',
+                    fontSize: '0.73rem',
                 }}>
-                    Loading {symbol} ({TIMEFRAMES.find(t => t.key === timeframe)?.label}) candles...
-                </div>
-            ) : error ? (
-                <div style={{
-                    height: '240px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: 'var(--color-surface-alt)',
-                    borderRadius: '10px',
-                    color: 'var(--color-text-dim)',
-                    fontSize: '0.84rem',
-                }}>
-                    {error}
-                </div>
-            ) : (
-                <div style={{ position: 'relative', width: '100%', height: `${height}px`, userSelect: 'none' }}>
-                    <div ref={containerRef} style={{ width: '100%', height: `${height}px`, position: 'relative' }} />
+                    {!useLeftRail ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexWrap: 'wrap' }}>
+                            {renderToolButtons(false)}
+                        </div>
+                    ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            {selectedShape ? (
+                                <>
+                                    <span style={{ fontWeight: 700, color: 'var(--color-gold)', textTransform: 'uppercase', fontSize: '0.69rem' }}>
+                                        {TOOLS.find(t => t.id === selectedShape.type)?.label || selectedShape.type}
+                                    </span>
 
-                    {/* SVG Drawings Overlay */}
-                    <svg
-                        width={plotWidth}
-                        height={svgHeight - 28}
-                        onMouseDown={handleOverlayMouseDown}
-                        onMouseMove={handleOverlayMouseMove}
-                        style={{
-                            position: 'absolute',
-                            top: 0,
-                            left: 0,
-                            pointerEvents: activeTool === 'pan' ? 'none' : 'all',
-                            cursor: activeTool === 'pan' ? 'default' : 'crosshair',
-                            zIndex: 10,
-                            overflow: 'hidden',
-                        }}
-                    >
-                        {allShapes.map((d) => {
-                            const isSelected = selectedId === d.id;
+                                    {selectedShape.type !== 'long' && selectedShape.type !== 'short' && (
+                                        <>
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '4px', borderLeft: '1px solid var(--color-border)' }}>
+                                                {DRAWING_COLORS.map(c => (
+                                                    <button
+                                                        key={c.value}
+                                                        type="button"
+                                                        onClick={() => updateSelectedShape({ color: c.value })}
+                                                        title={c.name}
+                                                        style={{
+                                                            width: '14px',
+                                                            height: '14px',
+                                                            borderRadius: '50%',
+                                                            background: c.value,
+                                                            border: (selectedShape.color || defaultColorForTool(selectedShape.type)) === c.value ? '2px solid #ffffff' : '1px solid rgba(0,0,0,0.4)',
+                                                            cursor: 'pointer',
+                                                            padding: 0,
+                                                        }}
+                                                    />
+                                                ))}
+                                            </div>
 
-                            if (d.type === 'hline') {
-                                const pt = pointToPixel({ time: candleTimesRef.current[0] || 0, price: d.price });
-                                if (!pt) return null;
-                                return (
-                                    <g key={d.id} style={{ pointerEvents: 'all', cursor: 'ns-resize' }}>
-                                        <line
-                                            x1={0}
-                                            y1={pt.y}
-                                            x2={plotWidth}
-                                            y2={pt.y}
-                                            stroke={isSelected ? '#ffffff' : '#38bdf8'}
-                                            strokeWidth={isSelected ? 2.5 : 1.75}
-                                            strokeDasharray="6 4"
-                                            onMouseDown={(e) => startHandleDrag(e, d.id, 'price')}
-                                        />
-                                        <rect
-                                            x={8}
-                                            y={pt.y - 11}
-                                            width={78}
-                                            height={20}
-                                            rx={4}
-                                            fill="#0f172a"
-                                            stroke="#38bdf8"
-                                            strokeWidth={1}
-                                            onMouseDown={(e) => startHandleDrag(e, d.id, 'price')}
-                                        />
-                                        <text
-                                            x={47}
-                                            y={pt.y + 3}
-                                            textAnchor="middle"
-                                            fill="#38bdf8"
-                                            fontSize={10}
-                                            fontWeight={700}
-                                            onMouseDown={(e) => startHandleDrag(e, d.id, 'price')}
-                                        >
-                                            ₹{Number(d.price).toLocaleString('en-IN')}
-                                        </text>
-                                    </g>
-                                );
-                            }
+                                            {(selectedShape.type === 'line' || selectedShape.type === 'ray' || selectedShape.type === 'hline' || selectedShape.type === 'hray') && (
+                                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => updateSelectedShape({ dashed: !selectedShape.dashed })}
+                                                        style={{
+                                                            padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
+                                                            border: '1px solid var(--color-border)',
+                                                            background: selectedShape.dashed ? 'rgba(212,175,55,0.16)' : 'transparent',
+                                                            color: selectedShape.dashed ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                            fontSize: '0.7rem', fontWeight: 600,
+                                                        }}
+                                                    >
+                                                        {selectedShape.dashed ? 'Dashed' : 'Solid'}
+                                                    </button>
+                                                    {[1.5, 2.2, 3.2].map((w, idx) => (
+                                                        <button
+                                                            key={w}
+                                                            type="button"
+                                                            onClick={() => updateSelectedShape({ width: w })}
+                                                            style={{
+                                                                padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
+                                                                border: '1px solid var(--color-border)',
+                                                                background: (selectedShape.width || 2.2) === w ? 'rgba(212,175,55,0.16)' : 'transparent',
+                                                                color: (selectedShape.width || 2.2) === w ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                                fontSize: '0.7rem', fontWeight: 600,
+                                                            }}
+                                                        >
+                                                            {idx + 1}px
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
 
-                            if (d.type === 'line') {
-                                const c1 = pointToPixel(d.p1);
-                                const c2 = pointToPixel(d.p2);
-                                if (!c1 || !c2) return null;
-                                return (
-                                    <g key={d.id} style={{ pointerEvents: 'all' }}>
-                                        <line
-                                            x1={c1.x}
-                                            y1={c1.y}
-                                            x2={c2.x}
-                                            y2={c2.y}
-                                            stroke="transparent"
-                                            strokeWidth={12}
-                                            style={{ cursor: 'pointer' }}
-                                            onMouseDown={(e) => { e.stopPropagation(); setSelectedId(d.id); }}
-                                        />
-                                        <line
-                                            x1={c1.x}
-                                            y1={c1.y}
-                                            x2={c2.x}
-                                            y2={c2.y}
-                                            stroke={isSelected ? '#ffffff' : '#f59e0b'}
-                                            strokeWidth={2.2}
-                                            onMouseDown={(e) => { e.stopPropagation(); setSelectedId(d.id); }}
-                                        />
-                                        {isSelected && (
-                                            <>
-                                                <circle cx={c1.x} cy={c1.y} r={5.5} fill="#f59e0b" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'p1')} />
-                                                <circle cx={c2.x} cy={c2.y} r={5.5} fill="#f59e0b" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'p2')} />
-                                            </>
-                                        )}
-                                    </g>
-                                );
-                            }
+                                    {(selectedShape.type === 'long' || selectedShape.type === 'short') && (
+                                        <span style={{ color: 'var(--color-text-muted)', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
+                                            Entry <strong>{formatPrice(selectedShape.entry)}</strong> · Target <strong style={{ color: '#34d399' }}>{formatPrice(selectedShape.target)}</strong> · SL <strong style={{ color: '#f87171' }}>{formatPrice(selectedShape.stop)}</strong>
+                                        </span>
+                                    )}
+                                </>
+                            ) : (
+                                <span style={{ color: 'var(--color-text-dim)' }}>
+                                    {drawings.length} saved drawing{drawings.length === 1 ? '' : 's'} · Click any line or position to style or drag
+                                </span>
+                            )}
+                        </div>
+                    )}
 
-                            if (d.type === 'rect') {
-                                const c1 = pointToPixel(d.p1);
-                                const c2 = pointToPixel(d.p2);
-                                if (!c1 || !c2) return null;
-                                const x = Math.min(c1.x, c2.x);
-                                const y = Math.min(c1.y, c2.y);
-                                const w = Math.max(4, Math.abs(c2.x - c1.x));
-                                const h = Math.max(4, Math.abs(c2.y - c1.y));
-                                return (
-                                    <g key={d.id} style={{ pointerEvents: 'all' }}>
-                                        <rect
-                                            x={x}
-                                            y={y}
-                                            width={w}
-                                            height={h}
-                                            fill="rgba(56, 189, 248, 0.16)"
-                                            stroke={isSelected ? '#ffffff' : '#38bdf8'}
-                                            strokeWidth={isSelected ? 2 : 1.5}
-                                            style={{ cursor: 'pointer' }}
-                                            onMouseDown={(e) => { e.stopPropagation(); setSelectedId(d.id); }}
-                                        />
-                                        {isSelected && (
-                                            <>
-                                                <circle cx={c1.x} cy={c1.y} r={5.5} fill="#38bdf8" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'p1')} />
-                                                <circle cx={c2.x} cy={c2.y} r={5.5} fill="#38bdf8" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'p2')} />
-                                            </>
-                                        )}
-                                    </g>
-                                );
-                            }
+                    {/* Common Utility Actions */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginLeft: 'auto' }}>
+                        <button
+                            type="button"
+                            onClick={() => setMagnetEnabled(p => !p)}
+                            title="OHLC Magnet Snap (Hold Ctrl while dragging to toggle temporarily)"
+                            style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                borderRadius: '6px', cursor: 'pointer', fontSize: '0.71rem', fontWeight: 600,
+                                border: magnetEnabled ? '1px solid rgba(212,175,55,0.45)' : '1px solid var(--color-border)',
+                                background: magnetEnabled ? 'rgba(212,175,55,0.14)' : 'transparent',
+                                color: magnetEnabled ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                            }}
+                        >
+                            <Magnet size={12} /> Magnet
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setStayInTool(p => !p)}
+                            title="Keep active drawing tool selected for consecutive drawings"
+                            style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                borderRadius: '6px', cursor: 'pointer', fontSize: '0.71rem', fontWeight: 600,
+                                border: stayInTool ? '1px solid rgba(56,189,248,0.45)' : '1px solid var(--color-border)',
+                                background: stayInTool ? 'rgba(56,189,248,0.14)' : 'transparent',
+                                color: stayInTool ? '#38bdf8' : 'var(--color-text-dim)',
+                            }}
+                        >
+                            <Repeat size={12} /> Keep Tool
+                        </button>
 
-                            if (d.type === 'long' || d.type === 'short') {
-                                const pEntry = pointToPixel({ time: d.startTime, price: d.entry });
-                                const pEndTgt = pointToPixel({ time: d.endTime, price: d.target });
-                                const pStop = pointToPixel({ time: d.startTime, price: d.stop });
-                                if (!pEntry || !pEndTgt || !pStop) return null;
-
-                                const xLeft = Math.min(pEntry.x, pEndTgt.x);
-                                const boxW = Math.max(48, Math.abs(pEndTgt.x - pEntry.x));
-
-                                const profitY = Math.min(pEntry.y, pEndTgt.y);
-                                const profitH = Math.max(2, Math.abs(pEntry.y - pEndTgt.y));
-
-                                const lossY = Math.min(pEntry.y, pStop.y);
-                                const lossH = Math.max(2, Math.abs(pEntry.y - pStop.y));
-
-                                const rewardAmt = Math.abs(d.target - d.entry);
-                                const riskAmt = Math.abs(d.entry - d.stop);
-                                const rr = riskAmt > 0 ? (rewardAmt / riskAmt).toFixed(2) : '—';
-                                const tgtPct = d.entry > 0 ? ((rewardAmt / d.entry) * 100).toFixed(1) : '0.0';
-                                const slPct = d.entry > 0 ? ((riskAmt / d.entry) * 100).toFixed(1) : '0.0';
-
-                                return (
-                                    <g key={d.id} style={{ pointerEvents: 'all' }}>
-                                        {/* Profit Zone */}
-                                        <rect
-                                            x={xLeft}
-                                            y={profitY}
-                                            width={boxW}
-                                            height={profitH}
-                                            fill="rgba(16, 185, 129, 0.22)"
-                                            stroke="#10b981"
-                                            strokeWidth={isSelected ? 1.8 : 1}
-                                            onMouseDown={(e) => { e.stopPropagation(); setSelectedId(d.id); }}
-                                        />
-                                        {/* Stop-Loss Zone */}
-                                        <rect
-                                            x={xLeft}
-                                            y={lossY}
-                                            width={boxW}
-                                            height={lossH}
-                                            fill="rgba(239, 68, 68, 0.22)"
-                                            stroke="#ef4444"
-                                            strokeWidth={isSelected ? 1.8 : 1}
-                                            onMouseDown={(e) => { e.stopPropagation(); setSelectedId(d.id); }}
-                                        />
-                                        {/* Entry Divider */}
-                                        <line
-                                            x1={xLeft}
-                                            y1={pEntry.y}
-                                            x2={xLeft + boxW}
-                                            y2={pEntry.y}
-                                            stroke="#e2e8f0"
-                                            strokeWidth={1.6}
-                                            onMouseDown={(e) => { e.stopPropagation(); setSelectedId(d.id); }}
-                                        />
-
-                                        {/* Target Pill */}
-                                        <text x={xLeft + 6} y={d.type === 'long' ? profitY + 13 : profitY + profitH - 5} fill="#34d399" fontSize={10} fontWeight={700}>
-                                            Tgt ₹{d.target} (+{tgtPct}%)
-                                        </text>
-
-                                        {/* R:R Badge on Entry */}
-                                        <rect x={xLeft + 6} y={pEntry.y - 10} width={96} height={18} rx={4} fill="#0f172a" stroke="#d4af37" strokeWidth={1} />
-                                        <text x={xLeft + 54} y={pEntry.y + 3} textAnchor="middle" fill="#ffd700" fontSize={10} fontWeight={700}>
-                                            {d.type === 'long' ? 'LONG' : 'SHORT'} · 1:{rr}
-                                        </text>
-
-                                        {/* Stop Pill */}
-                                        <text x={xLeft + 6} y={d.type === 'long' ? lossY + lossH - 5 : lossY + 13} fill="#f87171" fontSize={10} fontWeight={700}>
-                                            SL ₹{d.stop} (-{slPct}%)
-                                        </text>
-
-                                        {/* Draggable Handles when Selected */}
-                                        {isSelected && (
-                                            <>
-                                                <circle cx={xLeft + boxW / 2} cy={pEndTgt.y} r={5.5} fill="#10b981" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'target')} />
-                                                <circle cx={xLeft + boxW / 2} cy={pStop.y} r={5.5} fill="#ef4444" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'stop')} />
-                                                <circle cx={xLeft} cy={pEntry.y} r={5.5} fill="#ffd700" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'entry')} />
-                                                <circle cx={xLeft + boxW} cy={pEntry.y} r={5.5} fill="#e2e8f0" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'ew-resize' }} onMouseDown={(e) => startHandleDrag(e, d.id, 'endTime')} />
-                                            </>
-                                        )}
-                                    </g>
-                                );
-                            }
-
-                            return null;
-                        })}
-                    </svg>
+                        {selectedShape && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={cloneSelectedShape}
+                                    title="Duplicate selected drawing"
+                                    style={{
+                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                        borderRadius: '6px', border: '1px solid var(--color-border)',
+                                        background: 'transparent', color: 'var(--color-text-dim)', cursor: 'pointer', fontSize: '0.71rem',
+                                    }}
+                                >
+                                    <Copy size={12} />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setDrawings(prev => prev.filter(d => d.id !== selectedId));
+                                        setSelectedId(null);
+                                    }}
+                                    title="Delete selected (Del)"
+                                    style={{
+                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                        borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.35)',
+                                        background: 'rgba(239, 68, 68, 0.12)', color: '#f87171',
+                                        fontSize: '0.71rem', fontWeight: 600, cursor: 'pointer',
+                                    }}
+                                >
+                                    <Trash2 size={12} /> Delete
+                                </button>
+                            </>
+                        )}
+                        {drawings.length > 0 && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => { setDrawings(prev => prev.slice(0, -1)); setSelectedId(null); }}
+                                    title="Undo (Ctrl+Z)"
+                                    style={{
+                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                        borderRadius: '6px', border: '1px solid var(--color-border)',
+                                        background: 'transparent', color: 'var(--color-text-dim)', fontSize: '0.71rem', cursor: 'pointer',
+                                    }}
+                                >
+                                    <Undo2 size={12} /> Undo
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => { setDrawings([]); setSelectedId(null); setDraftDrawing(null); }}
+                                    title="Clear all drawings"
+                                    style={{
+                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                        borderRadius: '6px', border: '1px solid var(--color-border)',
+                                        background: 'transparent', color: 'var(--color-text-dim)', fontSize: '0.71rem', cursor: 'pointer',
+                                    }}
+                                >
+                                    <XCircle size={12} /> Clear ({drawings.length})
+                                </button>
+                            </>
+                        )}
+                    </div>
                 </div>
             )}
+
+            {/* ── Main Workspace: Left TradingView Rail + Chart Canvas ───────── */}
+            <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'stretch' }}>
+                {useLeftRail && (
+                    <div style={{
+                        width: '40px',
+                        flexShrink: 0,
+                        background: 'var(--color-surface-alt)',
+                        border: '1px solid var(--color-border)',
+                        borderRadius: '10px',
+                        padding: '6px 4px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                    }}>
+                        {renderToolButtons(true)}
+                    </div>
+                )}
+
+                <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+                    {/* Active Indicators Live Legend Overlay (Top Left like TradingView) */}
+                    {activeIndicatorCount > 0 && chartData && (
+                        <div style={{
+                            position: 'absolute',
+                            top: '8px',
+                            left: '10px',
+                            zIndex: 15,
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '0.65rem',
+                            pointerEvents: 'none',
+                            fontSize: '0.71rem',
+                            fontWeight: 600,
+                            background: isLight ? 'rgba(255,255,255,0.75)' : 'rgba(11,14,20,0.65)',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            backdropFilter: 'blur(4px)',
+                        }}>
+                            {INDICATOR_DEFS.filter(ind => enabledIndicators[ind.key]).map(ind => {
+                                const arr = computedIndicators[ind.key] || [];
+                                const lastVal = arr.length ? arr[arr.length - 1].value : null;
+                                return (
+                                    <span key={ind.key} style={{ color: ind.color }}>
+                                        {ind.label}: {lastVal != null ? (ind.type === 'rsi' ? lastVal : `₹${lastVal}`) : '—'}
+                                    </span>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {loading ? (
+                        <div style={{
+                            height: `${effectiveHeight}px`,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: 'var(--color-surface-alt)',
+                            borderRadius: '10px',
+                            color: 'var(--color-text-dim)',
+                            fontSize: '0.85rem',
+                        }}>
+                            Loading {symbol} ({TIMEFRAMES.find(t => t.key === timeframe)?.label}) candles...
+                        </div>
+                    ) : error ? (
+                        <div style={{
+                            height: '240px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: 'var(--color-surface-alt)',
+                            borderRadius: '10px',
+                            color: 'var(--color-text-dim)',
+                            fontSize: '0.84rem',
+                        }}>
+                            {error}
+                        </div>
+                    ) : (
+                        <div style={{ position: 'relative', width: '100%', height: `${effectiveHeight}px`, userSelect: 'none' }}>
+                            <div ref={containerRef} style={{ width: '100%', height: `${effectiveHeight}px`, position: 'relative' }} />
+
+                            {/* Synchronized TradingView-Style SVG Drawing Layer (strictly scoped to Pane 0 price area) */}
+                            <svg
+                                width={svgWidth}
+                                height={overlayHeight}
+                                onMouseDown={handleOverlayMouseDown}
+                                onMouseMove={handleOverlayMouseMove}
+                                onMouseUp={handleOverlayMouseUp}
+                                onMouseLeave={() => setCursorPreview(null)}
+                                style={{
+                                    position: 'absolute',
+                                    top: 0,
+                                    left: 0,
+                                    pointerEvents: activeTool === 'pan' ? 'none' : 'all',
+                                    cursor: activeTool === 'pan' ? 'default' : 'crosshair',
+                                    zIndex: 10,
+                                    overflow: 'hidden',
+                                }}
+                            >
+                                {/* Live Ghost Preview & Magnet Indicator Before Placing */}
+                                {activeTool !== 'pan' && cursorPreview && (
+                                    <g style={{ pointerEvents: 'none' }}>
+                                        {(activeTool === 'hline' || activeTool === 'hray') && (
+                                            <>
+                                                <line
+                                                    x1={activeTool === 'hline' ? 0 : cursorPreview.x}
+                                                    y1={cursorPreview.y}
+                                                    x2={plotWidth}
+                                                    y2={cursorPreview.y}
+                                                    stroke="rgba(56, 189, 248, 0.7)"
+                                                    strokeWidth={1.4}
+                                                    strokeDasharray="4 4"
+                                                />
+                                                <rect x={plotWidth + 2} y={cursorPreview.y - 10} width={64} height={20} rx={4} fill="#0284c7" />
+                                                <text x={plotWidth + 34} y={cursorPreview.y + 4} textAnchor="middle" fill="#ffffff" fontSize={10} fontWeight={700}>
+                                                    ₹{cursorPreview.pt.price}
+                                                </text>
+                                            </>
+                                        )}
+                                        {cursorPreview.snapped && (
+                                            <circle
+                                                cx={cursorPreview.x}
+                                                cy={cursorPreview.y}
+                                                r={6}
+                                                fill="rgba(245, 158, 11, 0.2)"
+                                                stroke="#f59e0b"
+                                                strokeWidth={2}
+                                            />
+                                        )}
+                                    </g>
+                                )}
+
+                                {/* Price Range Measurement Overlay */}
+                                {measureStats && (() => {
+                                    const x = Math.min(measureStats.c1.x, measureStats.c2.x);
+                                    const y = Math.min(measureStats.c1.y, measureStats.c2.y);
+                                    const w = Math.max(4, Math.abs(measureStats.c2.x - measureStats.c1.x));
+                                    const h = Math.max(4, Math.abs(measureStats.c2.y - measureStats.c1.y));
+                                    const up = measureStats.delta >= 0;
+                                    const boxColor = up ? '#10b981' : '#ef4444';
+                                    return (
+                                        <g style={{ pointerEvents: 'none' }}>
+                                            <rect x={x} y={y} width={w} height={h} fill={up ? 'rgba(16,185,129,0.16)' : 'rgba(239,68,68,0.16)'} stroke={boxColor} strokeDasharray="4 3" strokeWidth={1.5} />
+                                            <line x1={measureStats.c1.x} y1={measureStats.c1.y} x2={measureStats.c2.x} y2={measureStats.c2.y} stroke={boxColor} strokeWidth={1.5} />
+                                            <rect x={x + w / 2 - 72} y={y - 26 < 4 ? y + h + 6 : y - 26} width={144} height={22} rx={6} fill="#0f172a" stroke={boxColor} strokeWidth={1} />
+                                            <text x={x + w / 2} y={(y - 26 < 4 ? y + h + 6 : y - 26) + 15} textAnchor="middle" fill={boxColor} fontSize={10.5} fontWeight={700}>
+                                                {up ? '+' : ''}₹{measureStats.delta.toFixed(2)} ({up ? '+' : ''}{measureStats.pct.toFixed(2)}%) · {measureStats.bars}b
+                                            </text>
+                                        </g>
+                                    );
+                                })()}
+
+                                {/* Render Saved & Draft Drawings */}
+                                {allShapes.map((d) => {
+                                    const isSelected = selectedId === d.id;
+                                    const shapeColor = d.color || defaultColorForTool(d.type);
+                                    const strokeW = d.width || 2;
+                                    const dashAttr = d.dashed ? '6 4' : undefined;
+
+                                    if (d.type === 'hline' || d.type === 'hray') {
+                                        const pt = pointToPixel({ time: d.startTime || candleTimesRef.current[0] || 0, price: d.price });
+                                        if (!pt) return null;
+                                        const startX = d.type === 'hray' ? Math.max(0, pt.x) : 0;
+                                        return (
+                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                                {/* Wide invisible drag track */}
+                                                <line
+                                                    x1={startX}
+                                                    y1={pt.y}
+                                                    x2={plotWidth}
+                                                    y2={pt.y}
+                                                    stroke="transparent"
+                                                    strokeWidth={14}
+                                                    style={{ cursor: 'ns-resize' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'price')}
+                                                />
+                                                <line
+                                                    x1={startX}
+                                                    y1={pt.y}
+                                                    x2={plotWidth}
+                                                    y2={pt.y}
+                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    strokeWidth={isSelected ? strokeW + 0.8 : strokeW}
+                                                    strokeDasharray={dashAttr ?? (d.type === 'hline' ? '6 4' : undefined)}
+                                                    style={{ pointerEvents: 'none' }}
+                                                />
+                                                {/* Y-axis Price Badge */}
+                                                <rect
+                                                    x={plotWidth + 2}
+                                                    y={pt.y - 10}
+                                                    width={64}
+                                                    height={20}
+                                                    rx={4}
+                                                    fill={shapeColor}
+                                                    style={{ cursor: 'ns-resize' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'price')}
+                                                />
+                                                <text
+                                                    x={plotWidth + 34}
+                                                    y={pt.y + 4}
+                                                    textAnchor="middle"
+                                                    fill="#0b0e14"
+                                                    fontSize={10}
+                                                    fontWeight={800}
+                                                    style={{ pointerEvents: 'none' }}
+                                                >
+                                                    ₹{Number(d.price).toLocaleString('en-IN', { maximumFractionDigits: 1 })}
+                                                </text>
+                                                {(isSelected || d.type === 'hray') && d.type === 'hray' && (
+                                                    <circle
+                                                        cx={startX}
+                                                        cy={pt.y}
+                                                        r={isSelected ? 5.5 : 4}
+                                                        fill={shapeColor}
+                                                        stroke="#0b0b0d"
+                                                        strokeWidth={1.5}
+                                                        style={{ cursor: 'move' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'start')}
+                                                    />
+                                                )}
+                                            </g>
+                                        );
+                                    }
+
+                                    if (d.type === 'line' || d.type === 'ray') {
+                                        const c1 = pointToPixel(d.p1);
+                                        const c2 = pointToPixel(d.p2);
+                                        if (!c1 || !c2) return null;
+                                        const endPt = getRayEnd(c1, c2, d.type === 'ray');
+                                        return (
+                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                                <line
+                                                    x1={c1.x}
+                                                    y1={c1.y}
+                                                    x2={endPt.x}
+                                                    y2={endPt.y}
+                                                    stroke="transparent"
+                                                    strokeWidth={14}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+                                                <line
+                                                    x1={c1.x}
+                                                    y1={c1.y}
+                                                    x2={endPt.x}
+                                                    y2={endPt.y}
+                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    strokeWidth={isSelected ? strokeW + 0.8 : strokeW}
+                                                    strokeDasharray={dashAttr}
+                                                    style={{ pointerEvents: 'none' }}
+                                                />
+                                                {/* Anchor handles always grabbable cleanly */}
+                                                <circle
+                                                    cx={c1.x} cy={c1.y}
+                                                    r={isSelected ? 6 : 4}
+                                                    fill={shapeColor}
+                                                    stroke="#0b0b0d"
+                                                    strokeWidth={1.5}
+                                                    opacity={isSelected ? 1 : 0.75}
+                                                    style={{ cursor: 'move' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'p1')}
+                                                />
+                                                <circle
+                                                    cx={c2.x} cy={c2.y}
+                                                    r={isSelected ? 6 : 4}
+                                                    fill={shapeColor}
+                                                    stroke="#0b0b0d"
+                                                    strokeWidth={1.5}
+                                                    opacity={isSelected ? 1 : 0.75}
+                                                    style={{ cursor: 'move' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'p2')}
+                                                />
+                                            </g>
+                                        );
+                                    }
+
+                                    if (d.type === 'rect') {
+                                        const c1 = pointToPixel(d.p1);
+                                        const c2 = pointToPixel(d.p2);
+                                        if (!c1 || !c2) return null;
+                                        const x = Math.min(c1.x, c2.x);
+                                        const y = Math.min(c1.y, c2.y);
+                                        const w = Math.max(6, Math.abs(c2.x - c1.x));
+                                        const h = Math.max(6, Math.abs(c2.y - c1.y));
+                                        return (
+                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                                <rect
+                                                    x={x}
+                                                    y={y}
+                                                    width={w}
+                                                    height={h}
+                                                    fill={`${shapeColor}26`}
+                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    strokeWidth={isSelected ? 2 : 1.5}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+                                                {isSelected && (
+                                                    <>
+                                                        <circle cx={c1.x} cy={c1.y} r={5.5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1')} />
+                                                        <circle cx={c2.x} cy={c2.y} r={5.5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2')} />
+                                                        <circle cx={c1.x} cy={c2.y} r={5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nesw-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1x_p2y')} />
+                                                        <circle cx={c2.x} cy={c1.y} r={5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nesw-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2x_p1y')} />
+                                                    </>
+                                                )}
+                                            </g>
+                                        );
+                                    }
+
+                                    if (d.type === 'fib') {
+                                        const c1 = pointToPixel(d.p1);
+                                        const c2 = pointToPixel(d.p2);
+                                        if (!c1 || !c2) return null;
+                                        const xLeft = Math.min(c1.x, c2.x);
+                                        const w = Math.max(40, Math.abs(c2.x - c1.x));
+                                        const diff = d.p2.price - d.p1.price;
+
+                                        return (
+                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                                {/* Trend anchor line */}
+                                                <line
+                                                    x1={c1.x} y1={c1.y} x2={c2.x} y2={c2.y}
+                                                    stroke="rgba(255,255,255,0.4)" strokeDasharray="3 3" strokeWidth={1.2}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+                                                {FIB_LEVELS.map((fib) => {
+                                                    const priceVal = Number((d.p2.price - diff * fib.level).toFixed(2));
+                                                    const ptY = pointToPixel({ time: d.p1.time, price: priceVal })?.y;
+                                                    if (ptY == null) return null;
+                                                    return (
+                                                        <g key={fib.level}>
+                                                            <line
+                                                                x1={xLeft} y1={ptY} x2={xLeft + w} y2={ptY}
+                                                                stroke={fib.color} strokeWidth={fib.level === 0.618 || fib.level === 0.5 ? 1.7 : 1.1}
+                                                                style={{ cursor: 'grab' }}
+                                                                onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                            />
+                                                            <text x={xLeft + 4} y={ptY - 3} fill={fib.color} fontSize={9.5} fontWeight={700} style={{ pointerEvents: 'none' }}>
+                                                                {fib.level} (₹{priceVal})
+                                                            </text>
+                                                        </g>
+                                                    );
+                                                })}
+                                                {isSelected && (
+                                                    <>
+                                                        <circle cx={c1.x} cy={c1.y} r={5.5} fill="#f59e0b" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1')} />
+                                                        <circle cx={c2.x} cy={c2.y} r={5.5} fill="#f59e0b" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2')} />
+                                                    </>
+                                                )}
+                                            </g>
+                                        );
+                                    }
+
+                                    if (d.type === 'long' || d.type === 'short') {
+                                        const pEntry = pointToPixel({ time: d.startTime, price: d.entry });
+                                        const pEndTgt = pointToPixel({ time: d.endTime, price: d.target });
+                                        const pStop = pointToPixel({ time: d.startTime, price: d.stop });
+                                        if (!pEntry || !pEndTgt || !pStop) return null;
+
+                                        const xLeft = Math.min(pEntry.x, pEndTgt.x);
+                                        const boxW = Math.max(64, Math.abs(pEndTgt.x - pEntry.x));
+
+                                        const profitY = Math.min(pEntry.y, pEndTgt.y);
+                                        const profitH = Math.max(4, Math.abs(pEntry.y - pEndTgt.y));
+
+                                        const lossY = Math.min(pEntry.y, pStop.y);
+                                        const lossH = Math.max(4, Math.abs(pEntry.y - pStop.y));
+
+                                        const rewardAmt = Math.abs(d.target - d.entry);
+                                        const riskAmt = Math.abs(d.entry - d.stop);
+                                        const rr = riskAmt > 0 ? (rewardAmt / riskAmt).toFixed(2) : '—';
+                                        const tgtPct = d.entry > 0 ? ((rewardAmt / d.entry) * 100).toFixed(2) : '0.00';
+                                        const slPct = d.entry > 0 ? ((riskAmt / d.entry) * 100).toFixed(2) : '0.00';
+
+                                        const targetEdgeY = pEndTgt.y;
+                                        const stopEdgeY = pStop.y;
+
+                                        return (
+                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                                {/* Profit Zone (drag body to move whole position) */}
+                                                <rect
+                                                    x={xLeft}
+                                                    y={profitY}
+                                                    width={boxW}
+                                                    height={profitH}
+                                                    fill="rgba(16, 185, 129, 0.2)"
+                                                    stroke="#10b981"
+                                                    strokeWidth={isSelected ? 1.8 : 1}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+                                                {/* Stop-Loss Zone */}
+                                                <rect
+                                                    x={xLeft}
+                                                    y={lossY}
+                                                    width={boxW}
+                                                    height={lossH}
+                                                    fill="rgba(239, 68, 68, 0.2)"
+                                                    stroke="#ef4444"
+                                                    strokeWidth={isSelected ? 1.8 : 1}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+                                                {/* Diagonal TradingView Trajectory Line (Entry -> Target corner) */}
+                                                <line
+                                                    x1={xLeft}
+                                                    y1={pEntry.y}
+                                                    x2={xLeft + boxW}
+                                                    y2={pEndTgt.y}
+                                                    stroke="rgba(226, 232, 240, 0.45)"
+                                                    strokeWidth={1.2}
+                                                    strokeDasharray="4 4"
+                                                    style={{ pointerEvents: 'none' }}
+                                                />
+                                                {/* Entry Divider */}
+                                                <line
+                                                    x1={xLeft}
+                                                    y1={pEntry.y}
+                                                    x2={xLeft + boxW}
+                                                    y2={pEntry.y}
+                                                    stroke="#e2e8f0"
+                                                    strokeWidth={1.8}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+
+                                                {/* Target / Stop / Width Direct Edge Drag Handles (full edge length!) */}
+                                                <line
+                                                    x1={xLeft} y1={targetEdgeY} x2={xLeft + boxW} y2={targetEdgeY}
+                                                    stroke="transparent" strokeWidth={12}
+                                                    style={{ cursor: 'ns-resize' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'target')}
+                                                />
+                                                <line
+                                                    x1={xLeft} y1={stopEdgeY} x2={xLeft + boxW} y2={stopEdgeY}
+                                                    stroke="transparent" strokeWidth={12}
+                                                    style={{ cursor: 'ns-resize' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'stop')}
+                                                />
+                                                <line
+                                                    x1={xLeft + boxW} y1={profitY} x2={xLeft + boxW} y2={lossY + lossH}
+                                                    stroke="transparent" strokeWidth={12}
+                                                    style={{ cursor: 'ew-resize' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'endTime')}
+                                                />
+
+                                                {/* Target Label */}
+                                                {profitH >= 18 && (
+                                                    <text x={xLeft + 8} y={d.type === 'long' ? profitY + 14 : profitY + profitH - 5} fill="#34d399" fontSize={10} fontWeight={700} style={{ pointerEvents: 'none' }}>
+                                                        Target: ₹{d.target} (+{tgtPct}%)
+                                                    </text>
+                                                )}
+
+                                                {/* Center Entry & R:R Pill */}
+                                                <rect
+                                                    x={xLeft + boxW / 2 - 58}
+                                                    y={pEntry.y - 10}
+                                                    width={116}
+                                                    height={20}
+                                                    rx={5}
+                                                    fill="#0f172a"
+                                                    stroke="#d4af37"
+                                                    strokeWidth={1}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+                                                <text x={xLeft + boxW / 2} y={pEntry.y + 3.5} textAnchor="middle" fill="#ffd700" fontSize={10} fontWeight={800} style={{ pointerEvents: 'none' }}>
+                                                    {d.type === 'long' ? 'LONG' : 'SHORT'} · R:R {rr}
+                                                </text>
+
+                                                {/* Stop Label */}
+                                                {lossH >= 18 && (
+                                                    <text x={xLeft + 8} y={d.type === 'long' ? lossY + lossH - 5 : lossY + 14} fill="#f87171" fontSize={10} fontWeight={700} style={{ pointerEvents: 'none' }}>
+                                                        Stop: ₹{d.stop} (-{slPct}%)
+                                                    </text>
+                                                )}
+
+                                                {/* Price Tags Along Right Price Scale */}
+                                                <rect x={plotWidth + 2} y={targetEdgeY - 9} width={64} height={18} rx={3} fill="#10b981" style={{ pointerEvents: 'none' }} />
+                                                <text x={plotWidth + 34} y={targetEdgeY + 3.5} textAnchor="middle" fill="#052e16" fontSize={9.5} fontWeight={800} style={{ pointerEvents: 'none' }}>
+                                                    ₹{Number(d.target).toFixed(1)}
+                                                </text>
+                                                <rect x={plotWidth + 2} y={stopEdgeY - 9} width={64} height={18} rx={3} fill="#ef4444" style={{ pointerEvents: 'none' }} />
+                                                <text x={plotWidth + 34} y={stopEdgeY + 3.5} textAnchor="middle" fill="#ffffff" fontSize={9.5} fontWeight={800} style={{ pointerEvents: 'none' }}>
+                                                    ₹{Number(d.stop).toFixed(1)}
+                                                </text>
+
+                                                {/* Corner & Handle Dots (Target, Stop, Entry, EndWidth) */}
+                                                <circle cx={xLeft + boxW / 2} cy={targetEdgeY} r={isSelected ? 6 : 4.5} fill="#10b981" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'target')} />
+                                                <circle cx={xLeft + boxW / 2} cy={stopEdgeY} r={isSelected ? 6 : 4.5} fill="#ef4444" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'stop')} />
+                                                <circle cx={xLeft} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#ffd700" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'grab' }} onMouseDown={(e) => startShapeDrag(e, d, 'move')} />
+                                                <circle cx={xLeft + boxW} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#e2e8f0" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ew-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'endTime')} />
+                                            </g>
+                                        );
+                                    }
+
+                                    return null;
+                                })}
+                            </svg>
+                        </div>
+                    )}
+                </div>
+            </div>
         </div>
     );
 }

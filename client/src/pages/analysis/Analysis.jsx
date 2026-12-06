@@ -589,7 +589,7 @@ function StockAnalysis() {
                     })()}
 
                     {/* Interactive Price & Volume Chart */}
-                    <StockChart symbol={data.symbol || symbol} />
+                    <StockChart symbol={data.symbol || symbol} height={470} />
 
                     {/* Clean Institutional Report Section Tabs */}
                     <div style={{
