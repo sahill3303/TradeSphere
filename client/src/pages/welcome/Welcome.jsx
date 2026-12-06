@@ -72,7 +72,6 @@ export default function Welcome() {
             // Enable first-time guided highlights & tooltips on sidebar
             localStorage.setItem('ts_first_time_guide', 'active');
             localStorage.removeItem('ts_visited_nav_keys');
-            sessionStorage.setItem('justLoggedIn', 'true');
             setSaving(false);
             navigate('/dashboard', { replace: true });
         }

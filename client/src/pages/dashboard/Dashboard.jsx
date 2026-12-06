@@ -13,7 +13,6 @@ import { useAuth } from '../../context/AuthContext';
 import { KpiSkeleton, ChartSkeleton, TableSkeleton } from '../../components/common/Skeleton';
 import StockLogo from '../../components/common/StockLogo';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
-import TS2Logo from '../../assets/TS2.png';
 import '../trades/PaperTrade.css';
 
 // Safe date formatter (DD/MM/YYYY, no timezone issues)
@@ -71,7 +70,6 @@ export default function Dashboard() {
     const { user } = useAuth();
     const navigate = useNavigate();
 
-    const [showWelcomeModal, setShowWelcomeModal] = useState(false);
     const [summary, setSummary] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -96,11 +94,8 @@ export default function Dashboard() {
     };
 
     useEffect(() => {
-        if (sessionStorage.getItem('justLoggedIn') === 'true') {
-            setShowWelcomeModal(true);
-            sessionStorage.setItem('ts_welcome_open', '1');
-            sessionStorage.removeItem('justLoggedIn');
-        }
+        sessionStorage.removeItem('justLoggedIn');
+        sessionStorage.removeItem('ts_welcome_open');
 
         api.get('/dashboard/summary')
             .then(res => setSummary(res.data))
@@ -117,33 +112,6 @@ export default function Dashboard() {
             .catch(() => setMonthlyError('Failed to load monthly performance.'))
             .finally(() => setMonthlyLoading(false));
     }, []);
-
-    // Prevent background scrolling when welcome modal is shown
-    useEffect(() => {
-        if (showWelcomeModal) {
-            document.body.style.overflow = 'hidden';
-            document.documentElement.style.overflow = 'hidden';
-            const contentEl = document.getElementById('main-content');
-            if (contentEl) {
-                contentEl.style.overflow = 'hidden';
-            }
-        } else {
-            document.body.style.overflow = '';
-            document.documentElement.style.overflow = '';
-            const contentEl = document.getElementById('main-content');
-            if (contentEl) {
-                contentEl.style.overflow = '';
-            }
-        }
-        return () => {
-            document.body.style.overflow = '';
-            document.documentElement.style.overflow = '';
-            const contentEl = document.getElementById('main-content');
-            if (contentEl) {
-                contentEl.style.overflow = '';
-            }
-        };
-    }, [showWelcomeModal]);
 
     const SUMMARY_CARDS = summary ? [
         { label: 'Accounts', value: summary.totalClients },
@@ -1031,198 +999,11 @@ export default function Dashboard() {
                 </div>
             )}
 
-            {showWelcomeModal && (
-                <div className="welcome-overlay">
-                    <div className="welcome-card">
-                        {/* Glow effect */}
-                        <div style={{
-                            position: 'absolute',
-                            top: '-40px',
-                            left: '50%',
-                            transform: 'translateX(-50%)',
-                            width: '120px',
-                            height: '120px',
-                            background: 'var(--color-gold)',
-                            filter: 'blur(50px)',
-                            opacity: 0.25,
-                            pointerEvents: 'none'
-                        }} />
-
-                        {/* Emblem with Pulsing Golden Rings */}
-                        <div style={{ position: 'relative', marginBottom: '1.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100px', width: '100px' }}>
-                            <div style={{
-                                position: 'absolute',
-                                width: '80px',
-                                height: '80px',
-                                borderRadius: '50%',
-                                border: '2px solid var(--color-gold)',
-                                animation: 'ringPulse 2s infinite ease-out'
-                            }} />
-                            <div style={{
-                                position: 'absolute',
-                                width: '110px',
-                                height: '110px',
-                                borderRadius: '50%',
-                                border: '1px solid var(--color-gold)',
-                                animation: 'ringPulse 2s infinite ease-out',
-                                animationDelay: '0.6s'
-                            }} />
-                            <div style={{
-                                width: '74px',
-                                height: '74px',
-                                borderRadius: '50%',
-                                background: 'linear-gradient(135deg, rgba(212, 175, 55, 0.2), rgba(212, 175, 55, 0.06))',
-                                border: '2px solid var(--color-gold)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                boxShadow: '0 0 22px rgba(212, 175, 55, 0.4)',
-                                animation: 'float 3.5s ease-in-out infinite',
-                                zIndex: 2
-                            }}>
-                                <img src={TS2Logo} alt="TradeSphere Logo" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
-                            </div>
-                        </div>
-
-                        {/* Title */}
-                        <h2 style={{
-                            fontFamily: 'var(--font-heading)',
-                            fontSize: '1.5rem',
-                            fontWeight: 800,
-                            color: 'var(--color-gold)',
-                            marginBottom: '0.35rem',
-                            letterSpacing: '-0.02em',
-                            animation: 'fadeInUp 0.5s ease-out both',
-                            animationDelay: '0.15s'
-                        }}>
-                            Welcome, {user?.name?.split(' ')[0] || 'Trader'}
-                        </h2>
-
-                        {/* Subtitle */}
-                        <p style={{
-                            fontSize: '0.86rem',
-                            lineHeight: 1.5,
-                            color: 'var(--color-text-muted)',
-                            margin: '0.4rem 0 2rem 0',
-                            fontWeight: 500,
-                            padding: '0 0.5rem',
-                            animation: 'fadeInUp 0.5s ease-out both',
-                            animationDelay: '0.35s'
-                        }}>
-                            Let&apos;s execute with discipline and dominate the markets today.
-                        </p>
-
-                        {/* Close button */}
-                        <button
-                            onClick={() => {
-                                setShowWelcomeModal(false);
-                                sessionStorage.removeItem('ts_welcome_open');
-                                window.dispatchEvent(new Event('ts-welcome-closed'));
-                            }}
-                            style={{
-                                width: '100%',
-                                padding: '0.78rem',
-                                background: 'linear-gradient(135deg, var(--color-gold), var(--color-gold-dark))',
-                                color: '#0B0B0D',
-                                border: 'none',
-                                borderRadius: 'var(--radius-md)',
-                                fontWeight: 700,
-                                fontSize: '0.9rem',
-                                cursor: 'pointer',
-                                transition: 'all 0.2s',
-                                boxShadow: '0 4px 15px rgba(212, 175, 55, 0.25)',
-                                animation: 'fadeInUp 0.5s ease-out both',
-                                animationDelay: '0.5s'
-                            }}
-                            onMouseOver={(e) => e.currentTarget.style.filter = 'brightness(1.08)'}
-                            onMouseOut={(e) => e.currentTarget.style.filter = 'none'}
-                        >
-                            Access Workspace →
-                        </button>
-                    </div>
-
-                    <style>{`
-
-
-                        .welcome-overlay {
-                            position: fixed;
-                            top: 0;
-                            left: 0;
-                            right: 0;
-                            bottom: 0;
-                            width: 100vw;
-                            height: 100vh;
-                            height: 100dvh;
-                            background-color: var(--color-overlay, rgba(0, 0, 0, 0.85));
-                            backdrop-filter: blur(12px);
-                            z-index: 99999;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            padding: 1.5rem;
-                            animation: modalFadeIn 0.3s ease-out;
-                        }
-
-                        @media (max-width: 768px) {
-                            .welcome-overlay {
-                                background-color: var(--color-overlay-solid, #0B0B0D) !important;
-                                backdrop-filter: none !important;
-                                padding: 1rem;
-                                width: 100vw;
-                                height: 100vh;
-                                height: 100dvh;
-                            }
-                        }
-
-                        .welcome-card {
-                            width: 100%;
-                            max-width: 400px;
-                            background-color: var(--color-surface);
-                            border: 1px solid var(--color-gold);
-                            border-radius: var(--radius-xl);
-                            padding: 3rem 2rem 2.5rem;
-                            box-shadow: 0 0 45px rgba(212, 175, 55, 0.3), var(--shadow-lg);
-                            display: flex;
-                            flex-direction: column;
-                            align-items: center;
-                            text-align: center;
-                            position: relative;
-                            animation: modalZoomIn 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
-                        }
-
-                        @media (max-width: 768px) {
-                            .welcome-card {
-                                max-height: 90vh;
-                                overflow-y: auto;
-                            }
-                        }
-
-                        @keyframes modalFadeIn {
-                            from { opacity: 0; }
-                            to { opacity: 1; }
-                        }
-                        @keyframes modalZoomIn {
-                            from { transform: scale(0.9) translateY(15px); opacity: 0; }
-                            to { transform: scale(1) translateY(0); opacity: 1; }
-                        }
-                        @keyframes float {
-                            0% { transform: translateY(0px); }
-                            50% { transform: translateY(-6px); }
-                            100% { transform: translateY(0px); }
-                        }
-                        @keyframes ringPulse {
-                            0% { transform: scale(0.85); opacity: 0.6; }
-                            50% { transform: scale(1.1); opacity: 0.1; }
-                            100% { transform: scale(1.2); opacity: 0; }
-                        }
-                        @keyframes fadeInUp {
-                            from { opacity: 0; transform: translateY(15px); }
-                            to { opacity: 1; transform: translateY(0); }
-                        }
-                    `}</style>
-                </div>
-            )}
             <style>{`
+                @keyframes fadeInUp {
+                    from { opacity: 0; transform: translateY(15px); }
+                    to { opacity: 1; transform: translateY(0); }
+                }
                 .onboarding-guide {
                     display: flex;
                     flex-direction: column;
