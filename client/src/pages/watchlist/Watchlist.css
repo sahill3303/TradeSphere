@@ -650,25 +650,29 @@
 }
 
 .watchlist-chart-overlay {
-  z-index: 1200;
-  padding: 1rem;
+  z-index: 10050;
+  padding: 0.75rem;
 }
 
 .watchlist-chart-modal {
   max-width: 1120px;
   width: 96vw;
-  max-height: 92vh;
+  max-height: calc(100vh - 24px);
   overflow-y: auto;
-  padding: 1rem 1.15rem 1.15rem;
+  padding: 0.85rem 1.1rem 1rem;
 }
 
 .watchlist-chart-modal__header {
+  position: sticky;
+  top: -0.85rem;
+  z-index: 25;
+  background: var(--color-surface);
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 0.75rem;
-  padding-bottom: 0.65rem;
+  padding: 0.35rem 0 0.65rem;
   border-bottom: 1px solid var(--color-border);
 }
 

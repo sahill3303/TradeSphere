@@ -27,7 +27,7 @@ const app = express();
 // Security and Performance Middlewares
 app.use(helmet()); // Sets various security headers
 app.use(compression()); // Compresses responses (gzip)
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(morgan('dev'));
 
 const limiter = rateLimit({

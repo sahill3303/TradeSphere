@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
     Search, TrendingUp, TrendingDown, Trash2, X, Plus,
@@ -707,7 +708,7 @@ export default function Watchlist() {
             )}
 
             {/* Interactive Chart Popup Modal */}
-            {chartModalStock && (
+            {chartModalStock && createPortal(
                 <div
                     className="modal-overlay watchlist-chart-overlay"
                     onClick={() => setChartModalStock(null)}
@@ -753,9 +754,10 @@ export default function Watchlist() {
                             </div>
                         </div>
 
-                        <StockChart symbol={chartModalStock.symbol} height={470} />
+                        <StockChart symbol={chartModalStock.symbol} height={380} />
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

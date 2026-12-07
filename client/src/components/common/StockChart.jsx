@@ -11,7 +11,7 @@ import {
 import {
     TrendingUp, TrendingDown, BarChart2, Activity, MousePointer,
     Slash, Minus, ArrowRight, MoveUpRight, Square, ArrowUpRight, ArrowDownRight,
-    Ruler, AlignJustify, Magnet, Repeat, Undo2, Redo2, Trash2, Copy,
+    Ruler, AlignJustify, Pencil, Type, Magnet, Repeat, Undo2, Redo2, Trash2, Copy,
     SlidersHorizontal, Maximize2, Minimize2, XCircle, Cloud, CloudOff, Loader2
 } from 'lucide-react';
 import api from '../../api/axios';
@@ -34,6 +34,8 @@ const TOOLS = [
     { id: 'hray', label: 'Horizontal Ray', shortcut: '', icon: ArrowRight },
     { id: 'rect', label: 'Rectangle Zone', shortcut: 'Alt+R', icon: Square },
     { id: 'fib', label: 'Fib Retracement', shortcut: '', icon: AlignJustify },
+    { id: 'brush', label: 'Pencil / Freehand', shortcut: 'Alt+B', icon: Pencil },
+    { id: 'text', label: 'Text Annotation', shortcut: 'Alt+X', icon: Type },
     { id: 'long', label: 'Long Position', shortcut: 'Alt+L', icon: ArrowUpRight },
     { id: 'short', label: 'Short Position', shortcut: 'Alt+S', icon: ArrowDownRight },
     { id: 'measure', label: 'Price Range', shortcut: '', icon: Ruler },
@@ -59,11 +61,28 @@ const FIB_LEVELS = [
 ];
 
 const INDICATOR_DEFS = [
-    { key: 'ema20', label: 'EMA 20', color: '#2962ff', period: 20, type: 'ema' },
-    { key: 'ema50', label: 'EMA 50', color: '#f59e0b', period: 50, type: 'ema' },
-    { key: 'sma200', label: 'SMA 200', color: '#ec4899', period: 200, type: 'sma' },
-    { key: 'rsi14', label: 'RSI 14', color: '#a855f7', period: 14, type: 'rsi' },
+    { key: 'ema20', prefix: 'EMA', color: '#2962ff', period: 20, min: 1, max: 300, type: 'ema' },
+    { key: 'ema50', prefix: 'EMA', color: '#f59e0b', period: 50, min: 1, max: 300, type: 'ema' },
+    { key: 'sma200', prefix: 'SMA', color: '#ec4899', period: 200, min: 1, max: 500, type: 'sma' },
+    { key: 'rsi14', prefix: 'RSI', color: '#a855f7', period: 14, min: 2, max: 100, type: 'rsi' },
 ];
+
+const DEFAULT_INDICATOR_PARAMS = {
+    ema20: { period: 20, color: '#2962ff' },
+    ema50: { period: 50, color: '#f59e0b' },
+    sma200: { period: 200, color: '#ec4899' },
+    rsi14: { period: 14, color: '#a855f7', showMa: false, maPeriod: 14, maColor: '#eab308' },
+};
+
+function mergeIndicatorParams(rawParams) {
+    const src = rawParams && typeof rawParams === 'object' ? rawParams : {};
+    return {
+        ema20: { ...DEFAULT_INDICATOR_PARAMS.ema20, ...(src.ema20 || {}) },
+        ema50: { ...DEFAULT_INDICATOR_PARAMS.ema50, ...(src.ema50 || {}) },
+        sma200: { ...DEFAULT_INDICATOR_PARAMS.sma200, ...(src.sma200 || {}) },
+        rsi14: { ...DEFAULT_INDICATOR_PARAMS.rsi14, ...(src.rsi14 || {}) },
+    };
+}
 
 function toUnixSec(time) {
     if (typeof time === 'number') return time;
@@ -135,6 +154,7 @@ const DEFAULT_CHART_PREFS = {
     magnetEnabled: true,
     stayInTool: false,
     indicators: DEFAULT_INDICATORS,
+    indicatorParams: DEFAULT_INDICATOR_PARAMS,
 };
 
 function getDrawingCacheKey(userId, canonicalSymbol) {
@@ -165,6 +185,7 @@ function readCachedPrefs(userId) {
             ...DEFAULT_CHART_PREFS,
             ...parsed,
             indicators: { ...DEFAULT_INDICATORS, ...(parsed?.indicators || {}) },
+            indicatorParams: mergeIndicatorParams(parsed?.indicatorParams),
         };
     } catch {
         return DEFAULT_CHART_PREFS;
@@ -181,6 +202,8 @@ function defaultColorForTool(tool) {
     if (tool === 'hline' || tool === 'hray') return '#38bdf8';
     if (tool === 'rect') return '#2962ff';
     if (tool === 'fib') return '#f59e0b';
+    if (tool === 'brush') return '#38bdf8';
+    if (tool === 'text') return '#f8fafc';
     if (tool === 'measure') return '#a855f7';
     return '#f59e0b';
 }
@@ -251,7 +274,10 @@ export default function StockChart({ symbol, height = 410 }) {
     const [stayInTool, setStayInTool] = useState(() => initialPrefs.stayInTool);
     const [isExpanded, setIsExpanded] = useState(false);
     const [showIndicatorMenu, setShowIndicatorMenu] = useState(false);
+    const [periodDrafts, setPeriodDrafts] = useState({});
     const [enabledIndicators, setEnabledIndicators] = useState(() => initialPrefs.indicators);
+    const [indicatorParams, setIndicatorParams] = useState(() => initialPrefs.indicatorParams || DEFAULT_INDICATOR_PARAMS);
+    const [textEditor, setTextEditor] = useState(null); // { mode: 'create'|'edit', drawingId?, pt, x, y, value, color, fontSize }
 
     const [chartData, setChartData] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -283,6 +309,7 @@ export default function StockChart({ symbol, height = 410 }) {
     const calendarStepSecRef = useRef(86400);
     const dragStateRef = useRef(null);
     const draftStartPxRef = useRef(null);
+    const lastBrushPxRef = useRef(null);
     const historyPastRef = useRef([]);
     const historyFutureRef = useRef([]);
 
@@ -293,6 +320,7 @@ export default function StockChart({ symbol, height = 410 }) {
         magnetEnabled,
         stayInTool,
         indicators: enabledIndicators,
+        indicatorParams,
     });
     const dirtyRef = useRef({ symbol: canonicalSymbol, userId, drawings: false, prefs: false });
     const hasEditedSymbolRef = useRef(false);
@@ -305,8 +333,8 @@ export default function StockChart({ symbol, height = 410 }) {
     }, [drawings]);
 
     useEffect(() => {
-        prefsRef.current = { timeframe, chartType, magnetEnabled, stayInTool, indicators: enabledIndicators };
-    }, [timeframe, chartType, magnetEnabled, stayInTool, enabledIndicators]);
+        prefsRef.current = { timeframe, chartType, magnetEnabled, stayInTool, indicators: enabledIndicators, indicatorParams };
+    }, [timeframe, chartType, magnetEnabled, stayInTool, enabledIndicators, indicatorParams]);
 
     useEffect(() => {
         activeContextRef.current = { symbol: canonicalSymbol, userId, isAuthenticated };
@@ -463,6 +491,9 @@ export default function StockChart({ symbol, height = 410 }) {
             indicators: patch.indicators
                 ? { ...prev.indicators, ...patch.indicators }
                 : prev.indicators,
+            indicatorParams: patch.indicatorParams
+                ? mergeIndicatorParams({ ...prev.indicatorParams, ...patch.indicatorParams })
+                : prev.indicatorParams,
         };
         prefsRef.current = next;
 
@@ -471,6 +502,7 @@ export default function StockChart({ symbol, height = 410 }) {
         if (patch.magnetEnabled !== undefined) setMagnetEnabled(next.magnetEnabled);
         if (patch.stayInTool !== undefined) setStayInTool(next.stayInTool);
         if (patch.indicators !== undefined) setEnabledIndicators(next.indicators);
+        if (patch.indicatorParams !== undefined) setIndicatorParams(next.indicatorParams);
 
         scheduleAutosave({ prefsChanged: true, debounceMs });
     }, [scheduleAutosave]);
@@ -519,10 +551,12 @@ export default function StockChart({ symbol, height = 410 }) {
         setMagnetEnabled(cachedPrefs.magnetEnabled);
         setStayInTool(cachedPrefs.stayInTool);
         setEnabledIndicators(cachedPrefs.indicators);
+        setIndicatorParams(cachedPrefs.indicatorParams || DEFAULT_INDICATOR_PARAMS);
 
         setSelectedId(null);
         setDraftDrawing(null);
         setDragPreview(null);
+        setTextEditor(null);
         setMeasureResult(null);
         historyPastRef.current = [];
         historyFutureRef.current = [];
@@ -554,6 +588,7 @@ export default function StockChart({ symbol, height = 410 }) {
                             ...DEFAULT_CHART_PREFS,
                             ...serverPrefs,
                             indicators: { ...DEFAULT_INDICATORS, ...(serverPrefs.indicators || {}) },
+                            indicatorParams: mergeIndicatorParams(serverPrefs.indicatorParams),
                         };
                         prefsRef.current = mergedPrefs;
                         setTimeframe(mergedPrefs.timeframe);
@@ -561,6 +596,7 @@ export default function StockChart({ symbol, height = 410 }) {
                         setMagnetEnabled(mergedPrefs.magnetEnabled);
                         setStayInTool(mergedPrefs.stayInTool);
                         setEnabledIndicators(mergedPrefs.indicators);
+                        setIndicatorParams(mergedPrefs.indicatorParams);
                         try {
                             localStorage.setItem(getPrefsCacheKey(userId), JSON.stringify(mergedPrefs));
                         } catch {}
@@ -650,6 +686,8 @@ export default function StockChart({ symbol, height = 410 }) {
                 if (k === 'h') { e.preventDefault(); setDraftDrawing(null); setActiveTool('hline'); }
                 else if (k === 't') { e.preventDefault(); setDraftDrawing(null); setActiveTool('line'); }
                 else if (k === 'r') { e.preventDefault(); setDraftDrawing(null); setActiveTool('rect'); }
+                else if (k === 'b') { e.preventDefault(); setDraftDrawing(null); setActiveTool('brush'); }
+                else if (k === 'x') { e.preventDefault(); setDraftDrawing(null); setActiveTool('text'); }
                 else if (k === 'l') { e.preventDefault(); setDraftDrawing(null); setActiveTool('long'); }
                 else if (k === 's') { e.preventDefault(); setDraftDrawing(null); setActiveTool('short'); }
             }
@@ -696,17 +734,27 @@ export default function StockChart({ symbol, height = 410 }) {
         };
     }, [symbol, timeframe]);
 
-    // Precompute indicators for display & legend values
+    // Precompute indicators for display & legend values using editable parameters
     const computedIndicators = useMemo(() => {
         const candles = chartData?.candles || [];
         if (!candles.length) return {};
+        const p20 = Math.max(1, Math.round(Number(indicatorParams.ema20?.period) || 20));
+        const p50 = Math.max(1, Math.round(Number(indicatorParams.ema50?.period) || 50));
+        const p200 = Math.max(1, Math.round(Number(indicatorParams.sma200?.period) || 200));
+        const pRsi = Math.max(2, Math.round(Number(indicatorParams.rsi14?.period) || 14));
+        const rsiData = enabledIndicators.rsi14 ? computeRSI(candles, pRsi) : [];
+        const pRsiMa = Math.max(2, Math.round(Number(indicatorParams.rsi14?.maPeriod) || 14));
+        const rsiMaData = (enabledIndicators.rsi14 && indicatorParams.rsi14?.showMa && rsiData.length >= pRsiMa)
+            ? computeSMA(rsiData.map(r => ({ time: r.time, close: r.value })), pRsiMa)
+            : [];
         return {
-            ema20: enabledIndicators.ema20 ? computeEMA(candles, 20) : [],
-            ema50: enabledIndicators.ema50 ? computeEMA(candles, 50) : [],
-            sma200: enabledIndicators.sma200 ? computeSMA(candles, 200) : [],
-            rsi14: enabledIndicators.rsi14 ? computeRSI(candles, 14) : [],
+            ema20: enabledIndicators.ema20 ? computeEMA(candles, p20) : [],
+            ema50: enabledIndicators.ema50 ? computeEMA(candles, p50) : [],
+            sma200: enabledIndicators.sma200 ? computeSMA(candles, p200) : [],
+            rsi14: rsiData,
+            rsiMa: rsiMaData,
         };
-    }, [chartData, enabledIndicators]);
+    }, [chartData, enabledIndicators, indicatorParams]);
 
     // Build / update Lightweight Charts instance
     useEffect(() => {
@@ -835,14 +883,15 @@ export default function StockChart({ symbol, height = 410 }) {
             );
         }
 
-        // Price overlay indicators (EMA 20 / EMA 50 / SMA 200)
+        // Price overlay indicators (customizable EMA / SMA)
         for (const ind of INDICATOR_DEFS) {
             if (ind.type === 'rsi') continue;
             const seriesData = computedIndicators[ind.key];
+            const indColor = indicatorParams[ind.key]?.color || ind.color;
             if (enabledIndicators[ind.key] && seriesData?.length) {
                 const indSeries = chart.addSeries(LineSeries, {
-                    color: ind.color,
-                    lineWidth: 1.6,
+                    color: indColor,
+                    lineWidth: 1.7,
                     priceLineVisible: false,
                     lastValueVisible: true,
                     crosshairMarkerVisible: false,
@@ -851,19 +900,29 @@ export default function StockChart({ symbol, height = 410 }) {
             }
         }
 
-        // RSI(14) sub-pane
+        // Editable RSI sub-pane (+ optional Signal MA)
         if (enabledIndicators.rsi14 && computedIndicators.rsi14?.length) {
             const panes = chart.panes?.();
             if (panes?.[0]) panes[0].setStretchFactor(3.1);
             const rsiPane = chart.addPane();
             rsiPane.setStretchFactor(1.0);
             const rsiSeries = rsiPane.addSeries(LineSeries, {
-                color: '#a855f7',
+                color: indicatorParams.rsi14?.color || '#a855f7',
                 lineWidth: 1.8,
                 priceLineVisible: false,
                 lastValueVisible: true,
             });
             rsiSeries.setData(computedIndicators.rsi14);
+            if (indicatorParams.rsi14?.showMa && computedIndicators.rsiMa?.length) {
+                const rsiMaSeries = rsiPane.addSeries(LineSeries, {
+                    color: indicatorParams.rsi14?.maColor || '#eab308',
+                    lineWidth: 1.4,
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    crosshairMarkerVisible: false,
+                });
+                rsiMaSeries.setData(computedIndicators.rsiMa);
+            }
             rsiSeries.createPriceLine({ price: 70, color: 'rgba(239, 68, 68, 0.45)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
             rsiSeries.createPriceLine({ price: 30, color: 'rgba(16, 185, 129, 0.45)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
         }
@@ -914,7 +973,7 @@ export default function StockChart({ symbol, height = 410 }) {
             seriesRef.current = null;
             chart.remove();
         };
-    }, [chartData, chartType, isLight, effectiveHeight, enabledIndicators, computedIndicators]);
+    }, [chartData, chartType, isLight, effectiveHeight, enabledIndicators, computedIndicators, indicatorParams]);
 
     // Update pan interaction cleanly when switching tools
     useEffect(() => {
@@ -1133,6 +1192,33 @@ export default function StockChart({ symbol, height = 410 }) {
             return;
         }
 
+        if (activeTool === 'text') {
+            setTextEditor({
+                mode: 'create',
+                pt: { time: pt.time, price: pt.price },
+                x: coords.x,
+                y: coords.y,
+                value: '',
+                color,
+                fontSize: 13,
+            });
+            return;
+        }
+
+        if (activeTool === 'brush') {
+            const brushPt = pixelToPoint(coords.x, coords.y, false) || pt;
+            lastBrushPxRef.current = { x: coords.x, y: coords.y };
+            setDraftDrawing({
+                id,
+                type: 'brush',
+                points: [{ time: brushPt.time, price: brushPt.price }],
+                color,
+                dashed: false,
+                width: 2.2,
+            });
+            return;
+        }
+
         // Hybrid Click-Move-Click OR Press-Drag-Release for line, ray, rect, fib, measure
         if (!draftDrawing) {
             draftStartPxRef.current = { x: coords.x, y: coords.y };
@@ -1154,7 +1240,8 @@ export default function StockChart({ symbol, height = 410 }) {
         }
         const coords = getLocalCoords(e);
         if (!coords) return;
-        const useMag = e.ctrlKey || e.metaKey ? !magnetEnabled : magnetEnabled;
+        const isBrush = activeTool === 'brush';
+        const useMag = isBrush ? false : (e.ctrlKey || e.metaKey ? !magnetEnabled : magnetEnabled);
         const pt = pixelToPoint(coords.x, coords.y, useMag);
         if (!pt) return;
 
@@ -1167,15 +1254,40 @@ export default function StockChart({ symbol, height = 410 }) {
         });
 
         if (draftDrawing) {
-            const endPt = activeTool === 'line' || activeTool === 'ray'
-                ? applyAngleConstraint(draftDrawing.p1, pt, e.shiftKey)
-                : pt;
-            setDraftDrawing(prev => (prev ? { ...prev, p2: endPt } : null));
+            if (draftDrawing.type === 'brush') {
+                const lastPx = lastBrushPxRef.current;
+                if (!lastPx || Math.hypot(coords.x - lastPx.x, coords.y - lastPx.y) >= 4) {
+                    lastBrushPxRef.current = { x: coords.x, y: coords.y };
+                    setDraftDrawing(prev => (
+                        prev && prev.type === 'brush' && prev.points.length < 400
+                            ? { ...prev, points: [...prev.points, { time: pt.time, price: pt.price }] }
+                            : prev
+                    ));
+                }
+            } else {
+                const endPt = activeTool === 'line' || activeTool === 'ray'
+                    ? applyAngleConstraint(draftDrawing.p1, pt, e.shiftKey)
+                    : pt;
+                setDraftDrawing(prev => (prev ? { ...prev, p2: endPt } : null));
+            }
         }
     };
 
     const handleOverlayMouseUp = (e) => {
-        if (!draftDrawing || !draftStartPxRef.current) return;
+        if (!draftDrawing) return;
+        if (draftDrawing.type === 'brush') {
+            lastBrushPxRef.current = null;
+            const pts = draftDrawing.points || [];
+            if (pts.length >= 2) {
+                const finalizedBrush = { ...draftDrawing };
+                updateDrawings(prev => [...prev, finalizedBrush], { debounceMs: 150 });
+                setSelectedId(finalizedBrush.id);
+                if (!stayInTool) setActiveTool('pan');
+            }
+            setDraftDrawing(null);
+            return;
+        }
+        if (!draftStartPxRef.current) return;
         const coords = getLocalCoords(e);
         if (!coords) return;
         const dist = Math.hypot(coords.x - draftStartPxRef.current.x, coords.y - draftStartPxRef.current.y);
@@ -1211,6 +1323,7 @@ export default function StockChart({ symbol, height = 410 }) {
 
         const initialHandlePrice = (() => {
             if (drawing.type === 'hline' || drawing.type === 'hray') return drawing.price;
+            if (drawing.type === 'text' && drawing.p1) return drawing.p1.price;
             if ((handleKey === 'p1' || handleKey === 'p2') && drawing[handleKey]) return drawing[handleKey].price;
             if (handleKey === 'target') return drawing.target;
             if (handleKey === 'stop') return drawing.stop;
@@ -1277,6 +1390,8 @@ export default function StockChart({ symbol, height = 410 }) {
                 } else if (st.handleKey === 'endTime') {
                     displayPrice = orig.entry;
                 }
+            } else if (orig.type === 'text' && orig.p1) {
+                displayPrice = Number(Math.max(0.05, orig.p1.price + dPrice).toFixed(2));
             }
 
             const previewPx = pointToPixel({ time: pt.time, price: displayPrice });
@@ -1299,6 +1414,26 @@ export default function StockChart({ symbol, height = 410 }) {
                         return { ...d, startTime: pt.time, price: pt.price };
                     }
                     return { ...d, price: pt.price };
+                }
+
+                if (d.type === 'brush' && Array.isArray(orig.points)) {
+                    return {
+                        ...d,
+                        points: orig.points.map(p => ({
+                            time: Math.round(p.time + dTime),
+                            price: Number(Math.max(0.05, p.price + dPrice).toFixed(2)),
+                        })),
+                    };
+                }
+
+                if (d.type === 'text' && orig.p1) {
+                    return {
+                        ...d,
+                        p1: {
+                            time: Math.round(orig.p1.time + dTime),
+                            price: Number(Math.max(0.05, orig.p1.price + dPrice).toFixed(2)),
+                        },
+                    };
                 }
 
                 if (d.type === 'line' || d.type === 'ray' || d.type === 'rect' || d.type === 'fib') {
@@ -1395,7 +1530,11 @@ export default function StockChart({ symbol, height = 410 }) {
         copy.id = makeDrawingId();
         if (copy.type === 'hline') copy.price = Number((copy.price * 1.01).toFixed(2));
         else if (copy.type === 'hray') { copy.price = Number((copy.price * 1.01).toFixed(2)); copy.startTime += step * 2; }
-        else if (copy.p1 && copy.p2) {
+        else if (copy.type === 'brush' && Array.isArray(copy.points)) {
+            copy.points = copy.points.map(p => ({ time: p.time + step * 3, price: p.price }));
+        } else if (copy.type === 'text' && copy.p1) {
+            copy.p1 = { time: copy.p1.time + step * 3, price: copy.p1.price };
+        } else if (copy.p1 && copy.p2) {
             copy.p1 = { time: copy.p1.time + step * 3, price: copy.p1.price };
             copy.p2 = { time: copy.p2.time + step * 3, price: copy.p2.price };
         } else if (copy.type === 'long' || copy.type === 'short') {
@@ -1404,6 +1543,39 @@ export default function StockChart({ symbol, height = 410 }) {
         }
         updateDrawings(prev => [...prev, copy], { debounceMs: 150 });
         setSelectedId(copy.id);
+    };
+
+    const saveTextAnnotation = (e) => {
+        if (e) e.preventDefault();
+        if (!textEditor) return;
+        const trimmed = textEditor.value.trim();
+        if (!trimmed) {
+            setTextEditor(null);
+            return;
+        }
+        if (textEditor.mode === 'edit' && textEditor.drawingId) {
+            updateDrawings(
+                prev => prev.map(d => (d.id === textEditor.drawingId ? { ...d, text: trimmed } : d)),
+                { debounceMs: 150 }
+            );
+            setSelectedId(textEditor.drawingId);
+        } else {
+            const newId = makeDrawingId();
+            updateDrawings(prev => [
+                ...prev,
+                {
+                    id: newId,
+                    type: 'text',
+                    p1: textEditor.pt,
+                    text: trimmed,
+                    color: textEditor.color || '#f8fafc',
+                    fontSize: textEditor.fontSize || 13,
+                },
+            ], { debounceMs: 150 });
+            setSelectedId(newId);
+            if (!stayInTool) setActiveTool('pan');
+        }
+        setTextEditor(null);
     };
 
     const allShapes = draftDrawing ? [...drawings, draftDrawing] : drawings;
@@ -1488,8 +1660,8 @@ export default function StockChart({ symbol, height = 410 }) {
                             alignItems: 'center',
                             justifyContent: vertical ? 'center' : 'flex-start',
                             gap: '5px',
-                            width: vertical ? '32px' : 'auto',
-                            height: vertical ? '32px' : 'auto',
+                            width: vertical ? '30px' : 'auto',
+                            height: vertical ? '27px' : 'auto',
                             padding: vertical ? '0' : '4px 8px',
                             borderRadius: '7px',
                             border: active ? `1px solid ${accent}` : '1px solid transparent',
@@ -1502,7 +1674,7 @@ export default function StockChart({ symbol, height = 410 }) {
                             flexShrink: 0,
                         }}
                     >
-                        <Icon size={vertical ? 15 : 13} />
+                        <Icon size={vertical ? 14 : 13} />
                         {!vertical && <span>{tool.label}</span>}
                     </button>
                 );
@@ -1771,55 +1943,208 @@ export default function StockChart({ symbol, height = 410 }) {
                                 position: 'absolute',
                                 right: 0,
                                 top: 'calc(100% + 6px)',
-                                width: '210px',
+                                width: '272px',
                                 background: 'var(--color-surface)',
                                 border: '1px solid var(--color-border)',
                                 borderRadius: '10px',
-                                padding: '0.5rem',
+                                padding: '0.55rem',
                                 boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
-                                zIndex: 50,
+                                zIndex: 60,
                                 display: 'flex',
                                 flexDirection: 'column',
-                                gap: '4px',
+                                gap: '6px',
                             }}>
-                                <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-text-dim)', padding: '2px 6px 4px' }}>
-                                    Technical Indicators
+                                <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-text-dim)', padding: '2px 4px 4px', display: 'flex', justifyContent: 'space-between' }}>
+                                    <span>Technical Indicators</span>
+                                    <span style={{ opacity: 0.7, fontWeight: 500 }}>Edit Length & Color</span>
                                 </div>
                                 {INDICATOR_DEFS.map(ind => {
                                     const active = !!enabledIndicators[ind.key];
+                                    const param = indicatorParams[ind.key] || DEFAULT_INDICATOR_PARAMS[ind.key];
+                                    const indColor = param.color || ind.color;
+                                    const indLabel = `${ind.prefix} ${param.period || ind.period}`;
+                                    const draftVal = periodDrafts[ind.key] !== undefined ? periodDrafts[ind.key] : String(param.period || ind.period);
+
                                     return (
-                                        <button
+                                        <div
                                             key={ind.key}
-                                            type="button"
-                                            onClick={() => updateChartPrefs(prev => ({
-                                                indicators: {
-                                                    ...prev.indicators,
-                                                    [ind.key]: !prev.indicators[ind.key],
-                                                },
-                                            }))}
                                             style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'space-between',
+                                                borderRadius: '8px',
+                                                border: active ? `1px solid ${indColor}44` : '1px solid var(--color-border)',
+                                                background: active ? `${indColor}14` : 'var(--color-surface-alt)',
                                                 padding: '6px 8px',
-                                                borderRadius: '7px',
-                                                border: 'none',
-                                                background: active ? `${ind.color}1e` : 'transparent',
-                                                color: active ? 'var(--color-text)' : 'var(--color-text-muted)',
-                                                fontSize: '0.78rem',
-                                                fontWeight: active ? 700 : 500,
-                                                cursor: 'pointer',
-                                                textAlign: 'left',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '6px',
                                             }}
                                         >
-                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-                                                <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: ind.color }} />
-                                                {ind.label}
-                                            </span>
-                                            <span style={{ fontSize: '0.7rem', color: active ? ind.color : 'var(--color-text-dim)' }}>
-                                                {active ? 'ON' : 'OFF'}
-                                            </span>
-                                        </button>
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateChartPrefs(prev => ({
+                                                        indicators: {
+                                                            ...prev.indicators,
+                                                            [ind.key]: !prev.indicators[ind.key],
+                                                        },
+                                                    }))}
+                                                    style={{
+                                                        flex: 1,
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'space-between',
+                                                        border: 'none',
+                                                        background: 'transparent',
+                                                        color: active ? 'var(--color-text)' : 'var(--color-text-muted)',
+                                                        fontSize: '0.78rem',
+                                                        fontWeight: active ? 700 : 500,
+                                                        cursor: 'pointer',
+                                                        padding: 0,
+                                                        textAlign: 'left',
+                                                    }}
+                                                >
+                                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                                                        <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: indColor }} />
+                                                        {indLabel}
+                                                    </span>
+                                                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: active ? indColor : 'var(--color-text-dim)' }}>
+                                                        {active ? 'ON' : 'OFF'}
+                                                    </span>
+                                                </button>
+                                            </div>
+
+                                            {/* Period & Color Editor Row */}
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', fontSize: '0.71rem', color: 'var(--color-text-dim)' }}>
+                                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                                    <span>Len</span>
+                                                    <input
+                                                        type="number"
+                                                        min={ind.min}
+                                                        max={ind.max}
+                                                        value={draftVal}
+                                                        onChange={(e) => {
+                                                            const raw = e.target.value;
+                                                            setPeriodDrafts(prev => ({ ...prev, [ind.key]: raw }));
+                                                            const parsed = Math.round(Number(raw));
+                                                            if (raw !== '' && Number.isFinite(parsed) && parsed >= ind.min && parsed <= ind.max) {
+                                                                updateChartPrefs(prev => ({
+                                                                    indicatorParams: {
+                                                                        ...prev.indicatorParams,
+                                                                        [ind.key]: { ...param, period: parsed },
+                                                                    },
+                                                                }));
+                                                            }
+                                                        }}
+                                                        onBlur={() => {
+                                                            setPeriodDrafts(prev => {
+                                                                const copy = { ...prev };
+                                                                delete copy[ind.key];
+                                                                return copy;
+                                                            });
+                                                        }}
+                                                        style={{
+                                                            width: '52px',
+                                                            padding: '2px 5px',
+                                                            borderRadius: '5px',
+                                                            border: '1px solid var(--color-border)',
+                                                            background: 'var(--color-surface)',
+                                                            color: 'var(--color-text)',
+                                                            fontSize: '0.72rem',
+                                                            fontWeight: 700,
+                                                        }}
+                                                    />
+                                                </label>
+                                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                                    {['#2962ff', '#f59e0b', '#ec4899', '#a855f7', '#10b981', '#ef4444'].map(c => (
+                                                        <button
+                                                            key={c}
+                                                            type="button"
+                                                            onClick={() => updateChartPrefs(prev => ({
+                                                                indicatorParams: {
+                                                                    ...prev.indicatorParams,
+                                                                    [ind.key]: { ...param, color: c },
+                                                                },
+                                                            }))}
+                                                            title={`Set ${ind.prefix} color`}
+                                                            style={{
+                                                                width: '12px',
+                                                                height: '12px',
+                                                                borderRadius: '50%',
+                                                                background: c,
+                                                                border: indColor === c ? '2px solid #ffffff' : '1px solid rgba(0,0,0,0.4)',
+                                                                padding: 0,
+                                                                cursor: 'pointer',
+                                                            }}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {/* Optional RSI Signal MA Editor */}
+                                            {ind.type === 'rsi' && (
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', paddingTop: '4px', borderTop: '1px solid var(--color-border)', fontSize: '0.7rem', color: 'var(--color-text-dim)' }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => updateChartPrefs(prev => ({
+                                                            indicatorParams: {
+                                                                ...prev.indicatorParams,
+                                                                rsi14: { ...param, showMa: !param.showMa },
+                                                            },
+                                                        }))}
+                                                        style={{
+                                                            border: '1px solid var(--color-border)',
+                                                            borderRadius: '5px',
+                                                            padding: '2px 6px',
+                                                            background: param.showMa ? 'rgba(234, 179, 8, 0.16)' : 'transparent',
+                                                            color: param.showMa ? '#eab308' : 'var(--color-text-dim)',
+                                                            fontWeight: 600,
+                                                            cursor: 'pointer',
+                                                            fontSize: '0.69rem',
+                                                        }}
+                                                    >
+                                                        {param.showMa ? '✓ RSI SMA' : '+ RSI SMA'}
+                                                    </button>
+                                                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                        <span>SMA Len</span>
+                                                        <input
+                                                            type="number"
+                                                            min={2}
+                                                            max={50}
+                                                            value={periodDrafts.rsiMa !== undefined ? periodDrafts.rsiMa : String(param.maPeriod || 14)}
+                                                            onChange={(e) => {
+                                                                const raw = e.target.value;
+                                                                setPeriodDrafts(prev => ({ ...prev, rsiMa: raw }));
+                                                                const parsed = Math.round(Number(raw));
+                                                                if (raw !== '' && Number.isFinite(parsed) && parsed >= 2 && parsed <= 50) {
+                                                                    updateChartPrefs(prev => ({
+                                                                        indicatorParams: {
+                                                                            ...prev.indicatorParams,
+                                                                            rsi14: { ...param, maPeriod: parsed },
+                                                                        },
+                                                                    }));
+                                                                }
+                                                            }}
+                                                            onBlur={() => {
+                                                                setPeriodDrafts(prev => {
+                                                                    const copy = { ...prev };
+                                                                    delete copy.rsiMa;
+                                                                    return copy;
+                                                                });
+                                                            }}
+                                                            style={{
+                                                                width: '44px',
+                                                                padding: '2px 4px',
+                                                                borderRadius: '5px',
+                                                                border: '1px solid var(--color-border)',
+                                                                background: 'var(--color-surface)',
+                                                                color: 'var(--color-text)',
+                                                                fontSize: '0.71rem',
+                                                                fontWeight: 700,
+                                                            }}
+                                                        />
+                                                    </label>
+                                                </div>
+                                            )}
+                                        </div>
                                     );
                                 })}
                             </div>
@@ -1894,7 +2219,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                                 ))}
                                             </div>
 
-                                            {(selectedShape.type === 'line' || selectedShape.type === 'ray' || selectedShape.type === 'hline' || selectedShape.type === 'hray') && (
+                                            {(selectedShape.type === 'line' || selectedShape.type === 'ray' || selectedShape.type === 'hline' || selectedShape.type === 'hray' || selectedShape.type === 'brush') && (
                                                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
                                                     <button
                                                         type="button"
@@ -1925,6 +2250,51 @@ export default function StockChart({ symbol, height = 410 }) {
                                                             {idx + 1}px
                                                         </button>
                                                     ))}
+                                                </div>
+                                            )}
+
+                                            {selectedShape.type === 'text' && (
+                                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
+                                                    {[{ label: 'S', size: 11 }, { label: 'M', size: 13 }, { label: 'L', size: 16 }].map(sz => (
+                                                        <button
+                                                            key={sz.label}
+                                                            type="button"
+                                                            onClick={() => updateSelectedShape({ fontSize: sz.size })}
+                                                            style={{
+                                                                padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
+                                                                border: '1px solid var(--color-border)',
+                                                                background: (selectedShape.fontSize || 13) === sz.size ? 'rgba(212,175,55,0.16)' : 'transparent',
+                                                                color: (selectedShape.fontSize || 13) === sz.size ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                                fontSize: '0.7rem', fontWeight: 600,
+                                                            }}
+                                                        >
+                                                            {sz.label}
+                                                        </button>
+                                                    ))}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const px = pointToPixel(selectedShape.p1);
+                                                            setTextEditor({
+                                                                mode: 'edit',
+                                                                drawingId: selectedShape.id,
+                                                                pt: selectedShape.p1,
+                                                                x: px ? px.x : 120,
+                                                                y: px ? px.y : 120,
+                                                                value: selectedShape.text || '',
+                                                                color: selectedShape.color || '#f8fafc',
+                                                                fontSize: selectedShape.fontSize || 13,
+                                                            });
+                                                        }}
+                                                        style={{
+                                                            padding: '2px 7px', borderRadius: '5px', cursor: 'pointer',
+                                                            border: '1px solid rgba(56,189,248,0.4)',
+                                                            background: 'rgba(56,189,248,0.12)',
+                                                            color: '#38bdf8', fontSize: '0.7rem', fontWeight: 600,
+                                                        }}
+                                                    >
+                                                        Edit Text
+                                                    </button>
                                                 </div>
                                             )}
                                         </>
@@ -2064,14 +2434,17 @@ export default function StockChart({ symbol, height = 410 }) {
                     <div style={{
                         width: '40px',
                         flexShrink: 0,
+                        maxHeight: `${effectiveHeight}px`,
+                        overflowY: 'auto',
+                        scrollbarWidth: 'none',
                         background: 'var(--color-surface-alt)',
                         border: '1px solid var(--color-border)',
                         borderRadius: '10px',
-                        padding: '6px 4px',
+                        padding: '5px 4px',
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
-                        gap: '4px',
+                        gap: '3px',
                     }}>
                         {renderToolButtons(true)}
                     </div>
@@ -2099,9 +2472,24 @@ export default function StockChart({ symbol, height = 410 }) {
                             {INDICATOR_DEFS.filter(ind => enabledIndicators[ind.key]).map(ind => {
                                 const arr = computedIndicators[ind.key] || [];
                                 const lastVal = arr.length ? arr[arr.length - 1].value : null;
+                                const param = indicatorParams[ind.key] || DEFAULT_INDICATOR_PARAMS[ind.key];
+                                const indColor = param.color || ind.color;
+                                const indLabel = `${ind.prefix} ${param.period || ind.period}`;
+                                const rsiMaArr = ind.type === 'rsi' && param.showMa ? (computedIndicators.rsiMa || []) : [];
+                                const lastMaVal = rsiMaArr.length ? rsiMaArr[rsiMaArr.length - 1].value : null;
                                 return (
-                                    <span key={ind.key} style={{ color: ind.color }}>
-                                        {ind.label}: {lastVal != null ? (ind.type === 'rsi' ? lastVal : `₹${lastVal}`) : '—'}
+                                    <span
+                                        key={ind.key}
+                                        onClick={() => setShowIndicatorMenu(true)}
+                                        style={{ color: indColor, cursor: 'pointer', pointerEvents: 'auto' }}
+                                        title={`Click to edit ${indLabel} settings`}
+                                    >
+                                        {indLabel}: {lastVal != null ? (ind.type === 'rsi' ? lastVal : `₹${lastVal}`) : '—'}
+                                        {lastMaVal != null && (
+                                            <span style={{ color: param.maColor || '#eab308', marginLeft: '5px' }}>
+                                                (SMA {param.maPeriod || 14}: {lastMaVal})
+                                            </span>
+                                        )}
                                     </span>
                                 );
                             })}
@@ -2602,9 +2990,163 @@ export default function StockChart({ symbol, height = 410 }) {
                                         );
                                     }
 
+                                    if (d.type === 'brush' && Array.isArray(d.points) && d.points.length >= 2) {
+                                        const pxPts = d.points.map(p => pointToPixel(p)).filter(Boolean);
+                                        if (pxPts.length < 2) return null;
+                                        const pathD = pxPts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
+                                        return (
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                                <path
+                                                    d={pathD}
+                                                    fill="none"
+                                                    stroke="transparent"
+                                                    strokeWidth={14}
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                />
+                                                <path
+                                                    d={pathD}
+                                                    fill="none"
+                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    strokeWidth={isSelected ? strokeW + 0.8 : strokeW}
+                                                    strokeDasharray={dashAttr}
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                    style={{ pointerEvents: 'none' }}
+                                                />
+                                            </g>
+                                        );
+                                    }
+
+                                    if (d.type === 'text' && d.p1 && d.text) {
+                                        const c1 = pointToPixel(d.p1);
+                                        if (!c1) return null;
+                                        const fs = d.fontSize || 13;
+                                        const labelText = String(d.text);
+                                        const boxW = Math.max(48, labelText.length * (fs * 0.62) + 18);
+                                        const boxH = fs + 12;
+                                        return (
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                                <rect
+                                                    x={c1.x}
+                                                    y={c1.y - boxH / 2}
+                                                    width={boxW}
+                                                    height={boxH}
+                                                    rx={6}
+                                                    fill={isLight ? 'rgba(255,255,255,0.9)' : 'rgba(15, 23, 42, 0.86)'}
+                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    strokeWidth={isSelected ? 1.8 : 1.1}
+                                                    style={{ cursor: 'grab' }}
+                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setTextEditor({
+                                                            mode: 'edit',
+                                                            drawingId: d.id,
+                                                            pt: d.p1,
+                                                            x: c1.x,
+                                                            y: c1.y,
+                                                            value: d.text,
+                                                            color: shapeColor,
+                                                            fontSize: fs,
+                                                        });
+                                                    }}
+                                                />
+                                                <text
+                                                    x={c1.x + 9}
+                                                    y={c1.y + fs * 0.36}
+                                                    fill={shapeColor}
+                                                    fontSize={fs}
+                                                    fontWeight={700}
+                                                    style={{ pointerEvents: 'none' }}
+                                                >
+                                                    {labelText}
+                                                </text>
+                                            </g>
+                                        );
+                                    }
+
                                     return null;
                                 })}
                             </svg>
+
+                            {/* Floating Inline Text Annotation Editor */}
+                            {textEditor && (
+                                <form
+                                    onSubmit={saveTextAnnotation}
+                                    style={{
+                                        position: 'absolute',
+                                        left: `${Math.min(Math.max(8, textEditor.x), Math.max(8, plotWidth - 250))}px`,
+                                        top: `${Math.min(Math.max(8, textEditor.y - 20), Math.max(8, overlayHeight - 52))}px`,
+                                        zIndex: 45,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        background: 'var(--color-surface)',
+                                        border: '1px solid var(--color-gold)',
+                                        borderRadius: '8px',
+                                        padding: '4px 6px',
+                                        boxShadow: '0 10px 28px rgba(0,0,0,0.45)',
+                                    }}
+                                >
+                                    <input
+                                        type="text"
+                                        autoFocus
+                                        value={textEditor.value}
+                                        onChange={(e) => setTextEditor(prev => (prev ? { ...prev, value: e.target.value } : null))}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Escape') {
+                                                e.preventDefault();
+                                                setTextEditor(null);
+                                            }
+                                        }}
+                                        placeholder="Type chart note..."
+                                        maxLength={80}
+                                        style={{
+                                            width: '165px',
+                                            padding: '4px 6px',
+                                            borderRadius: '5px',
+                                            border: '1px solid var(--color-border)',
+                                            background: 'var(--color-surface-alt)',
+                                            color: 'var(--color-text)',
+                                            fontSize: '0.76rem',
+                                            outline: 'none',
+                                        }}
+                                    />
+                                    <button
+                                        type="submit"
+                                        style={{
+                                            padding: '4px 8px',
+                                            borderRadius: '5px',
+                                            border: 'none',
+                                            background: 'var(--color-gold)',
+                                            color: '#0B0B0D',
+                                            fontSize: '0.72rem',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        Save
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setTextEditor(null)}
+                                        style={{
+                                            padding: '4px 6px',
+                                            borderRadius: '5px',
+                                            border: '1px solid var(--color-border)',
+                                            background: 'transparent',
+                                            color: 'var(--color-text-dim)',
+                                            fontSize: '0.72rem',
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        ✕
+                                    </button>
+                                </form>
+                            )}
                         </div>
                     )}
                 </div>

@@ -71,6 +71,35 @@ function sanitizePrefs(rawPrefs) {
             rsi14: !!rawPrefs.indicators.rsi14,
         };
     }
+    if (rawPrefs.indicatorParams && typeof rawPrefs.indicatorParams === 'object') {
+        const p = rawPrefs.indicatorParams;
+        const clampPeriod = (v, min, max, fallback) => {
+            const n = Math.round(Number(v));
+            return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+        };
+        const cleanColor = (c, fallback) => (typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c.trim()) ? c.trim() : fallback);
+        out.indicatorParams = {
+            ema20: {
+                period: clampPeriod(p.ema20?.period, 1, 300, 20),
+                color: cleanColor(p.ema20?.color, '#2962ff'),
+            },
+            ema50: {
+                period: clampPeriod(p.ema50?.period, 1, 300, 50),
+                color: cleanColor(p.ema50?.color, '#f59e0b'),
+            },
+            sma200: {
+                period: clampPeriod(p.sma200?.period, 1, 500, 200),
+                color: cleanColor(p.sma200?.color, '#ec4899'),
+            },
+            rsi14: {
+                period: clampPeriod(p.rsi14?.period, 2, 100, 14),
+                color: cleanColor(p.rsi14?.color, '#a855f7'),
+                showMa: !!p.rsi14?.showMa,
+                maPeriod: clampPeriod(p.rsi14?.maPeriod, 2, 50, 14),
+                maColor: cleanColor(p.rsi14?.maColor, '#eab308'),
+            },
+        };
+    }
     return out;
 }
 
