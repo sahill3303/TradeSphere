@@ -71,7 +71,7 @@ const DEFAULT_INDICATOR_PARAMS = {
     ema20: { period: 20, color: '#2962ff' },
     ema50: { period: 50, color: '#f59e0b' },
     sma200: { period: 200, color: '#ec4899' },
-    rsi14: { period: 14, color: '#a855f7', showMa: false, maPeriod: 14, maColor: '#eab308' },
+    rsi14: { period: 14, color: '#a855f7', showMa: true, maPeriod: 14, maColor: '#eab308' },
 };
 
 function mergeIndicatorParams(rawParams) {
@@ -92,11 +92,20 @@ function toUnixSec(time) {
 }
 
 function formatVolume(v) {
-    if (!v) return '0';
-    if (v >= 10000000) return `${(v / 10000000).toFixed(2)} Cr`;
-    if (v >= 100000) return `${(v / 100000).toFixed(2)} L`;
-    if (v >= 1000) return `${(v / 1000).toFixed(1)} K`;
-    return String(v);
+    if (v == null || isNaN(v) || v <= 0) return '0';
+    if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)} B`;
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)} M`;
+    if (v >= 1_000) return `${(v / 1_000).toFixed(1)} K`;
+    return String(Math.round(v));
+}
+
+function getRsiZoneBadge(val) {
+    if (val == null || isNaN(val)) return null;
+    if (val >= 70) return { label: 'Overbought (≥70)', color: '#ef4444' };
+    if (val <= 30) return { label: 'Oversold (≤30)', color: '#10b981' };
+    if (val > 55) return { label: 'Bullish (55–70)', color: '#10b981' };
+    if (val < 45) return { label: 'Bearish (30–45)', color: '#f59e0b' };
+    return { label: 'Neutral (45–55)', color: '#94a3b8' };
 }
 
 function formatCrosshairTime(time, isIntraday) {
@@ -817,7 +826,6 @@ export default function StockChart({ symbol, height = 410 }) {
                 rightOffset: 18,
             },
             localization: {
-                priceFormatter: (p) => `₹${Number(p).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
                 ...(chartData.intraday ? {
                     timeFormatter: (t) => formatCrosshairTime(t, true),
                 } : {}),
@@ -825,6 +833,22 @@ export default function StockChart({ symbol, height = 410 }) {
             handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
             handleScroll: { mouseWheel: true, pressedMouseMove: activeTool === 'pan' },
         });
+
+        const rupeePriceFormat = {
+            type: 'custom',
+            minMove: 0.05,
+            formatter: (p) => `₹${Number(p).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
+        };
+        const volumePriceFormat = {
+            type: 'custom',
+            minMove: 1,
+            formatter: (v) => formatVolume(v),
+        };
+        const numericPriceFormat = {
+            type: 'custom',
+            minMove: 0.01,
+            formatter: (v) => Number(v).toFixed(2),
+        };
 
         let mainSeries;
         if (chartType === 'candles') {
@@ -835,6 +859,7 @@ export default function StockChart({ symbol, height = 410 }) {
                 borderDownColor: '#ef4444',
                 wickUpColor: '#10b981',
                 wickDownColor: '#ef4444',
+                priceFormat: rupeePriceFormat,
             });
             mainSeries.setData(
                 chartData.candles.map(c => ({
@@ -853,6 +878,7 @@ export default function StockChart({ symbol, height = 410 }) {
                 lineWidth: 2,
                 priceLineVisible: true,
                 lastValueVisible: true,
+                priceFormat: rupeePriceFormat,
             });
             mainSeries.setData(
                 chartData.candles.map(c => ({
@@ -862,12 +888,14 @@ export default function StockChart({ symbol, height = 410 }) {
             );
         }
 
-        // Volume histogram at bottom of main price pane
+        // Volume histogram at bottom of main price pane (formatted in M/K, never ₹)
         const hasVolume = chartData.candles.some(c => c.volume > 0);
         if (hasVolume) {
             const volumeSeries = chart.addSeries(HistogramSeries, {
-                priceFormat: { type: 'volume' },
+                priceFormat: volumePriceFormat,
                 priceScaleId: '',
+                lastValueVisible: true,
+                priceLineVisible: false,
             });
             volumeSeries.priceScale().applyOptions({
                 scaleMargins: { top: 0.85, bottom: 0 },
@@ -877,8 +905,8 @@ export default function StockChart({ symbol, height = 410 }) {
                     time: c.time,
                     value: c.volume,
                     color: c.close >= c.open
-                        ? 'rgba(16, 185, 129, 0.25)'
-                        : 'rgba(239, 68, 68, 0.25)',
+                        ? 'rgba(16, 185, 129, 0.28)'
+                        : 'rgba(239, 68, 68, 0.28)',
                 }))
             );
         }
@@ -895,15 +923,16 @@ export default function StockChart({ symbol, height = 410 }) {
                     priceLineVisible: false,
                     lastValueVisible: true,
                     crosshairMarkerVisible: false,
+                    priceFormat: rupeePriceFormat,
                 });
                 indSeries.setData(seriesData);
             }
         }
 
-        // Editable RSI sub-pane (+ optional Signal MA)
+        // Editable RSI sub-pane (+ optional Signal MA), formatted strictly as 0-100 oscillator (no ₹)
         if (enabledIndicators.rsi14 && computedIndicators.rsi14?.length) {
             const panes = chart.panes?.();
-            if (panes?.[0]) panes[0].setStretchFactor(3.1);
+            if (panes?.[0]) panes[0].setStretchFactor(3.0);
             const rsiPane = chart.addPane();
             rsiPane.setStretchFactor(1.0);
             const rsiSeries = rsiPane.addSeries(LineSeries, {
@@ -911,6 +940,17 @@ export default function StockChart({ symbol, height = 410 }) {
                 lineWidth: 1.8,
                 priceLineVisible: false,
                 lastValueVisible: true,
+                priceFormat: numericPriceFormat,
+                autoscaleInfoProvider: (original) => {
+                    const res = original();
+                    if (!res || !res.priceRange) return { priceRange: { minValue: 20, maxValue: 80 } };
+                    return {
+                        priceRange: {
+                            minValue: Math.min(20, res.priceRange.minValue),
+                            maxValue: Math.max(80, res.priceRange.maxValue),
+                        },
+                    };
+                },
             });
             rsiSeries.setData(computedIndicators.rsi14);
             if (indicatorParams.rsi14?.showMa && computedIndicators.rsiMa?.length) {
@@ -920,11 +960,13 @@ export default function StockChart({ symbol, height = 410 }) {
                     priceLineVisible: false,
                     lastValueVisible: true,
                     crosshairMarkerVisible: false,
+                    priceFormat: numericPriceFormat,
                 });
                 rsiMaSeries.setData(computedIndicators.rsiMa);
             }
-            rsiSeries.createPriceLine({ price: 70, color: 'rgba(239, 68, 68, 0.45)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
-            rsiSeries.createPriceLine({ price: 30, color: 'rgba(16, 185, 129, 0.45)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
+            rsiSeries.createPriceLine({ price: 70, color: 'rgba(239, 68, 68, 0.5)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'OB' });
+            rsiSeries.createPriceLine({ price: 50, color: 'rgba(148, 163, 184, 0.3)', lineWidth: 1, lineStyle: 3, axisLabelVisible: false });
+            rsiSeries.createPriceLine({ price: 30, color: 'rgba(16, 185, 129, 0.5)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'OS' });
         }
 
         chart.timeScale().fitContent();
@@ -1611,6 +1653,27 @@ export default function StockChart({ symbol, height = 410 }) {
     const candleTone = candleChange >= 0 ? '#10b981' : '#ef4444';
 
     const activeIndicatorCount = Object.values(enabledIndicators).filter(Boolean).length;
+    const avgVolume20 = useMemo(() => {
+        const nonZero = candlesList.slice(-20).map(c => c.volume).filter(v => v > 0);
+        if (!nonZero.length) return 0;
+        return Math.round(nonZero.reduce((a, b) => a + b, 0) / nonZero.length);
+    }, [candlesList]);
+    const activeVolRatio = activeCandle?.volume > 0 && avgVolume20 > 0
+        ? (activeCandle.volume / avgVolume20).toFixed(1)
+        : null;
+
+    // Look up indicator value at hovered candle time (or latest candle when not hovering)
+    const activeTimeKey = activeCandle ? String(activeCandle.time) : null;
+    const activeRsiParam = indicatorParams.rsi14 || DEFAULT_INDICATOR_PARAMS.rsi14;
+    const activeRsiList = computedIndicators.rsi14 || [];
+    const activeRsiPt = (activeTimeKey && activeRsiList.find(p => String(p.time) === activeTimeKey))
+        || (activeRsiList.length ? activeRsiList[activeRsiList.length - 1] : null);
+    const activeRsiVal = activeRsiPt ? activeRsiPt.value : null;
+    const activeRsiMaList = computedIndicators.rsiMa || [];
+    const activeRsiMaPt = (activeTimeKey && activeRsiMaList.find(p => String(p.time) === activeTimeKey))
+        || (activeRsiMaList.length ? activeRsiMaList[activeRsiMaList.length - 1] : null);
+    const activeRsiMaVal = activeRsiMaPt ? activeRsiMaPt.value : null;
+    const rsiZone = enabledIndicators.rsi14 ? getRsiZoneBadge(activeRsiVal) : null;
 
     // Measurement helper
     const measureStats = useMemo(() => {
@@ -1839,7 +1902,14 @@ export default function StockChart({ symbol, height = 410 }) {
                                 {formatSignedPrice(candleChange)} ({formatSignedPct(candleChangePct)})
                             </span>
                             {activeCandle.volume > 0 && (
-                                <span>Vol <strong style={{ color: candleTone }}>{formatVolume(activeCandle.volume)}</strong></span>
+                                <span title={avgVolume20 > 0 ? `20-bar Avg Volume: ${formatVolume(avgVolume20)}` : undefined}>
+                                    Vol <strong style={{ color: candleTone }}>{formatVolume(activeCandle.volume)}</strong>
+                                    {avgVolume20 > 0 && (
+                                        <span style={{ opacity: 0.78, marginLeft: '4px', fontSize: '0.69rem' }}>
+                                            ({activeVolRatio}x · Avg {formatVolume(avgVolume20)})
+                                        </span>
+                                    )}
+                                </span>
                             )}
                         </div>
                     )}
@@ -2451,8 +2521,8 @@ export default function StockChart({ symbol, height = 410 }) {
                 )}
 
                 <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
-                    {/* Active Indicators Live Legend Overlay (Top Left like TradingView) */}
-                    {activeIndicatorCount > 0 && chartData && (
+                    {/* Active Price Overlay Indicators Live Legend (Pane 0 Top Left) */}
+                    {INDICATOR_DEFS.some(ind => ind.type !== 'rsi' && enabledIndicators[ind.key]) && chartData && (
                         <div style={{
                             position: 'absolute',
                             top: '8px',
@@ -2464,19 +2534,19 @@ export default function StockChart({ symbol, height = 410 }) {
                             pointerEvents: 'none',
                             fontSize: '0.71rem',
                             fontWeight: 600,
-                            background: isLight ? 'rgba(255,255,255,0.75)' : 'rgba(11,14,20,0.65)',
+                            background: isLight ? 'rgba(255,255,255,0.8)' : 'rgba(11,14,20,0.68)',
                             padding: '2px 8px',
                             borderRadius: '6px',
                             backdropFilter: 'blur(4px)',
                         }}>
-                            {INDICATOR_DEFS.filter(ind => enabledIndicators[ind.key]).map(ind => {
+                            {INDICATOR_DEFS.filter(ind => ind.type !== 'rsi' && enabledIndicators[ind.key]).map(ind => {
                                 const arr = computedIndicators[ind.key] || [];
-                                const lastVal = arr.length ? arr[arr.length - 1].value : null;
+                                const ptMatch = (activeTimeKey && arr.find(p => String(p.time) === activeTimeKey))
+                                    || (arr.length ? arr[arr.length - 1] : null);
+                                const val = ptMatch ? ptMatch.value : null;
                                 const param = indicatorParams[ind.key] || DEFAULT_INDICATOR_PARAMS[ind.key];
                                 const indColor = param.color || ind.color;
                                 const indLabel = `${ind.prefix} ${param.period || ind.period}`;
-                                const rsiMaArr = ind.type === 'rsi' && param.showMa ? (computedIndicators.rsiMa || []) : [];
-                                const lastMaVal = rsiMaArr.length ? rsiMaArr[rsiMaArr.length - 1].value : null;
                                 return (
                                     <span
                                         key={ind.key}
@@ -2484,15 +2554,56 @@ export default function StockChart({ symbol, height = 410 }) {
                                         style={{ color: indColor, cursor: 'pointer', pointerEvents: 'auto' }}
                                         title={`Click to edit ${indLabel} settings`}
                                     >
-                                        {indLabel}: {lastVal != null ? (ind.type === 'rsi' ? lastVal : `₹${lastVal}`) : '—'}
-                                        {lastMaVal != null && (
-                                            <span style={{ color: param.maColor || '#eab308', marginLeft: '5px' }}>
-                                                (SMA {param.maPeriod || 14}: {lastMaVal})
-                                            </span>
-                                        )}
+                                        {indLabel}: {val != null ? formatPrice(val) : '—'}
                                     </span>
                                 );
                             })}
+                        </div>
+                    )}
+
+                    {/* RSI Oscillator Sub-Pane Live Legend (Pane 1 Top Left — clear score + zone, no ₹) */}
+                    {enabledIndicators.rsi14 && chartData && !loading && !error && (
+                        <div style={{
+                            position: 'absolute',
+                            top: `${overlayHeight + 6}px`,
+                            left: '10px',
+                            zIndex: 15,
+                            display: 'flex',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '0.5rem',
+                            pointerEvents: 'none',
+                            fontSize: '0.71rem',
+                            fontWeight: 600,
+                            background: isLight ? 'rgba(255,255,255,0.82)' : 'rgba(11,14,20,0.72)',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            backdropFilter: 'blur(4px)',
+                        }}>
+                            <span
+                                onClick={() => setShowIndicatorMenu(true)}
+                                style={{ color: activeRsiParam.color || '#a855f7', cursor: 'pointer', pointerEvents: 'auto' }}
+                                title="Click to edit RSI length, color, or SMA"
+                            >
+                                RSI ({activeRsiParam.period || 14}): <strong>{activeRsiVal != null ? Number(activeRsiVal).toFixed(2) : '—'}</strong>
+                            </span>
+                            {activeRsiParam.showMa && activeRsiMaVal != null && (
+                                <span style={{ color: activeRsiParam.maColor || '#eab308' }}>
+                                    SMA ({activeRsiParam.maPeriod || 14}): <strong>{Number(activeRsiMaVal).toFixed(2)}</strong>
+                                </span>
+                            )}
+                            {rsiZone && (
+                                <span style={{
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    fontSize: '0.66rem',
+                                    fontWeight: 700,
+                                    color: rsiZone.color,
+                                    background: `${rsiZone.color}1e`,
+                                }}>
+                                    {rsiZone.label}
+                                </span>
+                            )}
                         </div>
                     )}
 
