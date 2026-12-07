@@ -286,18 +286,18 @@ export default function ClientsList() {
 
     return (
         <div className="page">
-            <div className="page__header" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div className="page__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexDirection: 'row', gap: '0.5rem' }}>
                 <div>
-                    <h2 className="page__title" style={{ marginBottom: '0.2rem' }}>Your Accounts</h2>
-                    <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-muted)' }}>
+                    <h2 className="page__title" style={{ margin: 0 }}>Your Accounts</h2>
+                    <p className="hide-mobile" style={{ margin: '0.2rem 0 0 0', fontSize: '0.86rem', color: 'var(--color-text-muted)' }}>
                         Centralized registry of Demat accounts, broker platforms, and allocated trading capital.
                     </p>
                 </div>
-                <Button variant="primary" onClick={openAddModal} className="hide-mobile">+ Add Account</Button>
+                <Button variant="primary" size="small" onClick={openAddModal}>+ Add Account</Button>
             </div>
 
-            {/* Structured Account Policy Summary */}
-            <div style={{
+            {/* Structured Account Policy Summary (hidden on mobile once at least 1 account exists) */}
+            <div className={clients.length > 0 ? 'hide-mobile' : ''} style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
                 gap: '0.75rem',

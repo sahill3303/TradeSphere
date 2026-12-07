@@ -1232,11 +1232,11 @@ export default function TradesList() {
             <div className="paper-trade-header">
                 <div>
                     <h2>Trades & Journal</h2>
-                    <p>
+                    <p className="hide-mobile">
                         Track active intraday, swing & MTF setups, manage lists, and record exit execution.
                     </p>
                 </div>
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', flexShrink: 0 }}>
                     <button
                         className="btn-paper-action btn-new-trade"
                         onClick={handleOpenTradeAction}
@@ -1338,8 +1338,8 @@ export default function TradesList() {
                             </div>
                         </div>
 
-                        {/* Card 3: Win Ratio */}
-                        <div className="kpi-card">
+                        {/* Card 3: Win Ratio (hidden on compact mobile) */}
+                        <div className="kpi-card kpi-card--mobile-hide">
                             <div>
                                 <div className="kpi-header">
                                     <span className="kpi-label">Win Ratio</span>
@@ -1358,8 +1358,8 @@ export default function TradesList() {
                             </div>
                         </div>
 
-                        {/* Card 4: Average R:R */}
-                        <div className="kpi-card">
+                        {/* Card 4: Average R:R (hidden on compact mobile) */}
+                        <div className="kpi-card kpi-card--mobile-hide">
                             <div>
                                 <div className="kpi-header">
                                     <span className="kpi-label">Average R:R</span>

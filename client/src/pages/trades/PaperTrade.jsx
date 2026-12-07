@@ -459,16 +459,16 @@ export default function PaperTrade() {
     return (
         <div className="page paper-trade-container">
             {/* Hero & Title Banner */}
-            <header className="page__header" style={{ alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 'var(--space-lg)' }}>
+            <header className="page__header paper-mobile-header" style={{ alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)' }}>
                 <div>
-                    <h1 className="page__title" style={{ marginBottom: '0.4rem' }}>
-                        Paper Trading & Conviction Portfolio
+                    <h1 className="page__title" style={{ marginBottom: '0.2rem' }}>
+                        Paper Trading
                     </h1>
-                    <p className="page__subtitle" style={{ lineHeight: '1.6', maxWidth: '800px' }}>
+                    <p className="page__subtitle hide-mobile" style={{ lineHeight: '1.6', maxWidth: '800px' }}>
                         Test high-conviction trade ideas, fine-tune strategies without capital risk, and manage your practice portfolio with real-time margin accounting.
                     </p>
                 </div>
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div className="paper-mobile-header__actions">
                     <button
                         className="btn-paper-action btn-add-funds"
                         onClick={() => {
@@ -477,7 +477,7 @@ export default function PaperTrade() {
                             setShowFundsModal(true);
                         }}
                     >
-                        <span><Coins size={18} /></span> Manage Virtual Funds
+                        <Coins size={15} /> <span>Add Cash</span>
                     </button>
                     <button 
                         className="btn-paper-action btn-new-trade" 
@@ -491,7 +491,7 @@ export default function PaperTrade() {
                             }
                         }}
                     >
-                        <Rocket size={16} /> <span>+ Open Position</span>
+                        <Rocket size={15} /> <span>+ Open</span>
                     </button>
                 </div>
             </header>
@@ -569,8 +569,8 @@ export default function PaperTrade() {
                         </div>
                     </div>
 
-                    {/* Card 2: Available Virtual Cash */}
-                    <div className="kpi-card kpi-card--cash">
+                    {/* Card 2: Available Virtual Cash (hidden on compact mobile) */}
+                    <div className="kpi-card kpi-card--cash kpi-card--mobile-hide">
                         <div>
                             <div className="kpi-header">
                                 <span className="kpi-label">Available Virtual Cash</span>
@@ -583,8 +583,8 @@ export default function PaperTrade() {
                         </div>
                     </div>
 
-                    {/* Card 3: Invested Margin Capital */}
-                    <div className="kpi-card">
+                    {/* Card 3: Invested Margin Capital (hidden on compact mobile) */}
+                    <div className="kpi-card kpi-card--mobile-hide">
                         <div>
                             <div className="kpi-header">
                                 <span className="kpi-label">Deployed Capital (Open)</span>

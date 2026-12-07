@@ -1020,7 +1020,7 @@ export default function PortfolioList() {
                         <PieChart size={28} color="var(--color-gold, #d4af37)" />
                         Investment Portfolio
                     </h1>
-                    <p className="portfolio-header__subtitle">
+                    <p className="portfolio-header__subtitle hide-mobile">
                         Conviction equity portfolio, real-time valuation, benchmark comparison & asset allocation
                     </p>
                 </div>
@@ -1061,8 +1061,8 @@ export default function PortfolioList() {
                         </div>
                     </div>
 
-                    {/* 2. Total Capital Invested */}
-                    <div className="portfolio-kpi-card">
+                    {/* 2. Total Capital Invested (hidden on compact mobile — kept clean like Zerodha) */}
+                    <div className="portfolio-kpi-card portfolio-kpi-card--mobile-hide">
                         <div className="kpi-header">
                             <span className="kpi-title">Invested Capital</span>
                             <div className="kpi-icon-wrap"><Shield size={16} /></div>
@@ -1091,8 +1091,8 @@ export default function PortfolioList() {
                         </div>
                     </div>
 
-                    {/* 4. Realized Returns (Booked Profits) */}
-                    <div className="portfolio-kpi-card">
+                    {/* 4. Realized Returns (hidden on compact mobile) */}
+                    <div className="portfolio-kpi-card portfolio-kpi-card--mobile-hide">
                         <div className="kpi-header">
                             <span className="kpi-title">Realized Returns</span>
                             <div className="kpi-icon-wrap"><Award size={16} /></div>
@@ -1105,8 +1105,8 @@ export default function PortfolioList() {
                         </div>
                     </div>
 
-                    {/* 5. Portfolio Alpha vs NIFTY 50 */}
-                    <div className="portfolio-kpi-card">
+                    {/* 5. Portfolio Alpha vs NIFTY 50 (shown in chart below; hidden from mobile top stats) */}
+                    <div className="portfolio-kpi-card portfolio-kpi-card--mobile-hide">
                         <div className="kpi-header">
                             <span className="kpi-title">Alpha vs NIFTY 50 ({selectedTimeframe})</span>
                             <div className="kpi-icon-wrap"><Sparkles size={16} color="var(--color-gold, #d4af37)" /></div>

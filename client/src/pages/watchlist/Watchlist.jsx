@@ -379,12 +379,7 @@ export default function Watchlist() {
         <div className="page watchlist-page">
             {/* Header */}
             <header className="page__header watchlist-header">
-                <div>
-                    <h1 className="page__title" style={{ marginBottom: '0.2rem' }}>Watchlist</h1>
-                    <p className="page__subtitle" style={{ margin: 0 }}>
-                        Track live NSE/BSE prices, intraday movers, and custom curated watchlists
-                    </p>
-                </div>
+                <h1 className="page__title" style={{ margin: 0 }}>Watchlist</h1>
 
                 <div className="watchlist-header__actions">
                     {activeSymbols.length > 0 && (
@@ -393,19 +388,19 @@ export default function Watchlist() {
                             className="btn btn--secondary btn--small"
                             onClick={() => fetchPrices(activeSymbols)}
                             disabled={pricesLoading}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                         >
-                            <RefreshCw size={14} className={pricesLoading ? 'spin' : ''} />
-                            <span>{pricesLoading ? 'Refreshing...' : 'Refresh Quotes'}</span>
+                            <RefreshCw size={13} className={pricesLoading ? 'spin' : ''} />
+                            <span>{pricesLoading ? 'Refreshing...' : 'Refresh'}</span>
                         </button>
                     )}
                     <button
                         type="button"
-                        className="btn btn--primary"
+                        className="btn btn--primary btn--small"
                         onClick={() => setShowNewCategoryModal(true)}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                     >
-                        <Plus size={16} />
+                        <Plus size={14} />
                         <span>New Watchlist</span>
                     </button>
                 </div>
@@ -514,9 +509,9 @@ export default function Watchlist() {
                     )}
                 </div>
 
-                {/* Live Watchlist Summary Pills */}
+                {/* Live Watchlist Summary Pills — desktop only (keeps mobile uncluttered) */}
                 {activeCategory && (
-                    <div className="watchlist-summary-pills">
+                    <div className="watchlist-summary-pills hide-mobile">
                         <span className="watchlist-stat-pill">
                             <span>{listSummary.total} Stock{listSummary.total === 1 ? '' : 's'}</span>
                         </span>
@@ -588,7 +583,7 @@ export default function Watchlist() {
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                             >
                                 <Trash2 size={13} />
-                                <span>Delete List</span>
+                                <span>Delete<span className="hide-mobile"> List</span></span>
                             </button>
                         )}
 

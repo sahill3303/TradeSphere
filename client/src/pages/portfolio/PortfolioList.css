@@ -740,7 +740,66 @@
 /* ── Responsive Adjustments ── */
 @media (max-width: 900px) {
     .portfolio-page {
-        padding: 1rem 1rem 3rem 1rem;
+        padding: 0.9rem 0.85rem 2.5rem;
+    }
+
+    .portfolio-header {
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 0.5rem;
+        margin-bottom: 0.85rem;
+    }
+
+    .portfolio-header__title {
+        font-size: 1.15rem;
+    }
+
+    .portfolio-header__title svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    .btn-open-position {
+        padding: 0.42rem 0.78rem;
+        font-size: 0.76rem;
+        white-space: nowrap;
+    }
+
+    .portfolio-kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.55rem;
+        margin-bottom: 0.9rem;
+    }
+
+    .portfolio-kpi-card--mobile-hide {
+        display: none !important;
+    }
+
+    .portfolio-kpi-card {
+        padding: 0.72rem 0.8rem;
+        border-radius: 10px;
+    }
+
+    .portfolio-kpi-card .kpi-header {
+        margin-bottom: 0.35rem;
+    }
+
+    .portfolio-kpi-card .kpi-title {
+        font-size: 0.67rem;
+    }
+
+    .portfolio-kpi-card .kpi-icon-wrap {
+        display: none;
+    }
+
+    .portfolio-kpi-card .kpi-value {
+        font-size: 1.05rem;
+        margin-bottom: 0.25rem;
+    }
+
+    .portfolio-kpi-card .kpi-sub {
+        font-size: 0.68rem;
     }
     
     .benchmark-card__header {
