@@ -100,6 +100,18 @@ function formatPrice(val) {
     return `₹${Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function formatSignedPrice(val) {
+    if (val == null || isNaN(val)) return '—';
+    const num = Number(val);
+    return `${num >= 0 ? '+' : '-'}₹${Math.abs(num).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatSignedPct(val) {
+    if (val == null || isNaN(val)) return '0.00%';
+    const num = Number(val);
+    return `${num >= 0 ? '+' : ''}${num.toFixed(2)}%`;
+}
+
 const INDEX_ALIASES = new Set([
     'NIFTY 50', 'NIFTY', 'NIFTY50', 'NSE:NIFTY', '%5ENSEI', '^NSEI',
     'SENSEX', 'BSE:SENSEX', '%5EBSESN', '^BSESN',
@@ -805,7 +817,15 @@ export default function StockChart({ symbol, height = 410 }) {
         chartRef.current = chart;
         seriesRef.current = mainSeries;
 
-        const candleMap = new Map(chartData.candles.map(c => [String(c.time), c]));
+        const candleMap = new Map(
+            chartData.candles.map((c, idx) => [
+                String(c.time),
+                {
+                    ...c,
+                    prevClose: idx > 0 ? chartData.candles[idx - 1].close : c.open,
+                },
+            ])
+        );
         chart.subscribeCrosshairMove((param) => {
             if (!param || !param.time) {
                 setHoverPoint(null);
@@ -1279,8 +1299,31 @@ export default function StockChart({ symbol, height = 410 }) {
     const measuredTimeScaleWidth = chartRef.current?.timeScale?.()?.width?.();
     const plotWidth = measuredTimeScaleWidth > 0 ? measuredTimeScaleWidth : Math.max(200, svgWidth - 70);
 
-    const latest = hoverPoint || (chartData?.candles?.length ? chartData.candles[chartData.candles.length - 1] : null);
-    const isPos = (chartData?.periodChange ?? 0) >= 0;
+    const candlesList = chartData?.candles || [];
+    const lastCandle = candlesList.length
+        ? {
+            ...candlesList[candlesList.length - 1],
+            prevClose: candlesList.length >= 2 ? candlesList[candlesList.length - 2].close : candlesList[0].open,
+        }
+        : null;
+    const activeCandle = hoverPoint || lastCandle;
+
+    const cmp = chartData?.currentPrice ?? lastCandle?.close ?? null;
+    const dayChange = chartData?.dayChange != null
+        ? Number(chartData.dayChange)
+        : (lastCandle ? Number((lastCandle.close - lastCandle.prevClose).toFixed(2)) : 0);
+    const dayChangePct = chartData?.dayChangePct != null
+        ? Number(chartData.dayChangePct)
+        : (lastCandle?.prevClose > 0 ? Number(((dayChange / lastCandle.prevClose) * 100).toFixed(2)) : 0);
+    const dayHigh = chartData?.dayHigh ?? lastCandle?.high ?? null;
+    const dayLow = chartData?.dayLow ?? lastCandle?.low ?? null;
+    const isDayPos = dayChange >= 0;
+
+    const candleBase = activeCandle ? (activeCandle.prevClose ?? activeCandle.open) : 0;
+    const candleChange = activeCandle ? Number((activeCandle.close - candleBase).toFixed(2)) : 0;
+    const candleChangePct = candleBase > 0 ? Number(((candleChange / candleBase) * 100).toFixed(2)) : 0;
+    const candleTone = candleChange >= 0 ? '#10b981' : '#ef4444';
+
     const activeIndicatorCount = Object.values(enabledIndicators).filter(Boolean).length;
 
     // Measurement helper
@@ -1387,20 +1430,45 @@ export default function StockChart({ symbol, height = 410 }) {
                             {String(symbol || '').toUpperCase()} · {TIMEFRAMES.find(t => t.key === timeframe)?.label}
                         </span>
                         {chartData && (
-                            <span style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '0.77rem',
-                                fontWeight: 700,
-                                padding: '2px 8px',
-                                borderRadius: '6px',
-                                background: isPos ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
-                                color: isPos ? '#10b981' : '#ef4444',
-                            }}>
-                                {isPos ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-                                {isPos ? '+' : ''}₹{Number(chartData.periodChange).toLocaleString('en-IN')} ({isPos ? '+' : ''}{chartData.periodChangePct}%)
-                            </span>
+                            <>
+                                <span style={{
+                                    fontSize: '0.88rem',
+                                    fontWeight: 800,
+                                    color: 'var(--color-text)',
+                                    letterSpacing: '0.01em',
+                                }}>
+                                    {formatPrice(cmp)}
+                                </span>
+                                <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                    padding: '2px 8px',
+                                    borderRadius: '6px',
+                                    background: isDayPos ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+                                    color: isDayPos ? '#10b981' : '#ef4444',
+                                }}>
+                                    {isDayPos ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+                                    {formatSignedPrice(dayChange)} ({formatSignedPct(dayChangePct)})
+                                </span>
+                                <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.45rem',
+                                    fontSize: '0.72rem',
+                                    color: 'var(--color-text-dim)',
+                                    padding: '2px 8px',
+                                    borderRadius: '6px',
+                                    background: 'var(--color-surface-alt)',
+                                    border: '1px solid var(--color-border)',
+                                }}>
+                                    <span>Day H <strong style={{ color: '#10b981' }}>{formatPrice(dayHigh)}</strong></span>
+                                    <span style={{ opacity: 0.45 }}>·</span>
+                                    <span>L <strong style={{ color: '#ef4444' }}>{formatPrice(dayLow)}</strong></span>
+                                </span>
+                            </>
                         )}
                         {isAuthenticated && syncStatus !== 'idle' && (
                             syncStatus === 'error' ? (
@@ -1464,37 +1532,28 @@ export default function StockChart({ symbol, height = 410 }) {
                         )}
                     </div>
 
-                    {latest && chartData && (
+                    {activeCandle && chartData && (
                         <div style={{
                             display: 'flex',
                             flexWrap: 'wrap',
-                            gap: '0.7rem',
+                            gap: '0.65rem',
                             marginTop: '0.35rem',
-                            fontSize: '0.75rem',
+                            fontSize: '0.74rem',
                             color: 'var(--color-text-dim)',
                             alignItems: 'center',
                         }}>
-                            {hoverPoint ? (
-                                <>
-                                    <span style={{ color: 'var(--color-gold)', fontWeight: 600 }}>
-                                        {formatCrosshairTime(hoverPoint.time, chartData.intraday)}
-                                    </span>
-                                    <span>O <strong style={{ color: 'var(--color-text)' }}>₹{hoverPoint.open}</strong></span>
-                                    <span>H <strong style={{ color: '#10b981' }}>₹{hoverPoint.high}</strong></span>
-                                    <span>L <strong style={{ color: '#ef4444' }}>₹{hoverPoint.low}</strong></span>
-                                    <span>C <strong style={{ color: 'var(--color-text)' }}>₹{hoverPoint.close}</strong></span>
-                                    {hoverPoint.volume > 0 && <span>Vol <strong style={{ color: 'var(--color-text)' }}>{formatVolume(hoverPoint.volume)}</strong></span>}
-                                </>
-                            ) : (
-                                <>
-                                    <span>H <strong style={{ color: '#10b981' }}>₹{Number(chartData.periodHigh).toLocaleString('en-IN')}</strong></span>
-                                    <span>L <strong style={{ color: '#ef4444' }}>₹{Number(chartData.periodLow).toLocaleString('en-IN')}</strong></span>
-                                    <span style={{ opacity: 0.85 }}>
-                                        {activeTool === 'pan'
-                                            ? 'Drag to pan · Click & drag any drawing directly'
-                                            : 'Click or click-drag to draw (Hold Shift for straight line · Esc cancels)'}
-                                    </span>
-                                </>
+                            <span style={{ color: 'var(--color-gold)', fontWeight: 600 }}>
+                                {formatCrosshairTime(activeCandle.time, chartData.intraday)}
+                            </span>
+                            <span>O <strong style={{ color: candleTone }}>{formatPrice(activeCandle.open)}</strong></span>
+                            <span>H <strong style={{ color: candleTone }}>{formatPrice(activeCandle.high)}</strong></span>
+                            <span>L <strong style={{ color: candleTone }}>{formatPrice(activeCandle.low)}</strong></span>
+                            <span>C <strong style={{ color: candleTone }}>{formatPrice(activeCandle.close)}</strong></span>
+                            <span style={{ color: candleTone, fontWeight: 700 }}>
+                                {formatSignedPrice(candleChange)} ({formatSignedPct(candleChangePct)})
+                            </span>
+                            {activeCandle.volume > 0 && (
+                                <span>Vol <strong style={{ color: candleTone }}>{formatVolume(activeCandle.volume)}</strong></span>
                             )}
                         </div>
                     )}

@@ -536,11 +536,67 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
 
             if (candles.length === 0) continue;
 
-            const currentPrice = Number((meta.regularMarketPrice || candles[candles.length - 1].close).toFixed(2));
+            const lastCandle = candles[candles.length - 1];
+            const currentPrice = Number((meta.regularMarketPrice || lastCandle.close).toFixed(2));
             const basePrice = Number(candles[0].open || candles[0].close);
 
             const periodChange = Number((currentPrice - basePrice).toFixed(2));
             const periodChangePct = basePrice > 0 ? Number(((periodChange / basePrice) * 100).toFixed(2)) : 0;
+
+            // Compute accurate current trading day stats (CMP, Day H/L, Day Change vs yesterday's close)
+            const toIstDateKey = (t) => (typeof t === 'number'
+                ? new Date((t + 19800) * 1000).toISOString().slice(0, 10)
+                : String(t));
+
+            let dayHigh = meta.regularMarketDayHigh != null && !isNaN(meta.regularMarketDayHigh)
+                ? Number(meta.regularMarketDayHigh.toFixed(2))
+                : null;
+            let dayLow = meta.regularMarketDayLow != null && !isNaN(meta.regularMarketDayLow)
+                ? Number(meta.regularMarketDayLow.toFixed(2))
+                : null;
+            let prevDayClose = meta.regularMarketPreviousClose ?? meta.previousClose ?? null;
+
+            if (cfg.intraday) {
+                const latestDayKey = toIstDateKey(lastCandle.time);
+                const todayBars = candles.filter(c => toIstDateKey(c.time) === latestDayKey);
+                if (dayHigh == null && todayBars.length) {
+                    dayHigh = Number(Math.max(...todayBars.map(c => c.high)).toFixed(2));
+                }
+                if (dayLow == null && todayBars.length) {
+                    dayLow = Number(Math.min(...todayBars.map(c => c.low)).toFixed(2));
+                }
+                if (prevDayClose == null) {
+                    for (let j = candles.length - 1; j >= 0; j--) {
+                        if (toIstDateKey(candles[j].time) !== latestDayKey) {
+                            prevDayClose = candles[j].close;
+                            break;
+                        }
+                    }
+                }
+            } else if (rangeKey === '1D') {
+                if (dayHigh == null) dayHigh = lastCandle.high;
+                if (dayLow == null) dayLow = lastCandle.low;
+                if (prevDayClose == null && candles.length >= 2) {
+                    prevDayClose = candles[candles.length - 2].close;
+                }
+            }
+
+            // For 1W / 1M (or if Yahoo omitted intraday prevClose in chart meta), resolve from quote cache/API
+            if (prevDayClose == null || dayHigh == null || dayLow == null) {
+                const cachedQuote = priceCache.get(cleanSym)?.data || lastKnownPrice.get(cleanSym);
+                if (prevDayClose == null && cachedQuote?.previousClose) {
+                    prevDayClose = Number(cachedQuote.previousClose);
+                } else if (prevDayClose == null) {
+                    const freshQuote = await fetchFromYahooFinance(cleanSym).catch(() => null);
+                    if (freshQuote?.previousClose) prevDayClose = Number(freshQuote.previousClose);
+                }
+            }
+
+            if (dayHigh == null) dayHigh = lastCandle.high;
+            if (dayLow == null) dayLow = lastCandle.low;
+            const resolvedPrevClose = Number((prevDayClose ?? lastCandle.open ?? currentPrice).toFixed(2));
+            const dayChange = Number((currentPrice - resolvedPrevClose).toFixed(2));
+            const dayChangePct = resolvedPrevClose > 0 ? Number(((dayChange / resolvedPrevClose) * 100).toFixed(2)) : 0;
 
             const payload = {
                 symbol: cleanSym,
@@ -549,7 +605,13 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
                 intraday: cfg.intraday,
                 currency: meta.currency || 'INR',
                 currentPrice,
-                previousClose: Number((meta.chartPreviousClose || basePrice).toFixed(2)),
+                previousClose: resolvedPrevClose,
+                dayOpen: lastCandle.open,
+                dayHigh,
+                dayLow,
+                dayVolume: Number((meta.regularMarketVolume ?? lastCandle.volume ?? 0)),
+                dayChange,
+                dayChangePct,
                 periodChange,
                 periodChangePct,
                 periodHigh: periodHigh > -Infinity ? Number(periodHigh.toFixed(2)) : currentPrice,
