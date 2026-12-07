@@ -2,13 +2,14 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Search, TrendingUp, TrendingDown, Trash2, X, Plus,
-    RefreshCw, Rocket, Pencil, Check
+    RefreshCw, Rocket, Pencil, Check, CandlestickChart
 } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import { TableSkeleton } from '../../components/common/Skeleton';
 import api from '../../api/axios';
 import { fetchBatchPricesCached } from '../../utils/priceClient';
 import StockLogo from '../../components/common/StockLogo';
+import StockChart from '../../components/common/StockChart';
 import './Watchlist.css';
 
 export default function Watchlist() {
@@ -32,6 +33,9 @@ export default function Watchlist() {
     const [showNewCategoryModal, setShowNewCategoryModal] = useState(false);
     const [newCategoryName, setNewCategoryName] = useState('');
     const [creatingCategory, setCreatingCategory] = useState(false);
+
+    // Chart Popup Modal
+    const [chartModalStock, setChartModalStock] = useState(null); // { symbol, ticker, name }
 
     const searchTimeoutRef = useRef(null);
     const searchInputRef = useRef(null);
@@ -628,6 +632,18 @@ export default function Watchlist() {
                                                     <div className="watchlist-row-actions">
                                                         <button
                                                             type="button"
+                                                            className="watchlist-chart-btn"
+                                                            onClick={() => setChartModalStock({
+                                                                symbol: item.symbol,
+                                                                ticker,
+                                                                name: item.name || ticker,
+                                                            })}
+                                                            title={`View chart & drawings for ${ticker}`}
+                                                        >
+                                                            <CandlestickChart size={12} /> Chart
+                                                        </button>
+                                                        <button
+                                                            type="button"
                                                             className="watchlist-trade-btn"
                                                             onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}&from=watchlist`)}
                                                             title={`Open trade with ${ticker}`}
@@ -686,6 +702,58 @@ export default function Watchlist() {
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Interactive Chart Popup Modal */}
+            {chartModalStock && (
+                <div
+                    className="modal-overlay watchlist-chart-overlay"
+                    onClick={() => setChartModalStock(null)}
+                >
+                    <div
+                        className="modal-content watchlist-chart-modal"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="watchlist-chart-modal__header">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                <StockLogo symbol={chartModalStock.symbol} size={30} />
+                                <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--color-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        {chartModalStock.name}
+                                    </div>
+                                    <div style={{ fontSize: '0.73rem', color: 'var(--color-text-dim)' }}>
+                                        {chartModalStock.symbol} · Interactive Technical Chart (Autosaved)
+                                    </div>
+                                </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+                                <button
+                                    type="button"
+                                    className="watchlist-trade-btn"
+                                    onClick={() => {
+                                        const targetTicker = chartModalStock.ticker;
+                                        setChartModalStock(null);
+                                        navigate(`/trades/open?symbol=${encodeURIComponent(targetTicker)}&from=watchlist`);
+                                    }}
+                                    title={`Open trade for ${chartModalStock.ticker}`}
+                                >
+                                    <Rocket size={12} /> Open Trade
+                                </button>
+                                <button
+                                    type="button"
+                                    className="watchlist-chart-modal__close"
+                                    onClick={() => setChartModalStock(null)}
+                                    title="Close Chart"
+                                    aria-label="Close Chart"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+                        </div>
+
+                        <StockChart symbol={chartModalStock.symbol} height={470} />
                     </div>
                 </div>
             )}

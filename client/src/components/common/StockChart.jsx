@@ -11,7 +11,7 @@ import {
 import {
     TrendingUp, TrendingDown, BarChart2, Activity, MousePointer,
     Slash, Minus, ArrowRight, MoveUpRight, Square, ArrowUpRight, ArrowDownRight,
-    Ruler, AlignJustify, Magnet, Repeat, Undo2, Trash2, Copy,
+    Ruler, AlignJustify, Magnet, Repeat, Undo2, Redo2, Trash2, Copy,
     SlidersHorizontal, Maximize2, Minimize2, XCircle, Cloud, CloudOff, Loader2
 } from 'lucide-react';
 import api from '../../api/axios';
@@ -258,6 +258,7 @@ export default function StockChart({ symbol, height = 410 }) {
     const [error, setError] = useState('');
     const [hoverPoint, setHoverPoint] = useState(null);
     const [cursorPreview, setCursorPreview] = useState(null); // { pt, snapped: bool, x, y }
+    const [dragPreview, setDragPreview] = useState(null); // { x, y, price, label, snapped }
     const [measureResult, setMeasureResult] = useState(null);
     const [isLight, setIsLight] = useState(
         () => document.documentElement.getAttribute('data-theme') === 'light'
@@ -270,6 +271,7 @@ export default function StockChart({ symbol, height = 410 }) {
     const [, setRenderTick] = useState(0); // forces SVG re-projection on pan/zoom/resize
     const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'loading' | 'saving' | 'saved' | 'error'
     const [lastSavedAt, setLastSavedAt] = useState(null);
+    const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
 
     const containerRef = useRef(null);
     const chartRef = useRef(null);
@@ -281,6 +283,8 @@ export default function StockChart({ symbol, height = 410 }) {
     const calendarStepSecRef = useRef(86400);
     const dragStateRef = useRef(null);
     const draftStartPxRef = useRef(null);
+    const historyPastRef = useRef([]);
+    const historyFutureRef = useRef([]);
 
     const drawingsRef = useRef(drawings);
     const prefsRef = useRef({
@@ -401,14 +405,54 @@ export default function StockChart({ symbol, height = 410 }) {
         }, debounceMs);
     }, [flushSave]);
 
-    const updateDrawings = useCallback((updater, { debounceMs = 450 } = {}) => {
-        setDrawings(prev => {
-            const next = typeof updater === 'function' ? updater(prev) : updater;
-            drawingsRef.current = next;
-            return next;
+    const syncHistoryFlags = useCallback(() => {
+        setHistoryState({
+            canUndo: historyPastRef.current.length > 0,
+            canRedo: historyFutureRef.current.length > 0,
         });
+    }, []);
+
+    const pushHistorySnapshot = useCallback((snapshot) => {
+        try {
+            historyPastRef.current.push(JSON.parse(JSON.stringify(snapshot || [])));
+            if (historyPastRef.current.length > 60) historyPastRef.current.shift();
+            historyFutureRef.current = [];
+            syncHistoryFlags();
+        } catch {}
+    }, [syncHistoryFlags]);
+
+    const updateDrawings = useCallback((updater, { debounceMs = 450, recordHistory = true } = {}) => {
+        const prevSnapshot = drawingsRef.current;
+        const next = typeof updater === 'function' ? updater(prevSnapshot) : updater;
+        if (recordHistory && next !== prevSnapshot) {
+            pushHistorySnapshot(prevSnapshot);
+        }
+        drawingsRef.current = next;
+        setDrawings(next);
         scheduleAutosave({ drawingsChanged: true, debounceMs });
-    }, [scheduleAutosave]);
+    }, [pushHistorySnapshot, scheduleAutosave]);
+
+    const handleUndo = useCallback(() => {
+        if (historyPastRef.current.length === 0) return;
+        const prevSnapshot = historyPastRef.current.pop();
+        try {
+            historyFutureRef.current.push(JSON.parse(JSON.stringify(drawingsRef.current || [])));
+        } catch {}
+        syncHistoryFlags();
+        updateDrawings(prevSnapshot, { debounceMs: 150, recordHistory: false });
+        setSelectedId(null);
+    }, [syncHistoryFlags, updateDrawings]);
+
+    const handleRedo = useCallback(() => {
+        if (historyFutureRef.current.length === 0) return;
+        const nextSnapshot = historyFutureRef.current.pop();
+        try {
+            historyPastRef.current.push(JSON.parse(JSON.stringify(drawingsRef.current || [])));
+        } catch {}
+        syncHistoryFlags();
+        updateDrawings(nextSnapshot, { debounceMs: 150, recordHistory: false });
+        setSelectedId(null);
+    }, [syncHistoryFlags, updateDrawings]);
 
     const updateChartPrefs = useCallback((patchOrUpdater, { debounceMs = 350 } = {}) => {
         const prev = prefsRef.current;
@@ -478,7 +522,11 @@ export default function StockChart({ symbol, height = 410 }) {
 
         setSelectedId(null);
         setDraftDrawing(null);
+        setDragPreview(null);
         setMeasureResult(null);
+        historyPastRef.current = [];
+        historyFutureRef.current = [];
+        syncHistoryFlags();
         hasEditedSymbolRef.current = false;
         dirtyRef.current = { symbol: canonicalSymbol, userId, drawings: false, prefs: false };
 
@@ -545,7 +593,7 @@ export default function StockChart({ symbol, height = 410 }) {
                 flushSave(canonicalSymbol, userId, true);
             }
         };
-    }, [canonicalSymbol, userId, isAuthenticated, flushSave, scheduleAutosave]);
+    }, [canonicalSymbol, userId, isAuthenticated, flushSave, scheduleAutosave, syncHistoryFlags]);
 
     // Close indicator popover on outside click
     useEffect(() => {
@@ -570,11 +618,18 @@ export default function StockChart({ symbol, height = 410 }) {
                 setSelectedId(null);
                 return;
             }
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-                e.preventDefault();
-                updateDrawings(prev => prev.slice(0, -1));
-                setSelectedId(null);
-                return;
+            if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+                const k = e.key.toLowerCase();
+                if (k === 'z' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleUndo();
+                    return;
+                }
+                if (k === 'y' || (k === 'z' && e.shiftKey)) {
+                    e.preventDefault();
+                    handleRedo();
+                    return;
+                }
             }
             if (e.key === 'Escape') {
                 if (draftDrawing) {
@@ -601,7 +656,7 @@ export default function StockChart({ symbol, height = 410 }) {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [selectedId, draftDrawing, measureResult, activeTool, isExpanded, updateDrawings]);
+    }, [selectedId, draftDrawing, measureResult, activeTool, isExpanded, updateDrawings, handleUndo, handleRedo]);
 
     // Watch theme changes
     useEffect(() => {
@@ -1154,12 +1209,42 @@ export default function StockChart({ symbol, height = 410 }) {
             chartRef.current.applyOptions({ handleScroll: { mouseWheel: true, pressedMouseMove: false } });
         }
 
+        const initialHandlePrice = (() => {
+            if (drawing.type === 'hline' || drawing.type === 'hray') return drawing.price;
+            if ((handleKey === 'p1' || handleKey === 'p2') && drawing[handleKey]) return drawing[handleKey].price;
+            if (handleKey === 'target') return drawing.target;
+            if (handleKey === 'stop') return drawing.stop;
+            if (handleKey === 'entry' || ((drawing.type === 'long' || drawing.type === 'short') && handleKey === 'move')) return drawing.entry;
+            return startPt.price;
+        })();
+
+        const handleLabel = (() => {
+            if (handleKey === 'target') return 'Target';
+            if (handleKey === 'stop') return 'Stop Loss';
+            if (handleKey === 'entry') return 'Entry';
+            if (handleKey === 'endTime') return 'Width';
+            if (handleKey === 'p1' || handleKey === 'p2' || handleKey === 'start') return 'Point';
+            if (handleKey === 'price') return 'Price';
+            return 'Move';
+        })();
+
+        const initialPx = pointToPixel({ time: startPt.time, price: initialHandlePrice });
+        setDragPreview({
+            x: initialPx ? initialPx.x : coords.x,
+            y: initialPx ? initialPx.y : coords.y,
+            price: initialHandlePrice,
+            label: handleLabel,
+            snapped: false,
+        });
+
         dragStateRef.current = {
             drawingId: drawing.id,
             handleKey,
+            handleLabel,
             startPt,
             moved: false,
             orig: JSON.parse(JSON.stringify(drawing)),
+            origDrawings: JSON.parse(JSON.stringify(drawingsRef.current || [])),
         };
 
         const onMove = (moveEvt) => {
@@ -1175,6 +1260,33 @@ export default function StockChart({ symbol, height = 410 }) {
             const dTime = pt.time - st.startPt.time;
             const dPrice = pt.price - st.startPt.price;
             const orig = st.orig;
+
+            let displayPrice = pt.price;
+            if (orig.type === 'line' || orig.type === 'ray') {
+                if ((st.handleKey === 'p1' || st.handleKey === 'p2') && moveEvt.shiftKey) {
+                    const anchor = st.handleKey === 'p1' ? orig.p2 : orig.p1;
+                    displayPrice = anchor.price;
+                }
+            } else if (orig.type === 'long' || orig.type === 'short') {
+                if (st.handleKey === 'target') {
+                    displayPrice = Number((orig.type === 'long' ? Math.max(pt.price, orig.entry + 0.05) : Math.min(pt.price, orig.entry - 0.05)).toFixed(2));
+                } else if (st.handleKey === 'stop') {
+                    displayPrice = Number((orig.type === 'long' ? Math.min(pt.price, orig.entry - 0.05) : Math.max(pt.price, orig.entry + 0.05)).toFixed(2));
+                } else if (st.handleKey === 'move' || st.handleKey === 'entry') {
+                    displayPrice = Number(Math.max(0.05, orig.entry + dPrice).toFixed(2));
+                } else if (st.handleKey === 'endTime') {
+                    displayPrice = orig.entry;
+                }
+            }
+
+            const previewPx = pointToPixel({ time: pt.time, price: displayPrice });
+            setDragPreview({
+                x: previewPx ? previewPx.x : c.x,
+                y: previewPx ? previewPx.y : c.y,
+                price: displayPrice,
+                label: st.handleLabel,
+                snapped: !!pt.snapped,
+            });
 
             updateDrawings(prev => prev.map(d => {
                 if (d.id !== st.drawingId) return d;
@@ -1246,13 +1358,15 @@ export default function StockChart({ symbol, height = 410 }) {
                     }
                 }
                 return d;
-            }), { debounceMs: 700 });
+            }), { debounceMs: 700, recordHistory: false });
         };
 
         const onUp = () => {
-            const wasMoved = dragStateRef.current?.moved;
+            const st = dragStateRef.current;
             dragStateRef.current = null;
-            if (wasMoved) {
+            setDragPreview(null);
+            if (st?.moved) {
+                pushHistorySnapshot(st.origDrawings);
                 scheduleAutosave({ drawingsChanged: true, debounceMs: 80 });
             }
             if (chartRef.current) {
@@ -1733,20 +1847,19 @@ export default function StockChart({ symbol, height = 410 }) {
             </div>
 
             {/* ── Selected Drawing Inspector Strip / Quick Actions ─────────── */}
-            {(selectedShape || !useLeftRail || drawings.length > 0) && (
-                <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '0.45rem',
-                    padding: '0.38rem 0.55rem',
-                    marginBottom: '0.6rem',
-                    background: 'var(--color-surface-alt)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: '8px',
-                    fontSize: '0.73rem',
-                }}>
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.45rem',
+                padding: '0.38rem 0.55rem',
+                marginBottom: '0.6rem',
+                background: 'var(--color-surface-alt)',
+                border: '1px solid var(--color-border)',
+                borderRadius: '8px',
+                fontSize: '0.73rem',
+            }}>
                     {!useLeftRail ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexWrap: 'wrap' }}>
                             {renderToolButtons(false)}
@@ -1894,37 +2007,56 @@ export default function StockChart({ symbol, height = 410 }) {
                                 </button>
                             </>
                         )}
+                        <button
+                            type="button"
+                            onClick={handleUndo}
+                            disabled={!historyState.canUndo}
+                            title="Undo (Ctrl+Z)"
+                            style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                borderRadius: '6px', border: '1px solid var(--color-border)',
+                                background: 'transparent',
+                                color: historyState.canUndo ? 'var(--color-text)' : 'var(--color-text-dim)',
+                                opacity: historyState.canUndo ? 1 : 0.45,
+                                fontSize: '0.71rem',
+                                cursor: historyState.canUndo ? 'pointer' : 'not-allowed',
+                            }}
+                        >
+                            <Undo2 size={12} /> Undo
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleRedo}
+                            disabled={!historyState.canRedo}
+                            title="Redo (Ctrl+Y)"
+                            style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                borderRadius: '6px', border: '1px solid var(--color-border)',
+                                background: 'transparent',
+                                color: historyState.canRedo ? 'var(--color-text)' : 'var(--color-text-dim)',
+                                opacity: historyState.canRedo ? 1 : 0.45,
+                                fontSize: '0.71rem',
+                                cursor: historyState.canRedo ? 'pointer' : 'not-allowed',
+                            }}
+                        >
+                            <Redo2 size={12} /> Redo
+                        </button>
                         {drawings.length > 0 && (
-                            <>
-                                <button
-                                    type="button"
-                                    onClick={() => { updateDrawings(prev => prev.slice(0, -1), { debounceMs: 150 }); setSelectedId(null); }}
-                                    title="Undo (Ctrl+Z)"
-                                    style={{
-                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                        borderRadius: '6px', border: '1px solid var(--color-border)',
-                                        background: 'transparent', color: 'var(--color-text-dim)', fontSize: '0.71rem', cursor: 'pointer',
-                                    }}
-                                >
-                                    <Undo2 size={12} /> Undo
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { updateDrawings([], { debounceMs: 150 }); setSelectedId(null); setDraftDrawing(null); }}
-                                    title="Clear all drawings"
-                                    style={{
-                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                        borderRadius: '6px', border: '1px solid var(--color-border)',
-                                        background: 'transparent', color: 'var(--color-text-dim)', fontSize: '0.71rem', cursor: 'pointer',
-                                    }}
-                                >
-                                    <XCircle size={12} /> Clear ({drawings.length})
-                                </button>
-                            </>
+                            <button
+                                type="button"
+                                onClick={() => { updateDrawings([], { debounceMs: 150 }); setSelectedId(null); setDraftDrawing(null); }}
+                                title="Clear all drawings"
+                                style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                    borderRadius: '6px', border: '1px solid var(--color-border)',
+                                    background: 'transparent', color: 'var(--color-text-dim)', fontSize: '0.71rem', cursor: 'pointer',
+                                }}
+                            >
+                                <XCircle size={12} /> Clear ({drawings.length})
+                            </button>
                         )}
                     </div>
                 </div>
-            )}
 
             {/* ── Main Workspace: Left TradingView Rail + Chart Canvas ───────── */}
             <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'stretch' }}>
@@ -2029,38 +2161,80 @@ export default function StockChart({ symbol, height = 410 }) {
                                         <rect x={0} y={0} width={plotWidth} height={overlayHeight} />
                                     </clipPath>
                                 </defs>
-                                {/* Live Ghost Preview & Magnet Indicator Before Placing */}
-                                {activeTool !== 'pan' && cursorPreview && (
-                                    <g style={{ pointerEvents: 'none' }}>
-                                        {(activeTool === 'hline' || activeTool === 'hray') && (
-                                            <>
-                                                <line
-                                                    x1={activeTool === 'hline' ? 0 : cursorPreview.x}
-                                                    y1={cursorPreview.y}
-                                                    x2={plotWidth}
-                                                    y2={cursorPreview.y}
-                                                    stroke="rgba(56, 189, 248, 0.7)"
-                                                    strokeWidth={1.4}
-                                                    strokeDasharray="4 4"
-                                                />
-                                                <rect x={plotWidth + 2} y={cursorPreview.y - 10} width={64} height={20} rx={4} fill="#0284c7" />
-                                                <text x={plotWidth + 34} y={cursorPreview.y + 4} textAnchor="middle" fill="#ffffff" fontSize={10} fontWeight={700}>
-                                                    ₹{cursorPreview.pt.price}
-                                                </text>
-                                            </>
-                                        )}
-                                        {cursorPreview.snapped && (
-                                            <circle
-                                                cx={cursorPreview.x}
-                                                cy={cursorPreview.y}
-                                                r={6}
-                                                fill="rgba(245, 158, 11, 0.2)"
-                                                stroke="#f59e0b"
-                                                strokeWidth={2}
+                                {/* Live Ghost Price Guide + Precision Readout When Drawing OR Moving Drawings */}
+                                {(() => {
+                                    const guide = dragPreview
+                                        ? { ...dragPreview, mode: 'drag' }
+                                        : (activeTool !== 'pan' && cursorPreview
+                                            ? {
+                                                x: cursorPreview.x,
+                                                y: cursorPreview.y,
+                                                price: cursorPreview.pt.price,
+                                                snapped: cursorPreview.snapped,
+                                                label: draftDrawing ? 'End' : '',
+                                                mode: 'draw',
+                                            }
+                                            : null);
+                                    if (!guide) return null;
+
+                                    const priceLabel = formatPrice(guide.price);
+                                    const badgeText = guide.label ? `${guide.label}: ${priceLabel}` : priceLabel;
+                                    const badgeW = Math.max(72, badgeText.length * 6.5 + 14);
+                                    const badgeX = guide.x + 14 + badgeW > plotWidth
+                                        ? Math.max(6, guide.x - badgeW - 12)
+                                        : guide.x + 14;
+                                    const badgeY = guide.y - 28 < 6
+                                        ? Math.min(overlayHeight - 26, guide.y + 12)
+                                        : guide.y - 28;
+                                    const isDrag = guide.mode === 'drag';
+                                    const guideStroke = isDrag ? 'rgba(245, 158, 11, 0.72)' : 'rgba(56, 189, 248, 0.65)';
+                                    const badgeFill = isDrag ? '#d97706' : '#0284c7';
+
+                                    return (
+                                        <g style={{ pointerEvents: 'none' }}>
+                                            {/* Full-width horizontal price alignment hairline */}
+                                            <line
+                                                x1={0}
+                                                y1={guide.y}
+                                                x2={plotWidth}
+                                                y2={guide.y}
+                                                stroke={guideStroke}
+                                                strokeWidth={1.2}
+                                                strokeDasharray="4 4"
                                             />
-                                        )}
-                                    </g>
-                                )}
+                                            {/* Right Y-axis price pill */}
+                                            <rect x={plotWidth + 2} y={guide.y - 10} width={66} height={20} rx={4} fill={badgeFill} />
+                                            <text x={plotWidth + 35} y={guide.y + 3.5} textAnchor="middle" fill="#ffffff" fontSize={10} fontWeight={700}>
+                                                ₹{Number(guide.price).toFixed(2)}
+                                            </text>
+                                            {/* Cursor / handle floating price tooltip */}
+                                            <rect
+                                                x={badgeX}
+                                                y={badgeY}
+                                                width={badgeW}
+                                                height={21}
+                                                rx={5}
+                                                fill="#0f172a"
+                                                stroke={badgeFill}
+                                                strokeWidth={1.2}
+                                            />
+                                            <text x={badgeX + badgeW / 2} y={badgeY + 14} textAnchor="middle" fill="#f8fafc" fontSize={10.5} fontWeight={700}>
+                                                {badgeText}
+                                            </text>
+                                            {/* Precision handle / magnet snap ring */}
+                                            {(guide.snapped || isDrag) && (
+                                                <circle
+                                                    cx={guide.x}
+                                                    cy={guide.y}
+                                                    r={guide.snapped ? 6.5 : 5}
+                                                    fill={guide.snapped ? 'rgba(245, 158, 11, 0.22)' : 'rgba(56, 189, 248, 0.18)'}
+                                                    stroke={guide.snapped ? '#f59e0b' : '#38bdf8'}
+                                                    strokeWidth={1.8}
+                                                />
+                                            )}
+                                        </g>
+                                    );
+                                })()}
 
                                 {/* Price Range Measurement Overlay */}
                                 {measureStats && (() => {
