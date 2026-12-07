@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 const ConfirmContext = createContext();
 
@@ -68,7 +69,7 @@ export function ConfirmProvider({ children }) {
     return (
         <ConfirmContext.Provider value={{ confirmAction }}>
             {children}
-            {confirmState.isOpen && (
+            {confirmState.isOpen && createPortal(
                 <div className="bottom-sheet-overlay" onClick={handleCancel}>
                     <div className={`bottom-sheet bottom-sheet--${confirmState.variant}`} onClick={e => e.stopPropagation()}>
                         <div className="bottom-sheet__handle" />
@@ -92,7 +93,8 @@ export function ConfirmProvider({ children }) {
                             )}
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </ConfirmContext.Provider>
     );

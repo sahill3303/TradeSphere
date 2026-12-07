@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, NavLink } from 'react-router-dom';
+import { LayoutDashboard, Bookmark, ScrollText, PieChart, Grid } from 'lucide-react';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import TickerBar from './TickerBar';
@@ -74,6 +75,53 @@ export default function Layout({ children }) {
                     {children}
                 </main>
             </div>
+
+            {/* Zerodha Kite-style Sticky Bottom Navigation Dock for Mobile */}
+            {!isSuperAdmin && (
+                <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+                    <NavLink
+                        to="/dashboard"
+                        onClick={closeMobileMenu}
+                        className={({ isActive }) => `mobile-bottom-nav__item ${isActive ? 'is-active' : ''}`}
+                    >
+                        <LayoutDashboard size={19} />
+                        <span>Home</span>
+                    </NavLink>
+                    <NavLink
+                        to="/watchlist"
+                        onClick={closeMobileMenu}
+                        className={({ isActive }) => `mobile-bottom-nav__item ${isActive ? 'is-active' : ''}`}
+                    >
+                        <Bookmark size={19} />
+                        <span>Watchlist</span>
+                    </NavLink>
+                    <NavLink
+                        to="/trades"
+                        onClick={closeMobileMenu}
+                        className={({ isActive }) => `mobile-bottom-nav__item ${isActive ? 'is-active' : ''}`}
+                    >
+                        <ScrollText size={19} />
+                        <span>Trades</span>
+                    </NavLink>
+                    <NavLink
+                        to="/portfolio"
+                        onClick={closeMobileMenu}
+                        className={({ isActive }) => `mobile-bottom-nav__item ${isActive ? 'is-active' : ''}`}
+                    >
+                        <PieChart size={19} />
+                        <span>Portfolio</span>
+                    </NavLink>
+                    <button
+                        type="button"
+                        onClick={toggleMobileMenu}
+                        className={`mobile-bottom-nav__item ${sidebarOpen ? 'is-active' : ''}`}
+                        aria-label="Open all tools menu"
+                    >
+                        <Grid size={19} />
+                        <span>More</span>
+                    </button>
+                </nav>
+            )}
 
             <ForcePasswordResetModal />
         </div>

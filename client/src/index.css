@@ -426,8 +426,10 @@ svg {
 .layout {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--color-bg);
   padding-top: calc(38px + var(--navbar-height));
+  overflow-x: clip;
 }
 
 .layout__topbar {
@@ -3404,6 +3406,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     min-width: 0;
   }
 
+  .layout__content {
+    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+
   .navbar {
     padding: 0 var(--space-md);
   }
@@ -3423,7 +3429,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 
   .page {
-    padding: var(--page-padding-mobile);
+    padding: 0.9rem 0.85rem;
+    gap: 0.9rem;
   }
 
   .stats-grid {
@@ -3508,13 +3515,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 
   .trade-form-layout {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: var(--space-md);
-    /* Allow it to be wider than the viewport so it can scroll */
     width: 100%;
-    /* Ensure the left column doesn't get too squished */
-    grid-template-columns: minmax(320px, 1fr) 320px;
+    grid-template-columns: 1fr;
     gap: var(--space-md);
   }
 }
@@ -3607,12 +3609,16 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     grid-template-columns: 1fr !important;
   }
   
-  /* Tap target improvements (excluding fixed navbar controls) */
-  button:not(.navbar__user-btn):not(.navbar__menu-btn):not(.theme-toggle-switch):not(.sidebar__mobile-close-btn), 
-  a:not(.navbar__brand-container), 
-  input, 
-  select {
-    min-height: 44px;
+  /* Clean touch targets on form fields & primary buttons without inflating icon/chip controls */
+  .btn:not(.btn--small),
+  .form-input,
+  .form-select {
+    min-height: 42px;
+  }
+
+  .navbar__quick-trade-btn {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.72rem;
   }
 
   /* Prevent side scroll on bodies */
@@ -3663,26 +3669,104 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 ────────────────────────────────────────────────────────── */
 .bottom-sheet-overlay {
   position: fixed;
-  inset: 0;
-  z-index: 9999;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 10100;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.62);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   animation: fadeIn 0.2s ease;
 }
 
 .bottom-sheet {
+  position: relative;
   width: 100%;
   max-width: 480px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-bottom: none;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  padding: 0.75rem 1.5rem 1.5rem;
-  box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.4);
+  padding: 0.75rem 1.5rem calc(1.75rem + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.45), 0 80px 0 0 var(--color-surface);
   animation: sheetSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 768px) {
+  .bottom-sheet {
+    max-width: 100%;
+    padding: 0.85rem 1.25rem calc(1.75rem + env(safe-area-inset-bottom, 12px));
+    box-shadow: 0 -10px 42px rgba(0, 0, 0, 0.55), 0 120px 0 0 var(--color-surface);
+  }
+}
+
+/* ── Zerodha Kite-style Mobile Bottom Navigation Bar ───────────────────────── */
+.mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2500;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: stretch;
+    background: var(--color-sidebar-glass);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    border-top: 1px solid var(--color-border);
+    padding: 4px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.35);
+  }
+
+  .mobile-bottom-nav__item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 2px;
+    background: transparent;
+    border: none;
+    color: var(--color-text-dim);
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 0.15s ease;
+  }
+
+  .mobile-bottom-nav__item.is-active {
+    color: var(--color-gold);
+  }
+
+  .mobile-bottom-nav__item.is-active::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    width: 24px;
+    height: 2.5px;
+    border-radius: 99px;
+    background: var(--color-gold);
+  }
+
+  [data-theme='light'] .mobile-bottom-nav {
+    background: rgba(255, 255, 255, 0.94);
+    border-top-color: #cbd5e1;
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+  }
 }
 
 @keyframes sheetSlideUp {

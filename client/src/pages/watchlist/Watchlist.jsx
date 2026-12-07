@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { Fragment, useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
     Search, TrendingUp, TrendingDown, Trash2, X, Plus,
-    RefreshCw, Rocket, Pencil, Check, CandlestickChart
+    RefreshCw, Rocket, Pencil, Check, CandlestickChart, ArrowUpDown, Layers
 } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import { TableSkeleton } from '../../components/common/Skeleton';
@@ -12,6 +12,32 @@ import { fetchBatchPricesCached } from '../../utils/priceClient';
 import StockLogo from '../../components/common/StockLogo';
 import StockChart from '../../components/common/StockChart';
 import './Watchlist.css';
+
+const SECTOR_CACHE_KEY = 'ts_watchlist_sectors_v1';
+
+function readCachedSectors() {
+    try {
+        const raw = localStorage.getItem(SECTOR_CACHE_KEY);
+        return raw ? JSON.parse(raw) : {};
+    } catch {
+        return {};
+    }
+}
+
+function inferLocalSector(sym, name) {
+    const t = `${sym || ''} ${name || ''}`.toLowerCase();
+    if (/jewel|diamond|gold|titan|kalyan|png|senco/.test(t)) return 'Jewellery & Consumer';
+    if (/bank|financ|capital|groww|paytm|ltf|credit|invest|ventures|insur/.test(t)) return 'Banking & Finance';
+    if (/tech|soft|info|tcs|wipro|hcl|e2e|netweb|systems/.test(t)) return 'IT & Technology';
+    if (/pharma|health|hospital|cupid|cipla|lupin|medi/.test(t)) return 'Healthcare & Pharma';
+    if (/auto|motor|maruti|eicher|hero|bajaj/.test(t)) return 'Automobiles';
+    if (/steel|metal|hindalco|vedl|mining|coal/.test(t)) return 'Metals & Mining';
+    if (/oil|reliance|ongc|power|energy|solar|ntpc/.test(t)) return 'Energy & Power';
+    if (/dairy|food|honasa|itc|nestle|trent|nykaa|consum|fmcg/.test(t)) return 'FMCG & Consumer';
+    if (/telecom|hfcl|stl|bharti|fibre|cable/.test(t)) return 'Telecom & Infra';
+    if (/defence|aero|hal|bel|mazdock|aeroflex|engineer/.test(t)) return 'Capital Goods';
+    return 'General';
+}
 
 export default function Watchlist() {
     const navigate = useNavigate();
@@ -29,6 +55,9 @@ export default function Watchlist() {
     const [isEditing, setIsEditing] = useState(false);
     const [prices, setPrices] = useState({});
     const [pricesLoading, setPricesLoading] = useState(false);
+    const [sectors, setSectors] = useState(readCachedSectors);
+    const [sortBy, setSortBy] = useState('default'); // 'default' | 'pct-desc' | 'pct-asc' | 'sector' | 'price-desc' | 'name-asc'
+    const [sectorFilter, setSectorFilter] = useState('ALL');
 
     // New Category Modal
     const [showNewCategoryModal, setShowNewCategoryModal] = useState(false);
@@ -93,14 +122,39 @@ export default function Watchlist() {
         return symbols.filter(s => s.category === activeCategory);
     }, [symbols, activeCategory]);
 
-    // Fetch prices when active symbols change
+    // Fetch prices & sectors when active symbols change
     useEffect(() => {
         if (activeSymbols.length > 0) {
             fetchPrices(activeSymbols);
+            fetchSectors(activeSymbols);
         } else {
             setPrices({});
         }
     }, [activeSymbols]);
+
+    // Reset sector filter if switching categories drops that sector
+    useEffect(() => {
+        setSectorFilter('ALL');
+    }, [activeCategory]);
+
+    const fetchSectors = async (syms) => {
+        try {
+            const symbolList = syms.map(s => s.symbol).filter(Boolean);
+            if (!symbolList.length) return;
+            const { data } = await api.get(`/watchlist/sectors?symbols=${encodeURIComponent(symbolList.join(','))}`);
+            if (data?.success && data?.data) {
+                setSectors(prev => {
+                    const merged = { ...prev, ...data.data };
+                    try {
+                        localStorage.setItem(SECTOR_CACHE_KEY, JSON.stringify(merged));
+                    } catch {}
+                    return merged;
+                });
+            }
+        } catch (err) {
+            console.error('Failed to resolve watchlist sectors', err);
+        }
+    };
 
     const fetchPrices = async (syms) => {
         try {
@@ -116,6 +170,51 @@ export default function Watchlist() {
             setPricesLoading(false);
         }
     };
+
+    const sectorOptions = useMemo(() => {
+        const counts = new Map();
+        activeSymbols.forEach(item => {
+            const clean = String(item.symbol || '').split(':').pop().trim().toUpperCase();
+            const sec = sectors[item.symbol] || sectors[clean] || inferLocalSector(clean, item.name);
+            counts.set(sec, (counts.get(sec) || 0) + 1);
+        });
+        return Array.from(counts.entries())
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([name, count]) => ({ name, count }));
+    }, [activeSymbols, sectors]);
+
+    const sortedActiveSymbols = useMemo(() => {
+        const enriched = activeSymbols.map(item => {
+            const clean = String(item.symbol || '').split(':').pop().trim().toUpperCase();
+            const quote = prices[item.symbol];
+            const pct = quote?.percentChange != null ? Number(quote.percentChange) : null;
+            const price = quote?.price != null ? Number(quote.price) : null;
+            const sector = sectors[item.symbol] || sectors[clean] || inferLocalSector(clean, item.name);
+            return { item, quote, pct, price, sector, ticker: clean };
+        });
+
+        const filtered = sectorFilter === 'ALL'
+            ? enriched
+            : enriched.filter(e => e.sector === sectorFilter);
+
+        const copy = [...filtered];
+        if (sortBy === 'pct-desc') {
+            copy.sort((a, b) => (b.pct ?? -999999) - (a.pct ?? -999999));
+        } else if (sortBy === 'pct-asc') {
+            copy.sort((a, b) => (a.pct ?? 999999) - (b.pct ?? 999999));
+        } else if (sortBy === 'sector') {
+            copy.sort((a, b) => {
+                const secCmp = a.sector.localeCompare(b.sector);
+                if (secCmp !== 0) return secCmp;
+                return (b.pct ?? -999999) - (a.pct ?? -999999);
+            });
+        } else if (sortBy === 'price-desc') {
+            copy.sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+        } else if (sortBy === 'name-asc') {
+            copy.sort((a, b) => (a.item.name || a.ticker).localeCompare(b.item.name || b.ticker));
+        }
+        return copy;
+    }, [activeSymbols, prices, sectors, sectorFilter, sortBy]);
 
     // Market breadth summary for active watchlist
     const listSummary = useMemo(() => {
@@ -505,6 +604,50 @@ export default function Watchlist() {
                     </div>
                 </div>
 
+                {/* Sort (% High -> Low, Sector-wise) & Sector Filter Bar */}
+                {!loading && activeSymbols.length > 0 && (
+                    <div className="watchlist-sort-bar">
+                        <div className="watchlist-sort-chips" role="group" aria-label="Sort watchlist">
+                            <span className="watchlist-sort-label">
+                                <ArrowUpDown size={13} /> Sort:
+                            </span>
+                            {[
+                                { id: 'default', label: 'Default' },
+                                { id: 'pct-desc', label: '% High → Low' },
+                                { id: 'pct-asc', label: '% Low → High' },
+                                { id: 'sector', label: 'Sector-wise' },
+                                { id: 'price-desc', label: 'CMP' },
+                            ].map(opt => (
+                                <button
+                                    key={opt.id}
+                                    type="button"
+                                    className={`watchlist-sort-chip ${sortBy === opt.id ? 'active' : ''}`}
+                                    onClick={() => setSortBy(opt.id)}
+                                >
+                                    {opt.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        <div className="watchlist-sector-select-wrap">
+                            <Layers size={13} style={{ color: 'var(--color-text-dim)', flexShrink: 0 }} />
+                            <select
+                                className="watchlist-sector-select"
+                                value={sectorFilter}
+                                onChange={(e) => setSectorFilter(e.target.value)}
+                                aria-label="Filter by sector"
+                            >
+                                <option value="ALL">All Sectors ({activeSymbols.length})</option>
+                                {sectorOptions.map(sec => (
+                                    <option key={sec.name} value={sec.name}>
+                                        {sec.name} ({sec.count})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+                )}
+
                 <div className="watchlist-main">
                     {loading ? (
                         <div style={{ padding: '0.85rem' }}>
@@ -577,7 +720,18 @@ export default function Watchlist() {
                                 </button>
                             </div>
                         </div>
+                    ) : sortedActiveSymbols.length === 0 ? (
+                        <div className="watchlist-placeholder" style={{ maxWidth: '460px', margin: '0 auto' }}>
+                            <p style={{ fontSize: '0.88rem', color: 'var(--color-text-muted)', marginBottom: '0.85rem' }}>
+                                No stocks match the selected sector &ldquo;{sectorFilter}&rdquo;.
+                            </p>
+                            <button type="button" className="btn btn--secondary btn--small" onClick={() => setSectorFilter('ALL')}>
+                                Show All Sectors
+                            </button>
+                        </div>
                     ) : (
+                        <>
+                        {/* Desktop Table View */}
                         <div className="watchlist-table-container">
                             <table className="watchlist-table">
                                 <thead>
@@ -590,19 +744,33 @@ export default function Watchlist() {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {activeSymbols.map(item => {
-                                        const quote = prices[item.symbol];
+                                    {sortedActiveSymbols.map((entry, idx) => {
+                                        const { item, quote, sector, ticker } = entry;
                                         const hasChange = quote && quote.percentChange !== undefined && quote.percentChange !== null;
                                         const isUp = hasChange && Number(quote.change) >= 0;
-                                        const ticker = cleanTicker(item.symbol);
+                                        const prevSector = idx > 0 ? sortedActiveSymbols[idx - 1].sector : null;
+                                        const showSectorBanner = sortBy === 'sector' && sector !== prevSector;
+                                        const sectorCount = showSectorBanner
+                                            ? sortedActiveSymbols.filter(s => s.sector === sector).length
+                                            : 0;
+
                                         return (
-                                            <tr key={item.id}>
+                                            <Fragment key={item.id}>
+                                            {showSectorBanner && (
+                                                <tr key={`sec-${sector}`} className="watchlist-sector-group-row">
+                                                    <td colSpan={5}>
+                                                        <span className="watchlist-sector-group-label">{sector}</span>
+                                                        <span className="watchlist-sector-group-count">{sectorCount}</span>
+                                                    </td>
+                                                </tr>
+                                            )}
+                                            <tr>
                                                 <td>
                                                     <div className="watchlist-company-cell">
                                                         <StockLogo symbol={item.symbol} size={32} />
                                                         <div>
                                                             <div className="watchlist-company-name">{item.name || ticker}</div>
-                                                            <div className="watchlist-ticker-sub show-mobile">{ticker}</div>
+                                                            <div className="watchlist-company-meta">{sector}</div>
                                                         </div>
                                                     </div>
                                                 </td>
@@ -664,11 +832,96 @@ export default function Watchlist() {
                                                     </div>
                                                 </td>
                                             </tr>
+                                            </Fragment>
                                         );
                                     })}
                                 </tbody>
                             </table>
                         </div>
+
+                        {/* Zerodha Kite-style Clean Mobile Watchlist List */}
+                        <div className="watchlist-mobile-list">
+                            {sortedActiveSymbols.map((entry, idx) => {
+                                const { item, quote, sector, ticker } = entry;
+                                const hasChange = quote && quote.percentChange !== undefined && quote.percentChange !== null;
+                                const isUp = hasChange && Number(quote.change) >= 0;
+                                const prevSector = idx > 0 ? sortedActiveSymbols[idx - 1].sector : null;
+                                const showSectorBanner = sortBy === 'sector' && sector !== prevSector;
+                                const sectorCount = showSectorBanner
+                                    ? sortedActiveSymbols.filter(s => s.sector === sector).length
+                                    : 0;
+
+                                return (
+                                    <div key={`mob-${item.id}`}>
+                                        {showSectorBanner && (
+                                            <div className="watchlist-mobile-sector-banner">
+                                                <span>{sector}</span>
+                                                <span className="watchlist-sector-group-count">{sectorCount}</span>
+                                            </div>
+                                        )}
+                                        <div className="watchlist-mobile-row">
+                                            <div className="watchlist-mobile-row__top">
+                                                <div className="watchlist-mobile-row__left">
+                                                    <StockLogo symbol={item.symbol} size={30} />
+                                                    <div style={{ minWidth: 0 }}>
+                                                        <div className="watchlist-mobile-row__title">
+                                                            {ticker}
+                                                        </div>
+                                                        <div className="watchlist-mobile-row__sub">
+                                                            {item.name || ticker} · {sector}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="watchlist-mobile-row__right">
+                                                    <div className={`watchlist-mobile-row__price ${hasChange ? (isUp ? 'is-up' : 'is-down') : ''}`}>
+                                                        {pricesLoading ? '…' : quote ? `₹${quote.price}` : 'N/A'}
+                                                    </div>
+                                                    <div className={`watchlist-mobile-row__chg ${hasChange ? (isUp ? 'is-up' : 'is-down') : ''}`}>
+                                                        {pricesLoading
+                                                            ? 'Syncing'
+                                                            : hasChange
+                                                                ? `${isUp ? '+' : '-'}${Math.abs(quote.change)} (${isUp ? '+' : '-'}${Math.abs(quote.percentChange)}%)`
+                                                                : '—'}
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div className="watchlist-mobile-row__actions">
+                                                <button
+                                                    type="button"
+                                                    className="watchlist-chart-btn"
+                                                    onClick={() => setChartModalStock({
+                                                        symbol: item.symbol,
+                                                        ticker,
+                                                        name: item.name || ticker,
+                                                    })}
+                                                >
+                                                    <CandlestickChart size={13} /> View Chart
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="watchlist-trade-btn"
+                                                    onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}&from=watchlist`)}
+                                                >
+                                                    <Rocket size={13} /> Trade
+                                                </button>
+                                                {isEditing && (
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn--danger btn--small"
+                                                        onClick={() => removeSymbol(item.id)}
+                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '0.32rem 0.6rem' }}
+                                                    >
+                                                        <Trash2 size={12} /> Remove
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        </>
                     )}
                 </div>
             </div>

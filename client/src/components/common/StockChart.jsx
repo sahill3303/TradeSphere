@@ -349,10 +349,23 @@ export default function StockChart({ symbol, height = 410 }) {
         activeContextRef.current = { symbol: canonicalSymbol, userId, isAuthenticated };
     }, [canonicalSymbol, userId, isAuthenticated]);
 
+    const [isCompactScreen, setIsCompactScreen] = useState(
+        () => (typeof window !== 'undefined' ? window.innerWidth <= 640 : false)
+    );
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+        const mq = window.matchMedia('(max-width: 640px)');
+        const onChange = (e) => setIsCompactScreen(e.matches);
+        setIsCompactScreen(mq.matches);
+        mq.addEventListener?.('change', onChange);
+        return () => mq.removeEventListener?.('change', onChange);
+    }, []);
+
     const effectiveHeight = isExpanded
-        ? Math.max(520, typeof window !== 'undefined' ? window.innerHeight - 190 : 620)
-        : height;
-    const useLeftRail = effectiveHeight >= 350;
+        ? Math.max(440, typeof window !== 'undefined' ? window.innerHeight - 190 : 620)
+        : (isCompactScreen ? Math.min(height, 340) : height);
+    const useLeftRail = !isCompactScreen && effectiveHeight >= 350;
 
     // Flush pending drawings / prefs to user's backend account
     const flushSave = useCallback(async (targetSym, targetUid, useKeepalive = false) => {
@@ -1749,11 +1762,11 @@ export default function StockChart({ symbol, height = 410 }) {
         <div
             className="card"
             style={{
-                padding: isExpanded ? '1rem 1.25rem' : 'var(--space-lg)',
+                padding: isExpanded ? '1rem 1.25rem' : (isCompactScreen ? '0.75rem' : 'var(--space-lg)'),
                 ...(isExpanded ? {
                     position: 'fixed',
-                    inset: '14px',
-                    zIndex: 9990,
+                    inset: isCompactScreen ? '8px' : '14px',
+                    zIndex: 10150,
                     overflowY: 'auto',
                     boxShadow: '0 24px 64px rgba(0,0,0,0.75)',
                 } : {}),
@@ -2256,7 +2269,15 @@ export default function StockChart({ symbol, height = 410 }) {
                 fontSize: '0.73rem',
             }}>
                     {!useLeftRail ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexWrap: 'wrap' }}>
+                        <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                            flexWrap: isCompactScreen ? 'nowrap' : 'wrap',
+                            overflowX: isCompactScreen ? 'auto' : 'visible',
+                            scrollbarWidth: 'none',
+                            width: isCompactScreen ? '100%' : 'auto',
+                        }}>
                             {renderToolButtons(false)}
                         </div>
                     ) : (

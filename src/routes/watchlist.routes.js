@@ -1,12 +1,13 @@
 import express from 'express';
 import { verifyToken, optionalVerifyToken } from '../middleware/auth.middleware.js';
-import { getWatchlist, addWatchlistSymbol, removeWatchlistSymbol, searchStocks, getCategories, addCategory, removeCategory, getPrices, getTickerSymbols } from '../controllers/watchlist.controller.js';
+import { getWatchlist, addWatchlistSymbol, removeWatchlistSymbol, searchStocks, getCategories, addCategory, removeCategory, getPrices, getTickerSymbols, getWatchlistSectors } from '../controllers/watchlist.controller.js';
 
 const router = express.Router();
 
 // Search, live prices, and ticker symbols are public / optionally authenticated
 router.get('/search', searchStocks);
 router.get('/prices', getPrices);
+router.get('/sectors', getWatchlistSectors);
 router.get('/ticker-symbols', optionalVerifyToken, getTickerSymbols);
 
 // All other routes require authentication
