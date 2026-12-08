@@ -371,7 +371,7 @@ export default function ForcePasswordResetModal() {
                             disabled={!isFormValid || loading || success}
                             style={{ padding: '0.65rem 1.4rem', fontSize: '0.85rem' }}
                         >
-                            {loading ? 'Securing Workspace...' : success ? 'Saved!' : 'Save Password & Enter →'}
+                            {loading ? 'Updating Password...' : success ? 'Saved!' : 'Save Password & Enter →'}
                         </Button>
                     </div>
                 </form>

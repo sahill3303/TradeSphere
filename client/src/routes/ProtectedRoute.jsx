@@ -216,7 +216,7 @@ export default function ProtectedRoute() {
                     </div>
                     <div className="auth-loader-status">
                         <span className="auth-loader-status-dot"></span>
-                        <span>Securing workspace</span>
+                        <span>Preparing workspace</span>
                     </div>
                     <div className="auth-loader-bar-track">
                         <div className="auth-loader-bar-thumb"></div>

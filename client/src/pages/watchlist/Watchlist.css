@@ -704,6 +704,18 @@
   color: #334155;
 }
 
+[data-theme='light'] .watchlist-stat-pill--up {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+[data-theme='light'] .watchlist-stat-pill--down {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
 [data-theme='light'] .watchlist-change-pill--up {
   background: #dcfce7;
   color: #15803d;
@@ -1036,6 +1048,16 @@
 
   .watchlist-mobile-row__chg.is-down {
     color: #f87171;
+  }
+
+  [data-theme='light'] .watchlist-mobile-row__price.is-up,
+  [data-theme='light'] .watchlist-mobile-row__chg.is-up {
+    color: #15803d;
+  }
+
+  [data-theme='light'] .watchlist-mobile-row__price.is-down,
+  [data-theme='light'] .watchlist-mobile-row__chg.is-down {
+    color: #b91c1c;
   }
 
   .watchlist-mobile-row__actions {
