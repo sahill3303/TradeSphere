@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { PreferencesProvider } from './context/PreferencesContext';
 import { ConfirmProvider } from './context/ConfirmContext';
@@ -40,6 +40,30 @@ import Settings from './pages/settings/Settings';
 import Profile from './pages/profile/Profile';
 import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard';
 import Intelligence from './pages/intelligence/Intelligence';
+
+function RootRoute() {
+  const { token, loading } = useAuth();
+  if (token && loading) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'var(--color-bg, #0B0B0D)',
+        color: 'var(--color-gold, #D4AF37)',
+        fontWeight: 600,
+        fontSize: '0.9rem',
+      }}>
+        Preparing workspace...
+      </div>
+    );
+  }
+  if (token) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <Landing />;
+}
 
 export default function App() {
   useEffect(() => {
@@ -99,7 +123,7 @@ export default function App() {
                   </Route>
 
                   {/* Fallback */}
-                  <Route path="/" element={<Landing />} />
+                  <Route path="/" element={<RootRoute />} />
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
                 </Routes>
                 <AppUpdateNotifier />

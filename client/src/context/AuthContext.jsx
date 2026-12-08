@@ -8,25 +8,44 @@ export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    // Session restore on app load
+    // Session restore on app load + cross-tab session synchronization
     useEffect(() => {
         const storedToken = localStorage.getItem('token');
         if (!storedToken) {
             setLoading(false);
-            return;
+        } else {
+            api.get('/auth/me')
+                .then(({ data }) => {
+                    setUser(data);
+                    setToken(storedToken);
+                })
+                .catch((err) => {
+                    // Only clear session if server explicitly rejects token; keep on transient offline/timeouts
+                    if (err?.response?.status === 401) {
+                        localStorage.removeItem('token');
+                        setToken(null);
+                        setUser(null);
+                    }
+                })
+                .finally(() => setLoading(false));
         }
 
-        api.get('/auth/me')
-            .then(({ data }) => {
-                setUser(data);
-                setToken(storedToken);
-            })
-            .catch(() => {
-                localStorage.removeItem('token');
+        const handleStorageSync = (e) => {
+            if (e.key !== 'token') return;
+            const nextToken = e.newValue;
+            if (!nextToken) {
                 setToken(null);
                 setUser(null);
-            })
-            .finally(() => setLoading(false));
+                return;
+            }
+            setToken(nextToken);
+            api.get('/auth/me')
+                .then(({ data }) => setUser(data))
+                .catch(() => {});
+        };
+
+        window.addEventListener('storage', handleStorageSync);
+        return () => window.removeEventListener('storage', handleStorageSync);
     }, []);
 
     // Login

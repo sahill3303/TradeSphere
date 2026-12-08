@@ -253,11 +253,11 @@ export default function TickerBar() {
 
             {selectedItem && createPortal(
                 <div
-                    className="modal-overlay ticker-modal-overlay"
+                    className="ticker-modal-overlay"
                     onClick={() => setSelectedItem(null)}
                 >
                     <div
-                        className="modal-content ticker-modal"
+                        className="ticker-modal"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="ticker-modal__header">

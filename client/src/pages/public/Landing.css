@@ -1,4 +1,18 @@
-.landing-page {
+.landing-page,
+[data-theme='light'] .landing-page {
+  --color-bg: #0B0B0D;
+  --color-surface: #141418;
+  --color-surface-alt: #1C1C22;
+  --color-border: #282830;
+  --color-text: #F0F0F2;
+  --color-text-muted: #9CA3AF;
+  --color-text-dim: #71717A;
+  --color-gold: #D4AF37;
+  --color-gold-dark: #B59024;
+  --color-gold-soft: rgba(212, 175, 55, 0.14);
+  --color-btn-text: #0B0B0D;
+  --color-success: #22C55E;
+  --color-danger: #EF4444;
   font-family: var(--font-family);
   background-color: var(--color-bg);
   color: var(--color-text);
