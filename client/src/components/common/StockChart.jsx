@@ -344,7 +344,7 @@ function computeRSI(candles, period = 14) {
     return out;
 }
 
-export default function StockChart({ symbol, height = 410 }) {
+export default function StockChart({ symbol, height = 410, requestedTimeframe = null, onChartSnapshot = null }) {
     const { user } = useAuth();
     const userId = user?.id ? String(user.id) : 'guest';
     const isAuthenticated = Boolean(user?.id);
@@ -801,6 +801,25 @@ export default function StockChart({ symbol, height = 410 }) {
         observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
         return () => observer.disconnect();
     }, []);
+
+    // Sync timeframe if controlled externally (e.g. Beginner Technical Report timeframe switcher)
+    useEffect(() => {
+        if (requestedTimeframe && requestedTimeframe !== prefsRef.current?.timeframe) {
+            updateChartPrefs({ timeframe: requestedTimeframe });
+        }
+    }, [requestedTimeframe, updateChartPrefs]);
+
+    // Emit live candle snapshot to parent views (e.g. Beginner Technical Report)
+    useEffect(() => {
+        if (typeof onChartSnapshot === 'function') {
+            onChartSnapshot({
+                symbol: canonicalSymbol,
+                timeframe,
+                candles: chartData?.candles || [],
+                loading,
+            });
+        }
+    }, [canonicalSymbol, timeframe, chartData, loading, onChartSnapshot]);
 
     // Fetch chart OHLCV candles when symbol or timeframe changes
     useEffect(() => {

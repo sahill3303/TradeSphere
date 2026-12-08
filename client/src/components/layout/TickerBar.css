@@ -23,8 +23,27 @@
     animation: marquee 80s linear infinite;
 }
 
+.ticker-track--paused,
 .ticker-track:hover {
     animation-play-state: paused;
+}
+
+.ticker-item--clickable {
+    background: transparent;
+    border: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s ease;
+}
+
+.ticker-item--clickable:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='light'] .ticker-item--clickable:hover {
+    background: rgba(15, 23, 42, 0.06);
 }
 
 .ticker-list {
@@ -139,5 +158,326 @@
     .ticker-list {
         gap: 2.25rem;
         padding-right: 2.25rem;
+    }
+}
+
+/* Ticker Quick-View Modal (Chart + Fundamentals) */
+.ticker-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10055;
+    padding: 0.75rem;
+}
+
+.ticker-modal {
+    width: min(1040px, 96vw);
+    max-height: 92dvh;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.ticker-modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.9rem 1.15rem;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface);
+    flex-wrap: wrap;
+}
+
+.ticker-modal__identity {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    flex: 1;
+}
+
+.ticker-modal__title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.ticker-modal__title-row h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.ticker-modal__sym-badge {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--color-gold-soft);
+    color: var(--color-gold);
+}
+
+.ticker-modal__sector-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--color-surface-alt);
+    border: 1px solid var(--color-border);
+    color: var(--color-text-dim);
+}
+
+.ticker-modal__price-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-top: 2px;
+}
+
+.ticker-modal__cmp {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.ticker-modal__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-shrink: 0;
+}
+
+.ticker-modal__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0.4rem 0.75rem;
+    border-radius: 8px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.15s ease;
+}
+
+.ticker-modal__btn--research {
+    background: rgba(168, 85, 247, 0.12);
+    border-color: rgba(168, 85, 247, 0.35);
+    color: #c084fc;
+}
+
+.ticker-modal__btn--research:hover {
+    background: #a855f7;
+    color: #ffffff;
+}
+
+.ticker-modal__btn--trade {
+    background: var(--color-gold-soft);
+    border-color: rgba(212, 175, 55, 0.4);
+    color: var(--color-gold);
+}
+
+.ticker-modal__btn--trade:hover {
+    background: var(--color-gold);
+    color: #0b0e14;
+}
+
+[data-theme='light'] .ticker-modal__btn--research {
+    color: #7c3aed;
+    background: rgba(139, 92, 246, 0.1);
+    border-color: rgba(124, 58, 237, 0.3);
+}
+
+[data-theme='light'] .ticker-modal__btn--research:hover {
+    background: #7c3aed;
+    color: #ffffff;
+}
+
+[data-theme='light'] .ticker-modal__btn--trade {
+    color: #b45309;
+    background: #fef3c7;
+    border-color: #f59e0b;
+}
+
+[data-theme='light'] .ticker-modal__btn--trade:hover {
+    background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+    color: #1c1404;
+}
+
+.ticker-modal__close {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface-alt);
+    color: var(--color-text-dim);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.ticker-modal__close:hover {
+    color: var(--color-text);
+    border-color: var(--color-gold);
+}
+
+.ticker-modal__tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.6rem 1.15rem;
+    border-bottom: 1px solid var(--color-border-soft);
+    background: var(--color-surface-alt);
+    overflow-x: auto;
+}
+
+.ticker-modal__tab {
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text-dim);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.ticker-modal__tab.active {
+    background: var(--color-gold-soft);
+    border-color: var(--color-gold);
+    color: var(--color-gold);
+}
+
+.ticker-modal__body {
+    overflow-y: auto;
+    padding: 1rem 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+}
+
+.ticker-modal__fundamentals {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.ticker-modal__section-head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text);
+}
+
+.ticker-modal__fund-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0.6rem;
+}
+
+.ticker-modal__fund-card {
+    background: var(--color-surface-alt);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    padding: 0.65rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.ticker-modal__fund-skeleton {
+    height: 54px;
+    opacity: 0.5;
+    animation: pulse 1.4s infinite;
+}
+
+.ticker-modal__fund-label {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-dim);
+    font-weight: 600;
+}
+
+.ticker-modal__fund-value {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.ticker-modal__summary {
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--color-text-muted);
+    background: var(--color-surface-alt);
+    border-left: 3px solid var(--color-gold);
+    border-radius: 8px;
+    padding: 0.75rem 0.9rem;
+}
+
+.ticker-modal__info-box {
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--color-text-muted);
+    background: var(--color-surface-alt);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    padding: 0.85rem 1rem;
+}
+
+.ticker-modal__shareholding {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.ticker-modal__sh-pill {
+    font-size: 0.73rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    background: var(--color-surface-alt);
+    border: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+}
+
+@media (max-width: 640px) {
+    .ticker-modal-overlay {
+        padding: 0;
+        align-items: flex-end;
+    }
+
+    .ticker-modal {
+        width: 100vw;
+        max-height: 94dvh;
+        border-radius: 16px 16px 0 0;
+    }
+
+    .ticker-modal__header {
+        padding: 0.75rem 0.9rem;
+    }
+
+    .ticker-modal__body {
+        padding: 0.8rem 0.9rem;
     }
 }

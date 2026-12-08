@@ -9,6 +9,7 @@ import {
 import api from '../../api/axios';
 import StockLogo from '../../components/common/StockLogo';
 import StockChart from '../../components/common/StockChart';
+import BeginnerTechnicalReport from '../../components/analysis/BeginnerTechnicalReport';
 import { fetchBatchPricesCached } from '../../utils/priceClient';
 
 // ─── Small reusable components ────────────────────────────────────────────────
@@ -100,8 +101,17 @@ function StockAnalysis() {
 
     // Report section sub-tabs & table toggles
     const [reportTab, setReportTab] = useState('overview'); // 'overview' | 'financials' | 'shareholding'
+    const [chartSnapshot, setChartSnapshot] = useState({ timeframe: '1D', candles: [], loading: true });
+    const [requestedTimeframe, setRequestedTimeframe] = useState(null);
     const [resultsView, setResultsView] = useState('quarterly');
     const [shareholdingView, setShareholdingView] = useState('quarterly');
+
+    const handleChartSnapshot = useCallback((snap) => {
+        setChartSnapshot(snap);
+        if (snap?.timeframe) {
+            setRequestedTimeframe(prev => (prev && prev !== snap.timeframe ? null : prev));
+        }
+    }, []);
 
     // Load user's Watchlist symbols grouped by watchlist category
     useEffect(() => {
@@ -724,7 +734,21 @@ function StockAnalysis() {
                     })()}
 
                     {/* Interactive Price & Volume Chart */}
-                    <StockChart symbol={data.symbol || symbol} height={470} />
+                    <StockChart
+                        symbol={data.symbol || symbol}
+                        height={470}
+                        requestedTimeframe={requestedTimeframe}
+                        onChartSnapshot={handleChartSnapshot}
+                    />
+
+                    {/* Custom Beginner Technical Report synced with Chart Timeframe */}
+                    <BeginnerTechnicalReport
+                        symbol={data.symbol || symbol}
+                        timeframe={chartSnapshot.timeframe || '1D'}
+                        candles={chartSnapshot.candles || []}
+                        loading={Boolean(chartSnapshot.loading)}
+                        onSelectTimeframe={(tf) => setRequestedTimeframe(tf)}
+                    />
 
                     {/* Clean Institutional Report Section Tabs */}
                     <div style={{
