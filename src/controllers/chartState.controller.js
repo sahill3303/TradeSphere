@@ -64,11 +64,11 @@ function sanitizePrefs(rawPrefs) {
         out.stayInTool = rawPrefs.stayInTool;
     }
     if (rawPrefs.indicators && typeof rawPrefs.indicators === 'object') {
+        const ind = rawPrefs.indicators;
         out.indicators = {
-            ema20: !!rawPrefs.indicators.ema20,
-            ema50: !!rawPrefs.indicators.ema50,
-            sma200: !!rawPrefs.indicators.sma200,
-            rsi14: !!rawPrefs.indicators.rsi14,
+            ema: Boolean(ind.ema ?? ind.ema20 ?? ind.ema50),
+            sma200: !!ind.sma200,
+            rsi14: !!ind.rsi14,
         };
     }
     if (rawPrefs.indicatorParams && typeof rawPrefs.indicatorParams === 'object') {
@@ -78,14 +78,17 @@ function sanitizePrefs(rawPrefs) {
             return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
         };
         const cleanColor = (c, fallback) => (typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c.trim()) ? c.trim() : fallback);
+        const rawEma = p.ema || p.ema20 || {};
+        const validMethods = ['None', 'SMA', 'EMA', 'WMA'];
+        const method = validMethods.includes(rawEma.smoothingMethod) ? rawEma.smoothingMethod : 'None';
         out.indicatorParams = {
-            ema20: {
-                period: clampPeriod(p.ema20?.period, 1, 300, 20),
-                color: cleanColor(p.ema20?.color, '#2962ff'),
-            },
-            ema50: {
-                period: clampPeriod(p.ema50?.period, 1, 300, 50),
-                color: cleanColor(p.ema50?.color, '#f59e0b'),
+            ema: {
+                period: clampPeriod(rawEma.period, 1, 500, 20),
+                color: cleanColor(rawEma.color, '#2962ff'),
+                smoothingMethod: method,
+                smoothingLength: clampPeriod(rawEma.smoothingLength, 1, 200, 10),
+                showSmoothing: Boolean(rawEma.showSmoothing),
+                smoothingColor: cleanColor(rawEma.smoothingColor, '#f59e0b'),
             },
             sma200: {
                 period: clampPeriod(p.sma200?.period, 1, 500, 200),

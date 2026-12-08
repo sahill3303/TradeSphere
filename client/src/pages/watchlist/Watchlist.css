@@ -519,6 +519,26 @@
   color: #0b0e14;
 }
 
+.watchlist-research-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0.34rem 0.68rem;
+  border-radius: 7px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #c084fc;
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.watchlist-research-btn:hover {
+  background: #a855f7;
+  color: #ffffff;
+}
+
 .watchlist-trade-btn {
   display: inline-flex;
   align-items: center;
@@ -537,6 +557,53 @@
 .watchlist-trade-btn:hover {
   background: var(--color-gold);
   color: #0b0e14;
+}
+
+/* Light-mode vibrant gold & high-contrast action buttons */
+[data-theme='light'] .watchlist-tab.active {
+  background: linear-gradient(135deg, #FBBF24 0%, #F59E0B 55%, #D97706 100%);
+  color: #1C1404;
+  border: 1px solid #D97706;
+  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.24);
+}
+
+[data-theme='light'] .watchlist-sort-chip.active {
+  background: #FEF3C7;
+  border-color: #F59E0B;
+  color: #B45309;
+}
+
+[data-theme='light'] .watchlist-chart-btn {
+  color: #0284c7;
+  background: rgba(14, 165, 233, 0.1);
+  border-color: rgba(2, 132, 199, 0.28);
+}
+
+[data-theme='light'] .watchlist-chart-btn:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+[data-theme='light'] .watchlist-research-btn {
+  color: #7c3aed;
+  background: rgba(139, 92, 246, 0.1);
+  border-color: rgba(124, 58, 237, 0.28);
+}
+
+[data-theme='light'] .watchlist-research-btn:hover {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+[data-theme='light'] .watchlist-trade-btn {
+  color: #B45309;
+  background: #FEF3C7;
+  border-color: #F59E0B;
+}
+
+[data-theme='light'] .watchlist-trade-btn:hover {
+  background: linear-gradient(135deg, #FBBF24 0%, #F59E0B 100%);
+  color: #1C1404;
 }
 
 .text-right { text-align: right !important; }

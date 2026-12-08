@@ -44,10 +44,11 @@ const TOOLS = [
 const DRAWING_COLORS = [
     { name: 'Amber Gold', value: '#f59e0b' },
     { name: 'TV Blue', value: '#2962ff' },
-    { name: 'Sky Cyan', value: '#38bdf8' },
+    { name: 'Sky Cyan', value: '#0ea5e9' },
     { name: 'Emerald', value: '#10b981' },
     { name: 'Rose Red', value: '#ef4444' },
-    { name: 'Slate White', value: '#e2e8f0' },
+    { name: 'Violet', value: '#a855f7' },
+    { name: 'Ink / Slate', value: '#e2e8f0' },
 ];
 
 const FIB_LEVELS = [
@@ -55,30 +56,52 @@ const FIB_LEVELS = [
     { level: 0.236, color: '#ef4444' },
     { level: 0.382, color: '#f59e0b' },
     { level: 0.5, color: '#10b981' },
-    { level: 0.618, color: '#38bdf8' },
+    { level: 0.618, color: '#0ea5e9' },
     { level: 0.786, color: '#6366f1' },
     { level: 1, color: '#94a3b8' },
 ];
 
+const SMOOTHING_METHODS = ['None', 'SMA', 'EMA', 'WMA'];
+const INDICATOR_COLOR_CHOICES = ['#2962ff', '#06b6d4', '#f59e0b', '#ec4899', '#a855f7', '#10b981', '#ef4444'];
+
 const INDICATOR_DEFS = [
-    { key: 'ema20', prefix: 'EMA', color: '#2962ff', period: 20, min: 1, max: 300, type: 'ema' },
-    { key: 'ema50', prefix: 'EMA', color: '#f59e0b', period: 50, min: 1, max: 300, type: 'ema' },
+    { key: 'ema', prefix: 'EMA', color: '#2962ff', period: 20, min: 1, max: 500, type: 'ema' },
     { key: 'sma200', prefix: 'SMA', color: '#ec4899', period: 200, min: 1, max: 500, type: 'sma' },
     { key: 'rsi14', prefix: 'RSI', color: '#a855f7', period: 14, min: 2, max: 100, type: 'rsi' },
 ];
 
 const DEFAULT_INDICATOR_PARAMS = {
-    ema20: { period: 20, color: '#2962ff' },
-    ema50: { period: 50, color: '#f59e0b' },
+    ema: {
+        period: 20,
+        color: '#2962ff',
+        smoothingMethod: 'None',
+        smoothingLength: 10,
+        showSmoothing: false,
+        smoothingColor: '#f59e0b',
+    },
     sma200: { period: 200, color: '#ec4899' },
     rsi14: { period: 14, color: '#a855f7', showMa: true, maPeriod: 14, maColor: '#eab308' },
 };
 
+function mergeIndicators(rawInd) {
+    const src = rawInd && typeof rawInd === 'object' ? rawInd : {};
+    return {
+        ema: Boolean(src.ema ?? src.ema20 ?? src.ema50),
+        sma200: Boolean(src.sma200),
+        rsi14: Boolean(src.rsi14),
+    };
+}
+
 function mergeIndicatorParams(rawParams) {
     const src = rawParams && typeof rawParams === 'object' ? rawParams : {};
+    const rawEma = src.ema || src.ema20 || {};
+    const validMethod = SMOOTHING_METHODS.includes(rawEma.smoothingMethod) ? rawEma.smoothingMethod : 'None';
     return {
-        ema20: { ...DEFAULT_INDICATOR_PARAMS.ema20, ...(src.ema20 || {}) },
-        ema50: { ...DEFAULT_INDICATOR_PARAMS.ema50, ...(src.ema50 || {}) },
+        ema: {
+            ...DEFAULT_INDICATOR_PARAMS.ema,
+            ...rawEma,
+            smoothingMethod: validMethod,
+        },
         sma200: { ...DEFAULT_INDICATOR_PARAMS.sma200, ...(src.sma200 || {}) },
         rsi14: { ...DEFAULT_INDICATOR_PARAMS.rsi14, ...(src.rsi14 || {}) },
     };
@@ -156,7 +179,7 @@ function normalizeChartSymbol(raw) {
     return sym.replace(/^[A-Z0-9]+:/, '').replace(/\.(NS|BO)$/i, '').trim();
 }
 
-const DEFAULT_INDICATORS = { ema20: false, ema50: false, sma200: false, rsi14: false };
+const DEFAULT_INDICATORS = { ema: false, sma200: false, rsi14: false };
 const DEFAULT_CHART_PREFS = {
     timeframe: '1D',
     chartType: 'candles',
@@ -193,7 +216,7 @@ function readCachedPrefs(userId) {
         return {
             ...DEFAULT_CHART_PREFS,
             ...parsed,
-            indicators: { ...DEFAULT_INDICATORS, ...(parsed?.indicators || {}) },
+            indicators: mergeIndicators(parsed?.indicators),
             indicatorParams: mergeIndicatorParams(parsed?.indicatorParams),
         };
     } catch {
@@ -207,14 +230,37 @@ function makeDrawingId() {
     return `drw_${drawingSeq}_${new Date().getTime()}`;
 }
 
-function defaultColorForTool(tool) {
-    if (tool === 'hline' || tool === 'hray') return '#38bdf8';
-    if (tool === 'rect') return '#2962ff';
+function defaultColorForTool(tool, lightMode = false) {
+    if (tool === 'hline' || tool === 'hray') return '#2962ff';
+    if (tool === 'rect') return '#0ea5e9';
     if (tool === 'fib') return '#f59e0b';
-    if (tool === 'brush') return '#38bdf8';
-    if (tool === 'text') return '#f8fafc';
+    if (tool === 'brush') return '#10b981';
+    if (tool === 'text') return lightMode ? '#0f172a' : '#f8fafc';
     if (tool === 'measure') return '#a855f7';
     return '#f59e0b';
+}
+
+function resolveDrawingColor(rawColor, lightMode = false) {
+    const c = String(rawColor || '').trim();
+    if (!c) return '#f59e0b';
+    if (lightMode) {
+        const lower = c.toLowerCase();
+        if (lower === '#ffffff' || lower === '#fff' || lower === '#f8fafc' || lower === '#e2e8f0') {
+            return '#0f172a';
+        }
+        if (lower === '#38bdf8') return '#0284c7';
+    }
+    return c;
+}
+
+function contrastTextForHex(hex) {
+    const clean = String(hex || '').replace('#', '');
+    if (clean.length !== 6) return '#ffffff';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.62 ? '#0b0e14' : '#ffffff';
 }
 
 // ── Technical Indicator Math ──────────────────────────────────────────────────
@@ -242,6 +288,35 @@ function computeEMA(candles, period) {
         out.push({ time: candles[i].time, value: Number(ema.toFixed(2)) });
     }
     return out;
+}
+
+function computeWMA(points, period) {
+    if (points.length < period) return [];
+    const denom = (period * (period + 1)) / 2;
+    const out = [];
+    for (let i = period - 1; i < points.length; i++) {
+        let weightedSum = 0;
+        for (let j = 0; j < period; j++) {
+            weightedSum += points[i - period + 1 + j].value * (j + 1);
+        }
+        out.push({ time: points[i].time, value: Number((weightedSum / denom).toFixed(2)) });
+    }
+    return out;
+}
+
+function computeSeriesSmoothing(points, method, period) {
+    if (!points?.length || !method || method === 'None' || period < 1) return [];
+    const len = Math.max(1, Math.round(Number(period) || 10));
+    if (method === 'SMA') {
+        return computeSMA(points.map(p => ({ time: p.time, close: p.value })), len);
+    }
+    if (method === 'EMA') {
+        return computeEMA(points.map(p => ({ time: p.time, close: p.value })), len);
+    }
+    if (method === 'WMA') {
+        return computeWMA(points, len);
+    }
+    return [];
 }
 
 function computeRSI(candles, period = 14) {
@@ -609,7 +684,7 @@ export default function StockChart({ symbol, height = 410 }) {
                         const mergedPrefs = {
                             ...DEFAULT_CHART_PREFS,
                             ...serverPrefs,
-                            indicators: { ...DEFAULT_INDICATORS, ...(serverPrefs.indicators || {}) },
+                            indicators: mergeIndicators(serverPrefs.indicators),
                             indicatorParams: mergeIndicatorParams(serverPrefs.indicatorParams),
                         };
                         prefsRef.current = mergedPrefs;
@@ -760,8 +835,17 @@ export default function StockChart({ symbol, height = 410 }) {
     const computedIndicators = useMemo(() => {
         const candles = chartData?.candles || [];
         if (!candles.length) return {};
-        const p20 = Math.max(1, Math.round(Number(indicatorParams.ema20?.period) || 20));
-        const p50 = Math.max(1, Math.round(Number(indicatorParams.ema50?.period) || 50));
+        const emaParam = indicatorParams.ema || DEFAULT_INDICATOR_PARAMS.ema;
+        const pEma = Math.max(1, Math.round(Number(emaParam.period) || 20));
+        const emaSeries = enabledIndicators.ema ? computeEMA(candles, pEma) : [];
+        const emaSmoothing = (
+            enabledIndicators.ema
+            && emaParam.showSmoothing
+            && emaParam.smoothingMethod
+            && emaParam.smoothingMethod !== 'None'
+        )
+            ? computeSeriesSmoothing(emaSeries, emaParam.smoothingMethod, emaParam.smoothingLength || 10)
+            : [];
         const p200 = Math.max(1, Math.round(Number(indicatorParams.sma200?.period) || 200));
         const pRsi = Math.max(2, Math.round(Number(indicatorParams.rsi14?.period) || 14));
         const rsiData = enabledIndicators.rsi14 ? computeRSI(candles, pRsi) : [];
@@ -770,8 +854,8 @@ export default function StockChart({ symbol, height = 410 }) {
             ? computeSMA(rsiData.map(r => ({ time: r.time, close: r.value })), pRsiMa)
             : [];
         return {
-            ema20: enabledIndicators.ema20 ? computeEMA(candles, p20) : [],
-            ema50: enabledIndicators.ema50 ? computeEMA(candles, p50) : [],
+            ema: emaSeries,
+            emaSmoothing,
             sma200: enabledIndicators.sma200 ? computeSMA(candles, p200) : [],
             rsi14: rsiData,
             rsiMa: rsiMaData,
@@ -924,7 +1008,7 @@ export default function StockChart({ symbol, height = 410 }) {
             );
         }
 
-        // Price overlay indicators (customizable EMA / SMA)
+        // Price overlay indicators (customizable EMA + optional Smoothing Line, and SMA)
         for (const ind of INDICATOR_DEFS) {
             if (ind.type === 'rsi') continue;
             const seriesData = computedIndicators[ind.key];
@@ -932,13 +1016,25 @@ export default function StockChart({ symbol, height = 410 }) {
             if (enabledIndicators[ind.key] && seriesData?.length) {
                 const indSeries = chart.addSeries(LineSeries, {
                     color: indColor,
-                    lineWidth: 1.7,
+                    lineWidth: 1.8,
                     priceLineVisible: false,
                     lastValueVisible: true,
                     crosshairMarkerVisible: false,
                     priceFormat: rupeePriceFormat,
                 });
                 indSeries.setData(seriesData);
+
+                if (ind.key === 'ema' && computedIndicators.emaSmoothing?.length) {
+                    const smoothSeries = chart.addSeries(LineSeries, {
+                        color: indicatorParams.ema?.smoothingColor || '#f59e0b',
+                        lineWidth: 1.4,
+                        priceLineVisible: false,
+                        lastValueVisible: true,
+                        crosshairMarkerVisible: false,
+                        priceFormat: rupeePriceFormat,
+                    });
+                    smoothSeries.setData(computedIndicators.emaSmoothing);
+                }
             }
         }
 
@@ -1196,7 +1292,7 @@ export default function StockChart({ symbol, height = 410 }) {
         if (!pt) return;
 
         const id = makeDrawingId();
-        const color = defaultColorForTool(activeTool);
+        const color = defaultColorForTool(activeTool, isLight);
 
         if (activeTool === 'hline' || activeTool === 'hray') {
             updateDrawings(prev => [
@@ -1207,7 +1303,7 @@ export default function StockChart({ symbol, height = 410 }) {
                     price: pt.price,
                     startTime: pt.time,
                     color,
-                    dashed: activeTool === 'hline',
+                    dashed: false,
                     width: 2,
                 },
             ], { debounceMs: 150 });
@@ -1623,7 +1719,7 @@ export default function StockChart({ symbol, height = 410 }) {
                     type: 'text',
                     p1: textEditor.pt,
                     text: trimmed,
-                    color: textEditor.color || '#f8fafc',
+                    color: textEditor.color || defaultColorForTool('text', isLight),
                     fontSize: textEditor.fontSize || 13,
                 },
             ], { debounceMs: 150 });
@@ -2098,7 +2194,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                             {/* Period & Color Editor Row */}
                                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', fontSize: '0.71rem', color: 'var(--color-text-dim)' }}>
                                                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                                                    <span>Len</span>
+                                                    <span>Length</span>
                                                     <input
                                                         type="number"
                                                         min={ind.min}
@@ -2137,7 +2233,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     />
                                                 </label>
                                                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                                    {['#2962ff', '#f59e0b', '#ec4899', '#a855f7', '#10b981', '#ef4444'].map(c => (
+                                                    {INDICATOR_COLOR_CHOICES.map(c => (
                                                         <button
                                                             key={c}
                                                             type="button"
@@ -2153,7 +2249,9 @@ export default function StockChart({ symbol, height = 410 }) {
                                                                 height: '12px',
                                                                 borderRadius: '50%',
                                                                 background: c,
-                                                                border: indColor === c ? '2px solid #ffffff' : '1px solid rgba(0,0,0,0.4)',
+                                                                border: indColor === c
+                                                                    ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
+                                                                    : '1px solid rgba(100,116,139,0.5)',
                                                                 padding: 0,
                                                                 cursor: 'pointer',
                                                             }}
@@ -2161,6 +2259,140 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     ))}
                                                 </div>
                                             </div>
+
+                                            {/* Focused EMA Smoothing Settings (Method, Length, Smoothing Line & Color) */}
+                                            {ind.type === 'ema' && (
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '6px', borderTop: '1px solid var(--color-border)', fontSize: '0.7rem', color: 'var(--color-text-dim)' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                            <span>Method</span>
+                                                            <select
+                                                                value={param.smoothingMethod || 'None'}
+                                                                onChange={(e) => {
+                                                                    const nextMethod = e.target.value;
+                                                                    updateChartPrefs(prev => ({
+                                                                        indicatorParams: {
+                                                                            ...prev.indicatorParams,
+                                                                            ema: {
+                                                                                ...param,
+                                                                                smoothingMethod: nextMethod,
+                                                                                showSmoothing: nextMethod !== 'None' ? true : param.showSmoothing,
+                                                                            },
+                                                                        },
+                                                                    }));
+                                                                }}
+                                                                style={{
+                                                                    padding: '2px 5px',
+                                                                    borderRadius: '5px',
+                                                                    border: '1px solid var(--color-border)',
+                                                                    background: 'var(--color-surface)',
+                                                                    color: 'var(--color-text)',
+                                                                    fontSize: '0.71rem',
+                                                                    fontWeight: 600,
+                                                                }}
+                                                            >
+                                                                {SMOOTHING_METHODS.map(m => (
+                                                                    <option key={m} value={m}>{m}</option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+
+                                                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                            <span>Smooth Len</span>
+                                                            <input
+                                                                type="number"
+                                                                min={1}
+                                                                max={200}
+                                                                value={periodDrafts.emaSmooth !== undefined ? periodDrafts.emaSmooth : String(param.smoothingLength || 10)}
+                                                                onChange={(e) => {
+                                                                    const raw = e.target.value;
+                                                                    setPeriodDrafts(prev => ({ ...prev, emaSmooth: raw }));
+                                                                    const parsed = Math.round(Number(raw));
+                                                                    if (raw !== '' && Number.isFinite(parsed) && parsed >= 1 && parsed <= 200) {
+                                                                        updateChartPrefs(prev => ({
+                                                                            indicatorParams: {
+                                                                                ...prev.indicatorParams,
+                                                                                ema: { ...param, smoothingLength: parsed },
+                                                                            },
+                                                                        }));
+                                                                    }
+                                                                }}
+                                                                onBlur={() => {
+                                                                    setPeriodDrafts(prev => {
+                                                                        const copy = { ...prev };
+                                                                        delete copy.emaSmooth;
+                                                                        return copy;
+                                                                    });
+                                                                }}
+                                                                style={{
+                                                                    width: '46px',
+                                                                    padding: '2px 4px',
+                                                                    borderRadius: '5px',
+                                                                    border: '1px solid var(--color-border)',
+                                                                    background: 'var(--color-surface)',
+                                                                    color: 'var(--color-text)',
+                                                                    fontSize: '0.71rem',
+                                                                    fontWeight: 700,
+                                                                }}
+                                                            />
+                                                        </label>
+                                                    </div>
+
+                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => updateChartPrefs(prev => ({
+                                                                indicatorParams: {
+                                                                    ...prev.indicatorParams,
+                                                                    ema: {
+                                                                        ...param,
+                                                                        showSmoothing: !param.showSmoothing,
+                                                                        smoothingMethod: (!param.showSmoothing && (!param.smoothingMethod || param.smoothingMethod === 'None')) ? 'SMA' : param.smoothingMethod,
+                                                                    },
+                                                                },
+                                                            }))}
+                                                            style={{
+                                                                border: '1px solid var(--color-border)',
+                                                                borderRadius: '5px',
+                                                                padding: '2px 6px',
+                                                                background: param.showSmoothing ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                                                                color: param.showSmoothing ? (param.smoothingColor || '#f59e0b') : 'var(--color-text-dim)',
+                                                                fontWeight: 600,
+                                                                cursor: 'pointer',
+                                                                fontSize: '0.69rem',
+                                                            }}
+                                                        >
+                                                            {param.showSmoothing ? '✓ Smoothing Line' : '+ Smoothing Line'}
+                                                        </button>
+                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                                            {['#f59e0b', '#ec4899', '#10b981', '#06b6d4', '#a855f7'].map(c => (
+                                                                <button
+                                                                    key={c}
+                                                                    type="button"
+                                                                    onClick={() => updateChartPrefs(prev => ({
+                                                                        indicatorParams: {
+                                                                            ...prev.indicatorParams,
+                                                                            ema: { ...param, smoothingColor: c },
+                                                                        },
+                                                                    }))}
+                                                                    title="Set Smoothing Line color"
+                                                                    style={{
+                                                                        width: '11px',
+                                                                        height: '11px',
+                                                                        borderRadius: '50%',
+                                                                        background: c,
+                                                                        border: (param.smoothingColor || '#f59e0b') === c
+                                                                            ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
+                                                                            : '1px solid rgba(100,116,139,0.5)',
+                                                                        padding: 0,
+                                                                        cursor: 'pointer',
+                                                                    }}
+                                                                />
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
 
                                             {/* Optional RSI Signal MA Editor */}
                                             {ind.type === 'rsi' && (
@@ -2291,23 +2523,29 @@ export default function StockChart({ symbol, height = 410 }) {
                                     {selectedShape.type !== 'long' && selectedShape.type !== 'short' && (
                                         <>
                                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '4px', borderLeft: '1px solid var(--color-border)' }}>
-                                                {DRAWING_COLORS.map(c => (
-                                                    <button
-                                                        key={c.value}
-                                                        type="button"
-                                                        onClick={() => updateSelectedShape({ color: c.value })}
-                                                        title={c.name}
-                                                        style={{
-                                                            width: '14px',
-                                                            height: '14px',
-                                                            borderRadius: '50%',
-                                                            background: c.value,
-                                                            border: (selectedShape.color || defaultColorForTool(selectedShape.type)) === c.value ? '2px solid #ffffff' : '1px solid rgba(0,0,0,0.4)',
-                                                            cursor: 'pointer',
-                                                            padding: 0,
-                                                        }}
-                                                    />
-                                                ))}
+                                                {DRAWING_COLORS.map(c => {
+                                                    const effectiveVal = resolveDrawingColor(c.value, isLight);
+                                                    const currentResolved = resolveDrawingColor(selectedShape.color || defaultColorForTool(selectedShape.type, isLight), isLight);
+                                                    return (
+                                                        <button
+                                                            key={c.value}
+                                                            type="button"
+                                                            onClick={() => updateSelectedShape({ color: effectiveVal })}
+                                                            title={c.name}
+                                                            style={{
+                                                                width: '14px',
+                                                                height: '14px',
+                                                                borderRadius: '50%',
+                                                                background: effectiveVal,
+                                                                border: currentResolved === effectiveVal
+                                                                    ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
+                                                                    : '1px solid rgba(100,116,139,0.5)',
+                                                                cursor: 'pointer',
+                                                                padding: 0,
+                                                            }}
+                                                        />
+                                                    );
+                                                })}
                                             </div>
 
                                             {(selectedShape.type === 'line' || selectedShape.type === 'ray' || selectedShape.type === 'hline' || selectedShape.type === 'hray' || selectedShape.type === 'brush') && (
@@ -2373,7 +2611,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                                                 x: px ? px.x : 120,
                                                                 y: px ? px.y : 120,
                                                                 value: selectedShape.text || '',
-                                                                color: selectedShape.color || '#f8fafc',
+                                                                color: resolveDrawingColor(selectedShape.color || defaultColorForTool('text', isLight), isLight),
                                                                 fontSize: selectedShape.fontSize || 13,
                                                             });
                                                         }}
@@ -2381,7 +2619,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                                             padding: '2px 7px', borderRadius: '5px', cursor: 'pointer',
                                                             border: '1px solid rgba(56,189,248,0.4)',
                                                             background: 'rgba(56,189,248,0.12)',
-                                                            color: '#38bdf8', fontSize: '0.7rem', fontWeight: 600,
+                                                            color: isLight ? '#0284c7' : '#38bdf8', fontSize: '0.7rem', fontWeight: 600,
                                                         }}
                                                     >
                                                         Edit Text
@@ -2568,14 +2806,23 @@ export default function StockChart({ symbol, height = 410 }) {
                                 const param = indicatorParams[ind.key] || DEFAULT_INDICATOR_PARAMS[ind.key];
                                 const indColor = param.color || ind.color;
                                 const indLabel = `${ind.prefix} ${param.period || ind.period}`;
+                                const smoothArr = ind.key === 'ema' ? (computedIndicators.emaSmoothing || []) : [];
+                                const smoothMatch = smoothArr.length
+                                    ? ((activeTimeKey && smoothArr.find(p => String(p.time) === activeTimeKey)) || smoothArr[smoothArr.length - 1])
+                                    : null;
                                 return (
                                     <span
                                         key={ind.key}
                                         onClick={() => setShowIndicatorMenu(true)}
-                                        style={{ color: indColor, cursor: 'pointer', pointerEvents: 'auto' }}
+                                        style={{ color: indColor, cursor: 'pointer', pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
                                         title={`Click to edit ${indLabel} settings`}
                                     >
-                                        {indLabel}: {val != null ? formatPrice(val) : '—'}
+                                        <span>{indLabel}: {val != null ? formatPrice(val) : '—'}</span>
+                                        {smoothMatch && (
+                                            <span style={{ color: param.smoothingColor || '#f59e0b' }}>
+                                                {param.smoothingMethod}({param.smoothingLength || 10}): {formatPrice(smoothMatch.value)}
+                                            </span>
+                                        )}
                                     </span>
                                 );
                             })}
@@ -2779,7 +3026,9 @@ export default function StockChart({ symbol, height = 410 }) {
                                 {/* Render Saved & Draft Drawings */}
                                 {allShapes.map((d) => {
                                     const isSelected = selectedId === d.id;
-                                    const shapeColor = d.color || defaultColorForTool(d.type);
+                                    const shapeColor = resolveDrawingColor(d.color || defaultColorForTool(d.type, isLight), isLight);
+                                    const selectionHalo = isLight ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.35)';
+                                    const handleOutline = isLight ? '#ffffff' : '#0b0b0d';
                                     const strokeW = d.width || 2;
                                     const dashAttr = d.dashed ? '6 4' : undefined;
 
@@ -2800,14 +3049,25 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     style={{ cursor: 'ns-resize' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'price')}
                                                 />
+                                                {isSelected && (
+                                                    <line
+                                                        x1={startX}
+                                                        y1={pt.y}
+                                                        x2={plotWidth}
+                                                        y2={pt.y}
+                                                        stroke={selectionHalo}
+                                                        strokeWidth={strokeW + 5}
+                                                        style={{ pointerEvents: 'none' }}
+                                                    />
+                                                )}
                                                 <line
                                                     x1={startX}
                                                     y1={pt.y}
                                                     x2={plotWidth}
                                                     y2={pt.y}
-                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    stroke={shapeColor}
                                                     strokeWidth={isSelected ? strokeW + 0.8 : strokeW}
-                                                    strokeDasharray={dashAttr ?? (d.type === 'hline' ? '6 4' : undefined)}
+                                                    strokeDasharray={dashAttr}
                                                     style={{ pointerEvents: 'none' }}
                                                 />
                                                 {/* Y-axis Price Badge */}
@@ -2825,7 +3085,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     x={plotWidth + 34}
                                                     y={pt.y + 4}
                                                     textAnchor="middle"
-                                                    fill="#0b0e14"
+                                                    fill={contrastTextForHex(shapeColor)}
                                                     fontSize={10}
                                                     fontWeight={800}
                                                     style={{ pointerEvents: 'none' }}
@@ -2838,7 +3098,7 @@ export default function StockChart({ symbol, height = 410 }) {
                                                         cy={pt.y}
                                                         r={isSelected ? 5.5 : 4}
                                                         fill={shapeColor}
-                                                        stroke="#0b0b0d"
+                                                        stroke={handleOutline}
                                                         strokeWidth={1.5}
                                                         style={{ cursor: 'move' }}
                                                         onMouseDown={(e) => startShapeDrag(e, d, 'start')}
@@ -2865,12 +3125,23 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     style={{ cursor: 'grab' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'move')}
                                                 />
+                                                {isSelected && (
+                                                    <line
+                                                        x1={c1.x}
+                                                        y1={c1.y}
+                                                        x2={endPt.x}
+                                                        y2={endPt.y}
+                                                        stroke={selectionHalo}
+                                                        strokeWidth={strokeW + 5}
+                                                        style={{ pointerEvents: 'none' }}
+                                                    />
+                                                )}
                                                 <line
                                                     x1={c1.x}
                                                     y1={c1.y}
                                                     x2={endPt.x}
                                                     y2={endPt.y}
-                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    stroke={shapeColor}
                                                     strokeWidth={isSelected ? strokeW + 0.8 : strokeW}
                                                     strokeDasharray={dashAttr}
                                                     style={{ pointerEvents: 'none' }}
@@ -2880,9 +3151,9 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     cx={c1.x} cy={c1.y}
                                                     r={isSelected ? 6 : 4}
                                                     fill={shapeColor}
-                                                    stroke="#0b0b0d"
+                                                    stroke={handleOutline}
                                                     strokeWidth={1.5}
-                                                    opacity={isSelected ? 1 : 0.75}
+                                                    opacity={isSelected ? 1 : 0.85}
                                                     style={{ cursor: 'move' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'p1')}
                                                 />
@@ -2890,9 +3161,9 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     cx={c2.x} cy={c2.y}
                                                     r={isSelected ? 6 : 4}
                                                     fill={shapeColor}
-                                                    stroke="#0b0b0d"
+                                                    stroke={handleOutline}
                                                     strokeWidth={1.5}
-                                                    opacity={isSelected ? 1 : 0.75}
+                                                    opacity={isSelected ? 1 : 0.85}
                                                     style={{ cursor: 'move' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'p2')}
                                                 />
@@ -2910,23 +3181,35 @@ export default function StockChart({ symbol, height = 410 }) {
                                         const h = Math.max(6, Math.abs(c2.y - c1.y));
                                         return (
                                             <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                                {isSelected && (
+                                                    <rect
+                                                        x={x}
+                                                        y={y}
+                                                        width={w}
+                                                        height={h}
+                                                        fill="none"
+                                                        stroke={selectionHalo}
+                                                        strokeWidth={5.5}
+                                                        style={{ pointerEvents: 'none' }}
+                                                    />
+                                                )}
                                                 <rect
                                                     x={x}
                                                     y={y}
                                                     width={w}
                                                     height={h}
                                                     fill={`${shapeColor}26`}
-                                                    stroke={isSelected ? '#ffffff' : shapeColor}
-                                                    strokeWidth={isSelected ? 2 : 1.5}
+                                                    stroke={shapeColor}
+                                                    strokeWidth={isSelected ? 2.2 : 1.6}
                                                     style={{ cursor: 'grab' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'move')}
                                                 />
                                                 {isSelected && (
                                                     <>
-                                                        <circle cx={c1.x} cy={c1.y} r={5.5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1')} />
-                                                        <circle cx={c2.x} cy={c2.y} r={5.5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2')} />
-                                                        <circle cx={c1.x} cy={c2.y} r={5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nesw-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1x_p2y')} />
-                                                        <circle cx={c2.x} cy={c1.y} r={5} fill={shapeColor} stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'nesw-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2x_p1y')} />
+                                                        <circle cx={c1.x} cy={c1.y} r={5.5} fill={shapeColor} stroke={handleOutline} strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1')} />
+                                                        <circle cx={c2.x} cy={c2.y} r={5.5} fill={shapeColor} stroke={handleOutline} strokeWidth={1.5} style={{ cursor: 'nwse-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2')} />
+                                                        <circle cx={c1.x} cy={c2.y} r={5} fill={shapeColor} stroke={handleOutline} strokeWidth={1.5} style={{ cursor: 'nesw-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1x_p2y')} />
+                                                        <circle cx={c2.x} cy={c1.y} r={5} fill={shapeColor} stroke={handleOutline} strokeWidth={1.5} style={{ cursor: 'nesw-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2x_p1y')} />
                                                     </>
                                                 )}
                                             </g>
@@ -2946,7 +3229,8 @@ export default function StockChart({ symbol, height = 410 }) {
                                                 {/* Trend anchor line */}
                                                 <line
                                                     x1={c1.x} y1={c1.y} x2={c2.x} y2={c2.y}
-                                                    stroke="rgba(255,255,255,0.4)" strokeDasharray="3 3" strokeWidth={1.2}
+                                                    stroke={isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.4)'}
+                                                    strokeDasharray="3 3" strokeWidth={1.2}
                                                     style={{ cursor: 'grab' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'move')}
                                                 />
@@ -2954,15 +3238,16 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     const priceVal = Number((d.p2.price - diff * fib.level).toFixed(2));
                                                     const ptY = pointToPixel({ time: d.p1.time, price: priceVal })?.y;
                                                     if (ptY == null) return null;
+                                                    const fibColor = (isLight && fib.color === '#94a3b8') ? '#64748b' : fib.color;
                                                     return (
                                                         <g key={fib.level}>
                                                             <line
                                                                 x1={xLeft} y1={ptY} x2={xLeft + w} y2={ptY}
-                                                                stroke={fib.color} strokeWidth={fib.level === 0.618 || fib.level === 0.5 ? 1.7 : 1.1}
+                                                                stroke={fibColor} strokeWidth={fib.level === 0.618 || fib.level === 0.5 ? 1.8 : 1.2}
                                                                 style={{ cursor: 'grab' }}
                                                                 onMouseDown={(e) => startShapeDrag(e, d, 'move')}
                                                             />
-                                                            <text x={xLeft + 4} y={ptY - 3} fill={fib.color} fontSize={9.5} fontWeight={700} style={{ pointerEvents: 'none' }}>
+                                                            <text x={xLeft + 4} y={ptY - 3} fill={fibColor} fontSize={9.5} fontWeight={700} style={{ pointerEvents: 'none' }}>
                                                                 {fib.level} (₹{priceVal})
                                                             </text>
                                                         </g>
@@ -2970,8 +3255,8 @@ export default function StockChart({ symbol, height = 410 }) {
                                                 })}
                                                 {isSelected && (
                                                     <>
-                                                        <circle cx={c1.x} cy={c1.y} r={5.5} fill="#f59e0b" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1')} />
-                                                        <circle cx={c2.x} cy={c2.y} r={5.5} fill="#f59e0b" stroke="#0b0b0d" strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2')} />
+                                                        <circle cx={c1.x} cy={c1.y} r={5.5} fill="#f59e0b" stroke={handleOutline} strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startShapeDrag(e, d, 'p1')} />
+                                                        <circle cx={c2.x} cy={c2.y} r={5.5} fill="#f59e0b" stroke={handleOutline} strokeWidth={1.5} style={{ cursor: 'move' }} onMouseDown={(e) => startShapeDrag(e, d, 'p2')} />
                                                     </>
                                                 )}
                                             </g>
@@ -3138,10 +3423,21 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     style={{ cursor: 'grab' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'move')}
                                                 />
+                                                {isSelected && (
+                                                    <path
+                                                        d={pathD}
+                                                        fill="none"
+                                                        stroke={selectionHalo}
+                                                        strokeWidth={strokeW + 5}
+                                                        strokeLinecap="round"
+                                                        strokeLinejoin="round"
+                                                        style={{ pointerEvents: 'none' }}
+                                                    />
+                                                )}
                                                 <path
                                                     d={pathD}
                                                     fill="none"
-                                                    stroke={isSelected ? '#ffffff' : shapeColor}
+                                                    stroke={shapeColor}
                                                     strokeWidth={isSelected ? strokeW + 0.8 : strokeW}
                                                     strokeDasharray={dashAttr}
                                                     strokeLinecap="round"
@@ -3167,9 +3463,9 @@ export default function StockChart({ symbol, height = 410 }) {
                                                     width={boxW}
                                                     height={boxH}
                                                     rx={6}
-                                                    fill={isLight ? 'rgba(255,255,255,0.9)' : 'rgba(15, 23, 42, 0.86)'}
-                                                    stroke={isSelected ? '#ffffff' : shapeColor}
-                                                    strokeWidth={isSelected ? 1.8 : 1.1}
+                                                    fill={isLight ? 'rgba(255,255,255,0.92)' : 'rgba(15, 23, 42, 0.86)'}
+                                                    stroke={isSelected ? (isLight ? '#0f172a' : shapeColor) : shapeColor}
+                                                    strokeWidth={isSelected ? 2 : 1.2}
                                                     style={{ cursor: 'grab' }}
                                                     onMouseDown={(e) => startShapeDrag(e, d, 'move')}
                                                     onDoubleClick={(e) => {

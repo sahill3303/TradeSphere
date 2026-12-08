@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
     Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart,
     Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen, Lock,
@@ -67,6 +68,7 @@ function getHolderColor(label = '') {
 
 // ─── Stock Analysis Tab ───────────────────────────────────────────────────────
 function StockAnalysis() {
+    const [searchParams, setSearchParams] = useSearchParams();
     const [symbol, setSymbol] = useState('');
     const [horizon] = useState('');
     const [data, setData] = useState(null);
@@ -77,6 +79,7 @@ function StockAnalysis() {
     // Discovery / Landing state — Watchlist stocks grouped by watchlist category
     const [watchlistGroups, setWatchlistGroups] = useState([]);
     const [discoveryPrices, setDiscoveryPrices] = useState({});
+    const [expandedCategories, setExpandedCategories] = useState({});
     const [recentSymbols, setRecentSymbols] = useState(() => {
         try {
             const raw = localStorage.getItem(RECENT_RESEARCH_KEY);
@@ -85,6 +88,7 @@ function StockAnalysis() {
             return [];
         }
     });
+    const lastUrlSymbolRef = useRef('');
 
     // Autocomplete state
     const [suggestions, setSuggestions] = useState([]);
@@ -127,13 +131,25 @@ function StockAnalysis() {
                 const groups = Array.from(groupMap.entries()).map(([name, items]) => ({ name, items }));
                 setWatchlistGroups(groups);
 
+                // Include recently searched stocks in discovery price fetch
+                recentSymbols.forEach((r) => {
+                    if (r?.symbol) allSyms.add(String(r.symbol).toUpperCase());
+                });
+
                 if (allSyms.size > 0) {
                     fetchBatchPricesCached(Array.from(allSyms)).then((pMap) => {
                         if (active && pMap) setDiscoveryPrices(pMap);
                     });
                 }
             })
-            .catch(() => {});
+            .catch(() => {
+                const recentList = recentSymbols.map(r => r?.symbol).filter(Boolean);
+                if (recentList.length > 0) {
+                    fetchBatchPricesCached(recentList).then((pMap) => {
+                        if (active && pMap) setDiscoveryPrices(pMap);
+                    });
+                }
+            });
 
         return () => { active = false; };
     }, []);
@@ -238,6 +254,15 @@ function StockAnalysis() {
         e.preventDefault();
         triggerSearch();
     };
+
+    // Auto-research when navigated with ?symbol=TICKER (e.g. from Watchlist)
+    useEffect(() => {
+        const urlSym = (searchParams.get('symbol') || '').trim().toUpperCase();
+        if (urlSym && urlSym !== lastUrlSymbolRef.current) {
+            lastUrlSymbolRef.current = urlSym;
+            triggerSearch(urlSym);
+        }
+    }, [searchParams]);
 
     const ai = data?.aiSummary;
 
@@ -386,15 +411,94 @@ function StockAnalysis() {
                 </div>
             )}
 
-            {/* Empty / Discovery Landing State — Strictly Quick Research by Watchlist */}
+            {/* Empty / Discovery Landing State — Recently Researched + Watchlists (3-4 per category) */}
             {!data && !loading && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
+                    {recentSymbols.length > 0 && (
+                        <div className="card" style={{ padding: 'var(--space-lg)', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.65rem' }}>
+                                <span style={{ fontSize: '0.86rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                                    <Clock size={15} color="var(--color-gold)" /> Recently Searched
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setRecentSymbols([]);
+                                        try { localStorage.removeItem(RECENT_RESEARCH_KEY); } catch {}
+                                    }}
+                                    style={{
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: 'var(--color-text-dim)',
+                                        fontSize: '0.73rem',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        padding: '2px 6px',
+                                    }}
+                                >
+                                    Clear History
+                                </button>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
+                                {recentSymbols.slice(0, 6).map((st) => {
+                                    const q = discoveryPrices[st.symbol];
+                                    const pct = q?.percentChange != null ? Number(q.percentChange) : null;
+                                    const isPos = (pct ?? 0) >= 0;
+                                    return (
+                                        <button
+                                            key={`recent-${st.symbol}`}
+                                            type="button"
+                                            onClick={() => triggerSearch(st.symbol)}
+                                            style={{
+                                                textAlign: 'left',
+                                                padding: '0.8rem',
+                                                background: 'var(--color-surface-alt)',
+                                                border: '1px solid var(--color-border)',
+                                                borderRadius: '10px',
+                                                cursor: 'pointer',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: '0.6rem',
+                                                transition: 'border-color 0.15s',
+                                            }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-gold)'; }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                                <StockLogo symbol={st.symbol} size={30} />
+                                                <div style={{ minWidth: 0 }}>
+                                                    <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                        {st.symbol}
+                                                    </div>
+                                                    <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                        {st.name && st.name !== st.symbol ? st.name : 'Recent Search'}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            {q?.price && (
+                                                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
+                                                    {pct != null && (
+                                                        <div style={{ fontSize: '0.69rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
+                                                            {isPos ? '+' : ''}{pct.toFixed(2)}%
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
                     <div className="card" style={{ padding: 'var(--space-lg)', display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.75rem' }}>
                             <span style={{ fontSize: '0.88rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '7px' }}>
                                 <Sparkles size={16} color="var(--color-gold)" /> Quick Research — Your Watchlists
                             </span>
-                            <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)' }}>Click any watchlist stock to view its price chart, profits &amp; ratios</span>
+                            <span style={{ fontSize: '0.76rem', color: 'var(--color-text-dim)' }}>Showing top stocks per list · click any stock to view chart, profits &amp; ratios</span>
                         </div>
 
                         {watchlistGroups.length === 0 ? (
@@ -402,64 +506,89 @@ function StockAnalysis() {
                                 You have no stocks in your Watchlist yet. Use the search box above (e.g. type <strong>Reliance</strong> or <strong>TCS</strong>) to research any company right away, or save stocks in <strong>Watchlist</strong> to see them grouped here.
                             </div>
                         ) : (
-                            watchlistGroups.map((group) => (
-                                <div key={group.name}>
-                                    <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#38bdf8', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <Bookmark size={14} /> {group.name} ({group.items.length})
-                                    </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
-                                        {group.items.map((st) => {
-                                            const q = discoveryPrices[st.symbol];
-                                            const pct = q?.percentChange != null ? Number(q.percentChange) : null;
-                                            const isPos = (pct ?? 0) >= 0;
-                                            return (
+                            watchlistGroups.map((group) => {
+                                const isCatExpanded = Boolean(expandedCategories[group.name]);
+                                const visibleItems = isCatExpanded ? group.items : group.items.slice(0, 4);
+                                const hasMore = group.items.length > 4;
+                                return (
+                                    <div key={group.name}>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', gap: '0.5rem' }}>
+                                            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#0ea5e9', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                <Bookmark size={14} /> {group.name} ({group.items.length})
+                                            </div>
+                                            {hasMore && (
                                                 <button
-                                                    key={`wl-${group.name}-${st.symbol}`}
                                                     type="button"
-                                                    onClick={() => triggerSearch(st.symbol)}
+                                                    onClick={() => setExpandedCategories(prev => ({ ...prev, [group.name]: !prev[group.name] }))}
                                                     style={{
-                                                        textAlign: 'left',
-                                                        padding: '0.85rem',
-                                                        background: 'var(--color-surface-alt)',
+                                                        background: 'transparent',
                                                         border: '1px solid var(--color-border)',
-                                                        borderRadius: '10px',
+                                                        borderRadius: '999px',
+                                                        padding: '2px 10px',
+                                                        fontSize: '0.71rem',
+                                                        fontWeight: 600,
+                                                        color: 'var(--color-text-dim)',
                                                         cursor: 'pointer',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'space-between',
-                                                        gap: '0.6rem',
-                                                        transition: 'border-color 0.15s',
                                                     }}
-                                                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#38bdf8'; }}
-                                                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
                                                 >
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
-                                                        <StockLogo symbol={st.symbol} size={32} />
-                                                        <div style={{ minWidth: 0 }}>
-                                                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                                {st.symbol}
-                                                            </div>
-                                                            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                                {st.name !== st.symbol ? st.name : group.name}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    {q?.price && (
-                                                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                                            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
-                                                            {pct != null && (
-                                                                <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
-                                                                    {isPos ? '+' : ''}{pct.toFixed(2)}%
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    )}
+                                                    {isCatExpanded ? 'Show less' : `View all ${group.items.length}`}
                                                 </button>
-                                            );
-                                        })}
+                                            )}
+                                        </div>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '0.75rem' }}>
+                                            {visibleItems.map((st) => {
+                                                const q = discoveryPrices[st.symbol];
+                                                const pct = q?.percentChange != null ? Number(q.percentChange) : null;
+                                                const isPos = (pct ?? 0) >= 0;
+                                                return (
+                                                    <button
+                                                        key={`wl-${group.name}-${st.symbol}`}
+                                                        type="button"
+                                                        onClick={() => triggerSearch(st.symbol)}
+                                                        style={{
+                                                            textAlign: 'left',
+                                                            padding: '0.85rem',
+                                                            background: 'var(--color-surface-alt)',
+                                                            border: '1px solid var(--color-border)',
+                                                            borderRadius: '10px',
+                                                            cursor: 'pointer',
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            justifyContent: 'space-between',
+                                                            gap: '0.6rem',
+                                                            transition: 'border-color 0.15s',
+                                                        }}
+                                                        onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#0ea5e9'; }}
+                                                        onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+                                                    >
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                                                            <StockLogo symbol={st.symbol} size={32} />
+                                                            <div style={{ minWidth: 0 }}>
+                                                                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                    {st.symbol}
+                                                                </div>
+                                                                <div style={{ fontSize: '0.7rem', color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                    {st.name !== st.symbol ? st.name : group.name}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        {q?.price && (
+                                                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                                                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>₹{Number(q.price).toLocaleString('en-IN')}</div>
+                                                                {pct != null && (
+                                                                    <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isPos ? '#10b981' : '#ef4444' }}>
+                                                                        {isPos ? '+' : ''}{pct.toFixed(2)}%
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
-                                </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
                 </div>
@@ -473,7 +602,13 @@ function StockAnalysis() {
                     <div>
                         <button
                             type="button"
-                            onClick={() => { setData(null); setSymbol(''); setLiveQuote(null); }}
+                            onClick={() => {
+                                setData(null);
+                                setSymbol('');
+                                setLiveQuote(null);
+                                lastUrlSymbolRef.current = '';
+                                if (searchParams.has('symbol')) setSearchParams({});
+                            }}
                             style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
