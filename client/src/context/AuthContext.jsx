@@ -36,8 +36,12 @@ export function AuthProvider({ children }) {
         setUser(adminData);
     }, []);
 
-    // Logout — also clear any local preference & chart caches
+    // Logout — revoke server session and clear local caches
     const logout = useCallback(() => {
+        const currentToken = localStorage.getItem('token');
+        if (currentToken) {
+            api.post('/auth/logout').catch(() => {});
+        }
         localStorage.removeItem('token');
         localStorage.removeItem('sidebarFeatures');
         localStorage.removeItem('accentColor');
@@ -53,6 +57,12 @@ export function AuthProvider({ children }) {
         } catch {}
         setToken(null);
         setUser(null);
+    }, []);
+
+    const updateSessionToken = useCallback((newToken) => {
+        if (!newToken) return;
+        localStorage.setItem('token', newToken);
+        setToken(newToken);
     }, []);
 
     // Update local user state after preferences save (used by PreferencesContext)
@@ -71,7 +81,7 @@ export function AuthProvider({ children }) {
     }, []);
 
     return (
-        <AuthContext.Provider value={{ user, token, loading, login, logout, updateUserPreferences, updateUserProfile, markPasswordUpdated }}>
+        <AuthContext.Provider value={{ user, token, loading, login, logout, updateSessionToken, updateUserPreferences, updateUserProfile, markPasswordUpdated }}>
             {children}
         </AuthContext.Provider>
     );

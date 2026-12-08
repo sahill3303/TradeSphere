@@ -1,10 +1,39 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
-import { Palette, Lock, CheckCircle, Circle, Moon, Sun } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import {
+    Palette, Lock, CheckCircle, Circle, Moon, Sun,
+    Monitor, Smartphone, Tablet, Clock, LogOut, ShieldAlert, RefreshCw
+} from 'lucide-react';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import api from '../../api/axios';
 import './Settings.css';
+
+function formatLoginDateTime(value) {
+    if (!value) return 'First session';
+    try {
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) return '—';
+        return d.toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+        });
+    } catch {
+        return '—';
+    }
+}
+
+function getDeviceIcon(deviceType) {
+    if (deviceType === 'Mobile') return Smartphone;
+    if (deviceType === 'Tablet') return Tablet;
+    return Monitor;
+}
 
 const getStrengthDetails = (score) => {
     switch (score) {
@@ -17,7 +46,110 @@ const getStrengthDetails = (score) => {
 };
 
 export default function Settings() {
+    const navigate = useNavigate();
     const { toggleTheme, isDarkMode, accentColor, setAccentColor } = useTheme();
+    const { logout, updateSessionToken } = useAuth();
+
+    // Device & Login Security Overview state
+    const [securityLoading, setSecurityLoading] = useState(true);
+    const [securityInfo, setSecurityInfo] = useState({
+        lastLoginAt: null,
+        previousLoginAt: null,
+        loginCount: 0,
+        activeDevicesCount: 1,
+        otherDevicesCount: 0,
+        sessions: [],
+    });
+
+    // Logout Other Devices confirmation state
+    const [showLogoutOthersPrompt, setShowLogoutOthersPrompt] = useState(false);
+    const [logoutOthersPassword, setLogoutOthersPassword] = useState('');
+    const [logoutOthersLoading, setLogoutOthersLoading] = useState(false);
+    const [logoutOthersError, setLogoutOthersError] = useState('');
+    const [logoutOthersSuccess, setLogoutOthersSuccess] = useState('');
+
+    // Deactivate Account confirmation state
+    const [showDeactivatePrompt, setShowDeactivatePrompt] = useState(false);
+    const [deactivatePassword, setDeactivatePassword] = useState('');
+    const [deactivateLoading, setDeactivateLoading] = useState(false);
+    const [deactivateError, setDeactivateError] = useState('');
+
+    const loadSecurityOverview = useCallback(async () => {
+        setSecurityLoading(true);
+        try {
+            const { data } = await api.get('/auth/security-overview');
+            if (data?.token) {
+                updateSessionToken(data.token);
+            }
+            setSecurityInfo({
+                lastLoginAt: data.lastLoginAt || null,
+                previousLoginAt: data.previousLoginAt || null,
+                loginCount: Number(data.loginCount || 0),
+                activeDevicesCount: Number(data.activeDevicesCount || 1),
+                otherDevicesCount: Number(data.otherDevicesCount || 0),
+                sessions: Array.isArray(data.sessions) ? data.sessions : [],
+            });
+        } catch {
+            // Leave graceful fallback
+        } finally {
+            setSecurityLoading(false);
+        }
+    }, [updateSessionToken]);
+
+    useEffect(() => {
+        loadSecurityOverview();
+    }, [loadSecurityOverview]);
+
+    const handleLogoutOtherDevices = async (e) => {
+        e.preventDefault();
+        setLogoutOthersError('');
+        setLogoutOthersSuccess('');
+
+        if (!logoutOthersPassword) {
+            setLogoutOthersError('Please enter your password to confirm.');
+            return;
+        }
+
+        setLogoutOthersLoading(true);
+        try {
+            const { data } = await api.post('/auth/logout-other-devices', {
+                password: logoutOthersPassword,
+            });
+            if (data?.token) {
+                updateSessionToken(data.token);
+            }
+            setLogoutOthersSuccess(data?.message || 'All other devices have been logged out.');
+            setLogoutOthersPassword('');
+            setShowLogoutOthersPrompt(false);
+            await loadSecurityOverview();
+        } catch (err) {
+            setLogoutOthersError(err.response?.data?.message || 'Incorrect password or failed to log out other devices.');
+        } finally {
+            setLogoutOthersLoading(false);
+        }
+    };
+
+    const handleDeactivateAccount = async (e) => {
+        e.preventDefault();
+        setDeactivateError('');
+
+        if (!deactivatePassword) {
+            setDeactivateError('Please enter your password to confirm account deactivation.');
+            return;
+        }
+
+        setDeactivateLoading(true);
+        try {
+            await api.post('/auth/deactivate', {
+                password: deactivatePassword,
+            });
+            logout();
+            navigate('/login', { replace: true });
+        } catch (err) {
+            setDeactivateError(err.response?.data?.message || 'Incorrect password. Account was not deactivated.');
+            setDeactivateLoading(false);
+        }
+    };
 
     const [pwdForm, setPwdForm] = useState({
         currentPassword: '',
@@ -111,8 +243,8 @@ export default function Settings() {
     return (
         <div className="page settings-page">
             <header className="settings-header">
-                <h2>Configurations</h2>
-                <p>Customize your theme, accent color preference, and account security.</p>
+                <h2>Preferences &amp; Security</h2>
+                <p>Customize your appearance, review active devices and login activity, and manage account security.</p>
             </header>
 
             <div className="settings-grid">
@@ -153,6 +285,151 @@ export default function Settings() {
                                     </button>
                                 ))}
                             </div>
+                        </div>
+                    </section>
+
+                    {/* Login Activity & Logged-in Devices Section */}
+                    <section className="settings-card">
+                        <div className="settings-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+                            <div>
+                                <h3><Monitor size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Login Activity &amp; Devices</h3>
+                                <p>Track recent logins, active devices, and sign out other sessions securely.</p>
+                            </div>
+                            <button
+                                type="button"
+                                className="settings-refresh-btn"
+                                onClick={loadSecurityOverview}
+                                disabled={securityLoading}
+                                title="Refresh active devices"
+                            >
+                                <RefreshCw size={13} />
+                            </button>
+                        </div>
+
+                        {/* Last Login & Active Devices Summary */}
+                        <div className="settings-security-stats">
+                            <div className="settings-stat-box">
+                                <span className="settings-stat-label"><Clock size={13} /> Last Login</span>
+                                <span className="settings-stat-value">
+                                    {securityLoading ? 'Loading...' : formatLoginDateTime(securityInfo.previousLoginAt || securityInfo.lastLoginAt)}
+                                </span>
+                                {securityInfo.previousLoginAt && securityInfo.lastLoginAt && (
+                                    <span className="settings-stat-sub">
+                                        Current sign-in: {formatLoginDateTime(securityInfo.lastLoginAt)}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="settings-stat-box">
+                                <span className="settings-stat-label"><Monitor size={13} /> Logged-in Devices</span>
+                                <span className="settings-stat-value">
+                                    {securityLoading ? '—' : `${securityInfo.activeDevicesCount} Device${securityInfo.activeDevicesCount === 1 ? '' : 's'}`}
+                                </span>
+                                <span className="settings-stat-sub">
+                                    Total sign-ins: {securityInfo.loginCount || 1}
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* Active Devices List */}
+                        {!securityLoading && securityInfo.sessions.length > 0 && (
+                            <div className="settings-devices-list">
+                                {securityInfo.sessions.map((sess) => {
+                                    const DevIcon = getDeviceIcon(sess.deviceType);
+                                    return (
+                                        <div key={sess.sessionId} className={`settings-device-row ${sess.isCurrent ? 'is-current' : ''}`}>
+                                            <div className="settings-device-left">
+                                                <span className="settings-device-icon">
+                                                    <DevIcon size={16} />
+                                                </span>
+                                                <div style={{ minWidth: 0 }}>
+                                                    <div className="settings-device-name">
+                                                        {sess.deviceLabel}
+                                                        {sess.isCurrent && <span className="settings-device-badge">This Device</span>}
+                                                    </div>
+                                                    <div className="settings-device-meta">
+                                                        {sess.ipAddress ? `IP: ${sess.ipAddress} · ` : ''}Last active: {formatLoginDateTime(sess.lastActiveAt || sess.signedInAt)}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {logoutOthersSuccess && (
+                            <div className="alert alert--success" style={{ padding: '0.65rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', backgroundColor: 'var(--color-success-soft)', color: 'var(--color-success)', border: '1px solid var(--color-success)' }}>
+                                {logoutOthersSuccess}
+                            </div>
+                        )}
+
+                        {/* Log Out from Other Devices (password protected) */}
+                        <div className="settings-session-action-box">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                <div>
+                                    <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600, color: 'var(--color-text)' }}>
+                                        Log Out From Other Devices
+                                    </h4>
+                                    <p style={{ margin: '2px 0 0', fontSize: '0.77rem', color: 'var(--color-text-dim)' }}>
+                                        End all active sessions on other browsers or phones. Password required.
+                                    </p>
+                                </div>
+                                {!showLogoutOthersPrompt && (
+                                    <button
+                                        type="button"
+                                        className="settings-toggle-btn"
+                                        onClick={() => {
+                                            setLogoutOthersError('');
+                                            setLogoutOthersSuccess('');
+                                            setShowLogoutOthersPrompt(true);
+                                        }}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem' }}
+                                    >
+                                        <LogOut size={14} /> Log Out Other Devices
+                                    </button>
+                                )}
+                            </div>
+
+                            {showLogoutOthersPrompt && (
+                                <form onSubmit={handleLogoutOtherDevices} style={{ marginTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                                    {logoutOthersError && (
+                                        <div className="alert alert--error" style={{ padding: '0.55rem 0.7rem', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem' }}>
+                                            {logoutOthersError}
+                                        </div>
+                                    )}
+                                    <Input
+                                        id="logoutOthersPassword"
+                                        label="Enter Password to Confirm"
+                                        type="password"
+                                        value={logoutOthersPassword}
+                                        onChange={(e) => setLogoutOthersPassword(e.target.value)}
+                                        placeholder="Enter your account password"
+                                        required
+                                    />
+                                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                                        <button
+                                            type="button"
+                                            className="btn btn--ghost btn--small"
+                                            onClick={() => {
+                                                setShowLogoutOthersPrompt(false);
+                                                setLogoutOthersPassword('');
+                                                setLogoutOthersError('');
+                                            }}
+                                            disabled={logoutOthersLoading}
+                                        >
+                                            Cancel
+                                        </button>
+                                        <Button
+                                            type="submit"
+                                            variant="primary"
+                                            disabled={logoutOthersLoading}
+                                            style={{ fontSize: '0.8rem', padding: '0.45rem 0.9rem' }}
+                                        >
+                                            {logoutOthersLoading ? 'Signing Out...' : 'Confirm & Log Out Others'}
+                                        </Button>
+                                    </div>
+                                </form>
+                            )}
                         </div>
                     </section>
                 </div>
@@ -247,6 +524,76 @@ export default function Settings() {
                             {pwdLoading ? 'Updating Password...' : 'Update Password →'}
                         </Button>
                     </form>
+                </section>
+
+                {/* Deactivate Account Danger Zone */}
+                <section className="settings-card settings-danger-card">
+                    <div className="settings-card-header">
+                        <h3 style={{ color: 'var(--color-danger)' }}>
+                            <ShieldAlert size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Deactivate Account
+                        </h3>
+                        <p>
+                            Temporarily pause your TradeSphere account and immediately sign out all logged-in devices.
+                        </p>
+                    </div>
+
+                    {!showDeactivatePrompt ? (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+                                You can request reactivation later by contacting TradeSphere support.
+                            </span>
+                            <button
+                                type="button"
+                                className="btn btn--danger btn--small"
+                                onClick={() => {
+                                    setDeactivateError('');
+                                    setShowDeactivatePrompt(true);
+                                }}
+                                style={{ fontWeight: 600 }}
+                            >
+                                Deactivate Account
+                            </button>
+                        </div>
+                    ) : (
+                        <form onSubmit={handleDeactivateAccount} style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                            {deactivateError && (
+                                <div className="alert alert--error" style={{ padding: '0.55rem 0.7rem', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem' }}>
+                                    {deactivateError}
+                                </div>
+                            )}
+                            <Input
+                                id="deactivatePassword"
+                                label="Enter Password to Deactivate Account"
+                                type="password"
+                                value={deactivatePassword}
+                                onChange={(e) => setDeactivatePassword(e.target.value)}
+                                placeholder="Enter your current password"
+                                required
+                            />
+                            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                                <button
+                                    type="button"
+                                    className="btn btn--ghost btn--small"
+                                    onClick={() => {
+                                        setShowDeactivatePrompt(false);
+                                        setDeactivatePassword('');
+                                        setDeactivateError('');
+                                    }}
+                                    disabled={deactivateLoading}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="btn btn--danger btn--small"
+                                    disabled={deactivateLoading}
+                                    style={{ fontWeight: 700 }}
+                                >
+                                    {deactivateLoading ? 'Deactivating...' : 'Confirm Deactivate'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
                 </section>
                 </div>
             </div>

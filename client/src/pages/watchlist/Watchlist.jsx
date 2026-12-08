@@ -808,6 +808,14 @@ export default function Watchlist() {
                                                                 </button>
                                                                 <button
                                                                     type="button"
+                                                                    className="watchlist-research-btn"
+                                                                    onClick={() => navigate(`/analysis?symbol=${encodeURIComponent(ticker)}`)}
+                                                                    title={`Research & fundamentals for ${ticker}`}
+                                                                >
+                                                                    <Microscope size={12} /> Research
+                                                                </button>
+                                                                <button
+                                                                    type="button"
                                                                     className="watchlist-trade-btn"
                                                                     onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}&from=watchlist`)}
                                                                     title={`Open trade with ${ticker}`}
@@ -867,107 +875,9 @@ export default function Watchlist() {
                                                             </div>
                                                         </div>
                                                     </div>
-                                                </td>
-                                                <td className="hide-col-mobile">
-                                                    <span className="watchlist-symbol-badge">{item.symbol}</span>
-                                                </td>
-                                                <td className="text-right watchlist-ltp">
-                                                    {pricesLoading ? (
-                                                        <span className="pulsing-text">Fetching...</span>
-                                                    ) : quote ? (
-                                                        `₹${quote.price}`
-                                                    ) : (
-                                                        <span className="opacity-50">N/A</span>
-                                                    )}
-                                                </td>
-                                                <td className="text-right">
-                                                    {pricesLoading ? (
-                                                        <span className="pulsing-text" style={{ fontSize: '0.78rem' }}>…</span>
-                                                    ) : hasChange ? (
-                                                        <span className={`watchlist-change-pill ${isUp ? 'watchlist-change-pill--up' : 'watchlist-change-pill--down'}`}>
-                                                            {isUp ? '▲' : '▼'} {Math.abs(quote.change)} ({Math.abs(quote.percentChange)}%)
-                                                        </span>
-                                                    ) : (
-                                                        <span className="opacity-50" style={{ fontSize: '0.78rem' }}>—</span>
-                                                    )}
-                                                </td>
-                                                <td className="text-right">
-                                                    <div className="watchlist-row-actions">
-                                                        <button
-                                                            type="button"
-                                                            className="watchlist-chart-btn"
-                                                            onClick={() => setChartModalStock({
-                                                                symbol: item.symbol,
-                                                                ticker,
-                                                                name: item.name || ticker,
-                                                            })}
-                                                            title={`View chart & drawings for ${ticker}`}
-                                                        >
-                                                            <CandlestickChart size={12} /> Chart
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            className="watchlist-research-btn"
-                                                            onClick={() => navigate(`/analysis?symbol=${encodeURIComponent(ticker)}`)}
-                                                            title={`Research & fundamentals for ${ticker}`}
-                                                        >
-                                                            <Microscope size={12} /> Research
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            className="watchlist-trade-btn"
-                                                            onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}&from=watchlist`)}
-                                                            title={`Open trade with ${ticker}`}
-                                                        >
-                                                            <Rocket size={12} /> Trade
-                                                        </button>
-                                                        {isEditing && (
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn--danger btn--small"
-                                                                onClick={() => removeSymbol(item.id)}
-                                                                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                                            >
-                                                                <Trash2 size={12} /> Remove
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                            </Fragment>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        {/* Zerodha Kite-style Clean Mobile Watchlist List */}
-                        <div className="watchlist-mobile-list">
-                            {sortedActiveSymbols.map((entry, idx) => {
-                                const { item, quote, sector, ticker } = entry;
-                                const hasChange = quote && quote.percentChange !== undefined && quote.percentChange !== null;
-                                const isUp = hasChange && Number(quote.change) >= 0;
-                                const prevSector = idx > 0 ? sortedActiveSymbols[idx - 1].sector : null;
-                                const showSectorBanner = sortBy === 'sector' && sector !== prevSector;
-                                const sectorCount = showSectorBanner
-                                    ? sortedActiveSymbols.filter(s => s.sector === sector).length
-                                    : 0;
-
-                                return (
-                                    <div key={`mob-${item.id}`}>
-                                        {showSectorBanner && (
-                                            <div className="watchlist-mobile-sector-banner">
-                                                <span>{sector}</span>
-                                                <span className="watchlist-sector-group-count">{sectorCount}</span>
-                                            </div>
-                                        )}
-                                        <div className="watchlist-mobile-row">
-                                            <div className="watchlist-mobile-row__top">
-                                                <div className="watchlist-mobile-row__left">
-                                                    <StockLogo symbol={item.symbol} size={30} />
-                                                    <div style={{ minWidth: 0 }}>
-                                                        <div className="watchlist-mobile-row__title">
-                                                            {ticker}
+                                                    <div className="watchlist-mobile-row__right">
+                                                        <div className={`watchlist-mobile-row__price ${hasChange ? (isUp ? 'is-up' : 'is-down') : ''}`}>
+                                                            {pricesLoading ? '…' : quote ? `₹${quote.price}` : 'N/A'}
                                                         </div>
                                                         <div className={`watchlist-mobile-row__chg ${hasChange ? (isUp ? 'is-up' : 'is-down') : ''}`}>
                                                             {pricesLoading
@@ -979,33 +889,7 @@ export default function Watchlist() {
                                                     </div>
                                                 </div>
 
-                                            <div className="watchlist-mobile-row__actions">
-                                                <button
-                                                    type="button"
-                                                    className="watchlist-chart-btn"
-                                                    onClick={() => setChartModalStock({
-                                                        symbol: item.symbol,
-                                                        ticker,
-                                                        name: item.name || ticker,
-                                                    })}
-                                                >
-                                                    <CandlestickChart size={13} /> Chart
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="watchlist-research-btn"
-                                                    onClick={() => navigate(`/analysis?symbol=${encodeURIComponent(ticker)}`)}
-                                                >
-                                                    <Microscope size={13} /> Research
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="watchlist-trade-btn"
-                                                    onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(ticker)}&from=watchlist`)}
-                                                >
-                                                    <Rocket size={13} /> Trade
-                                                </button>
-                                                {isEditing && (
+                                                <div className="watchlist-mobile-row__actions">
                                                     <button
                                                         type="button"
                                                         className="watchlist-chart-btn"
@@ -1015,7 +899,14 @@ export default function Watchlist() {
                                                             name: item.name || ticker,
                                                         })}
                                                     >
-                                                        <CandlestickChart size={13} /> View Chart
+                                                        <CandlestickChart size={13} /> Chart
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="watchlist-research-btn"
+                                                        onClick={() => navigate(`/analysis?symbol=${encodeURIComponent(ticker)}`)}
+                                                    >
+                                                        <Microscope size={13} /> Research
                                                     </button>
                                                     <button
                                                         type="button"

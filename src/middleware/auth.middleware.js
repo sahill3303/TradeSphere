@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import db from '../config/db.js';
+import { ensureSecurityTables } from '../controllers/session.helper.js';
 
 export const verifyToken = async (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -12,6 +13,7 @@ export const verifyToken = async (req, res, next) => {
 
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        await ensureSecurityTables();
 
         // Fetch fresh state from the database
         const [rows] = await db.query(
@@ -25,6 +27,27 @@ export const verifyToken = async (req, res, next) => {
 
         const admin = rows[0];
 
+        // Check per-device session revocation or bulk logout-other-devices timestamp
+        if (decoded.sid) {
+            const [sessRows] = await db.query(
+                'SELECT is_revoked FROM user_sessions WHERE session_id = ? AND admin_id = ? LIMIT 1',
+                [decoded.sid, decoded.id]
+            );
+            if (sessRows.length > 0 && sessRows[0].is_revoked) {
+                return res.status(401).json({ message: 'This device session has been signed out.', code: 'SESSION_REVOKED' });
+            }
+        } else {
+            const [metaRows] = await db.query(
+                'SELECT tokens_revoked_before FROM user_security_meta WHERE admin_id = ? LIMIT 1',
+                [decoded.id]
+            );
+            const revokedBefore = Number(metaRows?.[0]?.tokens_revoked_before || 0);
+            const issuedAtMs = Number(decoded.iat || 0) * 1000;
+            if (revokedBefore > 0 && issuedAtMs < revokedBefore) {
+                return res.status(401).json({ message: 'Session signed out from another device.', code: 'SESSION_REVOKED' });
+            }
+        }
+
         // Skip frozen/expiry check ONLY for the '/api/auth/me' route
         const isMeRoute = req.path === '/me' || req.originalUrl === '/api/auth/me';
 
@@ -36,7 +59,8 @@ export const verifyToken = async (req, res, next) => {
 
         req.user = {
             id: decoded.id,
-            role: admin.role
+            role: admin.role,
+            sid: decoded.sid || null,
         };
         next();
     } catch (err) {

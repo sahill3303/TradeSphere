@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import db from '../config/db.js';
+import { ensureSecurityTables, recordLoginSession } from './session.helper.js';
 
 const DEFAULT_PREFERENCES = {
     theme: 'dark',
@@ -97,15 +98,23 @@ export const loginAdmin = async (req, res) => {
             return res.status(401).json({ message: 'Incorrect password. Please try again.', code: 'INVALID_PASSWORD' });
         }
 
-        // Record last login and increment count
+        // Record last login, increment count, and create device session
+        const previousLoginAt = admin.last_login_at || null;
         await db.query('UPDATE admins SET last_login_at = NOW(), login_count = COALESCE(login_count, 0) + 1 WHERE id = ?', [admin.id]);
 
         if (!process.env.JWT_SECRET) {
             return res.status(500).json({ message: 'Server misconfiguration: JWT_SECRET not set.' });
         }
 
+        let sid = null;
+        try {
+            sid = await recordLoginSession(admin.id, req, previousLoginAt);
+        } catch (sessErr) {
+            console.error('SESSION RECORD ERROR:', sessErr.message);
+        }
+
         const token = jwt.sign(
-            { id: admin.id, role: admin.role },
+            { id: admin.id, role: admin.role, ...(sid ? { sid } : {}) },
             process.env.JWT_SECRET,
             { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
         );
@@ -130,6 +139,7 @@ export const loginAdmin = async (req, res) => {
                 is_frozen: admin.is_frozen,
                 subscription_expires_at: admin.subscription_expires_at,
                 login_count: Number(admin.login_count || 0) + 1,
+                last_login_at: previousLoginAt || new Date().toISOString(),
                 must_reset_password: !!admin.must_reset_password,
                 preferences
             }
@@ -144,12 +154,16 @@ export const loginAdmin = async (req, res) => {
 export const getMe = async (req, res) => {
     try {
         const [rows] = await db.query(
-            'SELECT id, name, email, role, preferences, is_frozen, subscription_expires_at, login_count, must_reset_password FROM admins WHERE id = ?',
+            'SELECT id, name, email, role, preferences, is_frozen, subscription_expires_at, login_count, last_login_at, must_reset_password FROM admins WHERE id = ?',
             [req.user.id]
         );
 
         if (rows.length === 0) {
             return res.status(404).json({ message: 'Admin not found' });
+        }
+
+        if (req.user.sid) {
+            db.query('UPDATE user_sessions SET last_active_at = NOW() WHERE session_id = ? AND is_revoked = FALSE', [req.user.sid]).catch(() => {});
         }
 
         const admin = rows[0];
@@ -295,5 +309,203 @@ export const updateTemporaryPassword = async (req, res) => {
     } catch (err) {
         console.error('UPDATE TEMPORARY PASSWORD ERROR:', err);
         res.status(500).json({ message: 'Failed to update temporary password', error: err.message });
+    }
+};
+
+/**
+ * GET SECURITY OVERVIEW (last login, previous login, active logged-in devices)
+ */
+export const getSecurityOverview = async (req, res) => {
+    try {
+        await ensureSecurityTables();
+        const adminId = req.user.id;
+        let currentSid = req.user.sid || null;
+        let refreshedToken = null;
+
+        // If user logged in before session tracking existed, attach a live session to this device seamlessly
+        if (!currentSid && process.env.JWT_SECRET) {
+            currentSid = await recordLoginSession(adminId, req, null);
+            refreshedToken = jwt.sign(
+                { id: adminId, role: req.user.role, sid: currentSid },
+                process.env.JWT_SECRET,
+                { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+            );
+        } else if (currentSid) {
+            await db.query(
+                'UPDATE user_sessions SET last_active_at = NOW() WHERE session_id = ? AND admin_id = ? AND is_revoked = FALSE',
+                [currentSid, adminId]
+            );
+        }
+
+        const [[adminRow]] = await db.query(
+            'SELECT last_login_at, login_count FROM admins WHERE id = ? LIMIT 1',
+            [adminId]
+        );
+        const [[metaRow]] = await db.query(
+            'SELECT previous_login_at FROM user_security_meta WHERE admin_id = ? LIMIT 1',
+            [adminId]
+        );
+        const [sessionRows] = await db.query(
+            `SELECT session_id, device_label, browser, os, device_type, ip_address, created_at, last_active_at
+             FROM user_sessions
+             WHERE admin_id = ? AND is_revoked = FALSE
+             ORDER BY last_active_at DESC
+             LIMIT 20`,
+            [adminId]
+        );
+
+        const sessions = sessionRows.map((s) => ({
+            sessionId: s.session_id,
+            deviceLabel: s.device_label || 'Browser Session',
+            browser: s.browser || '',
+            os: s.os || '',
+            deviceType: s.device_type || 'Desktop',
+            ipAddress: s.ip_address || '',
+            signedInAt: s.created_at,
+            lastActiveAt: s.last_active_at,
+            isCurrent: Boolean(currentSid && s.session_id === currentSid),
+        }));
+
+        res.json({
+            success: true,
+            ...(refreshedToken ? { token: refreshedToken } : {}),
+            lastLoginAt: adminRow?.last_login_at || null,
+            previousLoginAt: metaRow?.previous_login_at || null,
+            loginCount: Number(adminRow?.login_count || 0),
+            activeDevicesCount: sessions.length || 1,
+            otherDevicesCount: sessions.filter(s => !s.isCurrent).length,
+            sessions,
+        });
+    } catch (err) {
+        console.error('SECURITY OVERVIEW ERROR:', err);
+        res.status(500).json({ message: 'Failed to load security overview', error: err.message });
+    }
+};
+
+/**
+ * LOGOUT CURRENT SESSION
+ */
+export const logoutCurrentSession = async (req, res) => {
+    try {
+        if (req.user?.sid) {
+            await ensureSecurityTables();
+            await db.query(
+                'UPDATE user_sessions SET is_revoked = TRUE WHERE session_id = ? AND admin_id = ?',
+                [req.user.sid, req.user.id]
+            );
+        }
+        res.json({ success: true, message: 'Signed out cleanly' });
+    } catch (err) {
+        res.status(500).json({ message: 'Failed to sign out session', error: err.message });
+    }
+};
+
+/**
+ * LOGOUT ALL OTHER DEVICES (requires password confirmation)
+ */
+export const logoutOtherDevices = async (req, res) => {
+    try {
+        const { password } = req.body;
+        const adminId = req.user.id;
+
+        if (!password) {
+            return res.status(400).json({ message: 'Please enter your password to log out other devices.' });
+        }
+
+        const [rows] = await db.query('SELECT password_hash, role FROM admins WHERE id = ? LIMIT 1', [adminId]);
+        if (rows.length === 0) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+
+        const isMatch = await bcrypt.compare(password, rows[0].password_hash);
+        if (!isMatch) {
+            return res.status(400).json({ message: 'Incorrect password. Please try again.' });
+        }
+
+        await ensureSecurityTables();
+
+        let currentSid = req.user.sid || null;
+        let freshToken = null;
+        const nowMs = Date.now();
+
+        await db.query(
+            `INSERT INTO user_security_meta (admin_id, tokens_revoked_before)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE tokens_revoked_before = VALUES(tokens_revoked_before)`,
+            [adminId, nowMs - 500]
+        );
+
+        if (currentSid) {
+            await db.query(
+                'UPDATE user_sessions SET is_revoked = TRUE WHERE admin_id = ? AND session_id != ?',
+                [adminId, currentSid]
+            );
+        } else {
+            await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE admin_id = ?', [adminId]);
+            currentSid = await recordLoginSession(adminId, req, null);
+            if (process.env.JWT_SECRET) {
+                freshToken = jwt.sign(
+                    { id: adminId, role: rows[0].role, sid: currentSid },
+                    process.env.JWT_SECRET,
+                    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+                );
+            }
+        }
+
+        res.json({
+            success: true,
+            message: 'All other devices have been logged out.',
+            activeDevicesCount: 1,
+            ...(freshToken ? { token: freshToken } : {}),
+        });
+    } catch (err) {
+        console.error('LOGOUT OTHER DEVICES ERROR:', err);
+        res.status(500).json({ message: 'Failed to log out other devices', error: err.message });
+    }
+};
+
+/**
+ * DEACTIVATE ACCOUNT (requires password confirmation; freezes account & revokes sessions)
+ */
+export const deactivateAccount = async (req, res) => {
+    try {
+        const { password } = req.body;
+        const adminId = req.user.id;
+
+        if (!password) {
+            return res.status(400).json({ message: 'Please enter your password to deactivate your account.' });
+        }
+
+        const [rows] = await db.query('SELECT password_hash, role FROM admins WHERE id = ? LIMIT 1', [adminId]);
+        if (rows.length === 0) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+
+        if (rows[0].role === 'superadmin') {
+            return res.status(403).json({ message: 'Super Admin accounts cannot be deactivated here.' });
+        }
+
+        const isMatch = await bcrypt.compare(password, rows[0].password_hash);
+        if (!isMatch) {
+            return res.status(400).json({ message: 'Incorrect password. Account was not deactivated.' });
+        }
+
+        await ensureSecurityTables();
+        await db.query('UPDATE admins SET is_frozen = TRUE WHERE id = ?', [adminId]);
+        await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE admin_id = ?', [adminId]);
+        await db.query(
+            `INSERT INTO user_security_meta (admin_id, tokens_revoked_before)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE tokens_revoked_before = VALUES(tokens_revoked_before)`,
+            [adminId, Date.now()]
+        );
+
+        res.json({
+            success: true,
+            message: 'Your account has been deactivated and all active sessions have been signed out.',
+        });
+    } catch (err) {
+        console.error('DEACTIVATE ACCOUNT ERROR:', err);
+        res.status(500).json({ message: 'Failed to deactivate account', error: err.message });
     }
 };

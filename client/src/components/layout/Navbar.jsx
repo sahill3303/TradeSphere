@@ -20,7 +20,7 @@ const PAGE_CONFIG = {
     '/analysis': { title: 'Research', section: 'Research' },
     '/notes': { title: 'Notes', section: 'Research' },
     '/clients': { title: 'Your Accounts', section: 'Management' },
-    '/settings': { title: 'Settings', section: 'System' },
+    '/settings': { title: 'Preferences & Security', section: 'System' },
     '/profile': { title: 'Profile', section: 'Account' },
     '/super-admin': { title: 'Super Admin', section: 'Administration' },
 };

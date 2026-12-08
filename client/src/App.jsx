@@ -5,6 +5,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { PreferencesProvider } from './context/PreferencesContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import AppUpdateNotifier from './components/common/AppUpdateNotifier';
 import ProtectedRoute from './routes/ProtectedRoute';
 import Layout from './components/layout/Layout';
 
@@ -101,6 +102,7 @@ export default function App() {
                   <Route path="/" element={<Landing />} />
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
                 </Routes>
+                <AppUpdateNotifier />
               </BrowserRouter>
             </ErrorBoundary>
           </ConfirmProvider>
