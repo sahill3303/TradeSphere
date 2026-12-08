@@ -1080,6 +1080,7 @@
 .watchlist-chart-overlay {
   z-index: 10050;
   padding: 0.75rem;
+  overscroll-behavior: contain;
 }
 
 .watchlist-chart-modal {
@@ -1087,6 +1088,7 @@
   width: 96vw;
   max-height: calc(100vh - 24px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.85rem 1.1rem 1rem;
 }
 

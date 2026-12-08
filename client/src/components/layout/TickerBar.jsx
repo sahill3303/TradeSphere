@@ -7,6 +7,7 @@ import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/pri
 import { TickerSkeleton } from '../common/Skeleton';
 import StockLogo from '../common/StockLogo';
 import StockChart from '../common/StockChart';
+import { useScrollLock } from '../../utils/useScrollLock';
 import './TickerBar.css';
 
 const INDEX_SYMBOLS = new Set(['NIFTY 50', 'SENSEX', 'BANKNIFTY', 'NIFTY', 'BANK NIFTY']);
@@ -34,6 +35,9 @@ export default function TickerBar() {
     const [fundError, setFundError] = useState('');
     const [modalTab, setModalTab] = useState('both'); // 'both' | 'chart' | 'fundamentals'
     const itemsRef = useRef(DEFAULT_TICKER_ITEMS);
+    const fundReqSeqRef = useRef(0);
+
+    useScrollLock(Boolean(selectedItem));
 
     useEffect(() => {
         let isMounted = true;
@@ -131,47 +135,51 @@ export default function TickerBar() {
         };
     }, []);
 
-    // Fetch stock fundamentals when a ticker item popup is opened
-    useEffect(() => {
-        if (!selectedItem) {
+    const closeTickerModal = () => {
+        fundReqSeqRef.current += 1;
+        setSelectedItem(null);
+        setFundData(null);
+        setFundError('');
+        setFundLoading(false);
+    };
+
+    const openTickerModal = (item) => {
+        setModalTab('both');
+        setSelectedItem(item);
+        const symUpper = String(item?.symbol || '').toUpperCase();
+        const reqSeq = ++fundReqSeqRef.current;
+
+        if (!symUpper || INDEX_SYMBOLS.has(symUpper)) {
             setFundData(null);
             setFundError('');
             setFundLoading(false);
-            return undefined;
+            return;
         }
 
-        const symUpper = String(selectedItem.symbol || '').toUpperCase();
-        if (INDEX_SYMBOLS.has(symUpper)) {
-            setFundData(null);
-            setFundError('');
-            setFundLoading(false);
-            return undefined;
-        }
-
-        let cancelled = false;
         setFundLoading(true);
         setFundError('');
         setFundData(null);
 
         api.get(`/screener/${encodeURIComponent(symUpper)}`)
             .then(({ data }) => {
-                if (!cancelled && data?.success && data?.data) {
+                if (fundReqSeqRef.current !== reqSeq) return;
+                if (data?.success && data?.data) {
                     setFundData(data.data);
-                } else if (!cancelled) {
+                } else {
                     setFundError('Fundamental snapshot unavailable for this symbol.');
                 }
             })
             .catch(() => {
-                if (!cancelled) setFundError('Fundamental snapshot unavailable right now.');
+                if (fundReqSeqRef.current === reqSeq) {
+                    setFundError('Fundamental snapshot unavailable right now.');
+                }
             })
             .finally(() => {
-                if (!cancelled) setFundLoading(false);
+                if (fundReqSeqRef.current === reqSeq) {
+                    setFundLoading(false);
+                }
             });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [selectedItem]);
+    };
 
     if (loading || prices.length === 0) {
         return (
@@ -190,10 +198,7 @@ export default function TickerBar() {
                         key={`${prefixKey}-${idx}`}
                         type="button"
                         className="ticker-item ticker-item--clickable"
-                        onClick={() => {
-                            setModalTab('both');
-                            setSelectedItem(item);
-                        }}
+                        onClick={() => openTickerModal(item)}
                         title={`View chart & fundamentals for ${item.label}`}
                     >
                         {item.category && item.category !== 'INDEX' && (
@@ -254,7 +259,7 @@ export default function TickerBar() {
             {selectedItem && createPortal(
                 <div
                     className="ticker-modal-overlay"
-                    onClick={() => setSelectedItem(null)}
+                    onClick={closeTickerModal}
                 >
                     <div
                         className="ticker-modal"
@@ -292,7 +297,7 @@ export default function TickerBar() {
                                             className="ticker-modal__btn ticker-modal__btn--research"
                                             onClick={() => {
                                                 const sym = selectedItem.symbol;
-                                                setSelectedItem(null);
+                                                closeTickerModal();
                                                 navigate(`/analysis?symbol=${encodeURIComponent(sym)}`);
                                             }}
                                         >
@@ -303,7 +308,7 @@ export default function TickerBar() {
                                             className="ticker-modal__btn ticker-modal__btn--trade"
                                             onClick={() => {
                                                 const sym = selectedItem.symbol;
-                                                setSelectedItem(null);
+                                                closeTickerModal();
                                                 navigate(`/trades/open?symbol=${encodeURIComponent(sym)}&from=ticker`);
                                             }}
                                         >
@@ -314,7 +319,7 @@ export default function TickerBar() {
                                 <button
                                     type="button"
                                     className="ticker-modal__close"
-                                    onClick={() => setSelectedItem(null)}
+                                    onClick={closeTickerModal}
                                     aria-label="Close stock details popup"
                                 >
                                     <X size={18} />

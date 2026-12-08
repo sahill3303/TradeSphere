@@ -11,6 +11,7 @@ import api from '../../api/axios';
 import { fetchBatchPricesCached } from '../../utils/priceClient';
 import StockLogo from '../../components/common/StockLogo';
 import StockChart from '../../components/common/StockChart';
+import { useScrollLock } from '../../utils/useScrollLock';
 import './Watchlist.css';
 
 const SECTOR_CACHE_KEY = 'ts_watchlist_sectors_v1';
@@ -66,6 +67,8 @@ export default function Watchlist() {
 
     // Chart Popup Modal
     const [chartModalStock, setChartModalStock] = useState(null); // { symbol, ticker, name }
+
+    useScrollLock(Boolean(chartModalStock || showNewCategoryModal));
 
     const searchTimeoutRef = useRef(null);
     const searchInputRef = useRef(null);

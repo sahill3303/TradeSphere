@@ -173,6 +173,7 @@
     z-index: 10055;
     padding: 1rem;
     box-sizing: border-box;
+    overscroll-behavior: contain;
 }
 
 .ticker-modal {
@@ -372,6 +373,7 @@
 
 .ticker-modal__body {
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 1rem 1.15rem;
     display: flex;
     flex-direction: column;
