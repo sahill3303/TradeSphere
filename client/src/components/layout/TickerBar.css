@@ -130,3 +130,14 @@
     color: #334155;
     border-color: #cbd5e1;
 }
+
+@media (max-width: 768px) {
+    .ticker-track {
+        animation-duration: 150s;
+    }
+
+    .ticker-list {
+        gap: 2.25rem;
+        padding-right: 2.25rem;
+    }
+}
