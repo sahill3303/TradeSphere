@@ -1097,7 +1097,17 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             rsiSeries.createPriceLine({ price: 30, color: 'rgba(16, 185, 129, 0.5)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'OS' });
         }
 
-        chart.timeScale().fitContent();
+        // Default to a readable recent window on multi-year daily/weekly charts so users can scroll back freely
+        const totalBars = chartData.candles.length;
+        if (!chartData.intraday && totalBars > 180 && (timeframe === '1D' || timeframe === '1W')) {
+            const initialBarsToShow = timeframe === '1D' ? 160 : 220;
+            chart.timeScale().setVisibleLogicalRange({
+                from: Math.max(0, totalBars - initialBarsToShow),
+                to: totalBars + 6,
+            });
+        } else {
+            chart.timeScale().fitContent();
+        }
         chartRef.current = chart;
         seriesRef.current = mainSeries;
 

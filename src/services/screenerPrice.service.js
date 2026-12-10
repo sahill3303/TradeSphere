@@ -27,6 +27,8 @@ const SYMBOL_MAP = {
 
 const priceCache = new Map();     // cleanSymbol -> { data, timestamp }
 const chartCache = new Map();     // `${cleanSymbol}_${range}` -> { data, timestamp }
+const screenerIdCache = new Map(); // cleanSymbol -> screener company id | null
+const screenerSeriesCache = new Map(); // cleanSymbol -> { points, timestamp }
 const lastKnownPrice = new Map(); // cleanSymbol -> quote (persistent memory cache)
 const inFlightFetches = new Map(); // cleanSymbol -> Promise (request coalescing)
 
@@ -434,13 +436,218 @@ export function resolveCompany(symbol) {
 }
 
 const CHART_RANGE_CONFIG = {
-    '5m': { yahooRange: '5d', interval: '5m', intraday: true },
+    '5m': { yahooRange: '15d', interval: '5m', intraday: true },
     '15m': { yahooRange: '1mo', interval: '15m', intraday: true },
-    '1h': { yahooRange: '3mo', interval: '60m', intraday: true },
-    '1D': { yahooRange: '1y', interval: '1d', intraday: false },
-    '1W': { yahooRange: '5y', interval: '1wk', intraday: false },
+    '1h': { yahooRange: '1y', interval: '60m', intraday: true },
+    '1D': { yahooRange: '10y', interval: '1d', intraday: false },
+    '1W': { yahooRange: '10y', interval: '1wk', intraday: false },
     '1M': { yahooRange: 'max', interval: '1mo', intraday: false },
 };
+
+const SCREENER_ADJ_TTL_MS = 6 * 60 * 60 * 1000;
+
+function medianNumber(nums) {
+    if (!nums.length) return 1;
+    const sorted = [...nums].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+}
+
+/**
+ * Fetches split/bonus/demerger-adjusted reference closes from Screener.in for Indian equities.
+ * Used to align Yahoo Finance unadjusted demerger/split cliffs cleanly (matching TradingView ADJ).
+ */
+async function fetchScreenerAdjustedSeries(cleanSym) {
+    if (!cleanSym || SYMBOL_MAP[cleanSym] || cleanSym.startsWith('^')) return [];
+    const cached = screenerSeriesCache.get(cleanSym);
+    if (cached && Date.now() - cached.timestamp < SCREENER_ADJ_TTL_MS) {
+        return cached.points;
+    }
+
+    try {
+        let companyId = screenerIdCache.get(cleanSym);
+        if (companyId === undefined) {
+            const pageRes = await fetch(`https://www.screener.in/company/${encodeURIComponent(cleanSym)}/`, {
+                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+                signal: AbortSignal.timeout(4000),
+            });
+            if (!pageRes.ok) {
+                screenerIdCache.set(cleanSym, null);
+                return [];
+            }
+            const html = await pageRes.text();
+            const match = html.match(/data-company-id=["'](\d+)["']/);
+            companyId = match ? match[1] : null;
+            screenerIdCache.set(cleanSym, companyId);
+        }
+
+        if (!companyId) return [];
+
+        const fetchDays = async (days) => {
+            const r = await fetch(
+                `https://www.screener.in/api/company/${companyId}/chart/?q=Price&days=${days}&consolidated=true`,
+                {
+                    headers: { 'User-Agent': 'Mozilla/5.0' },
+                    signal: AbortSignal.timeout(4000),
+                }
+            );
+            if (!r.ok) return [];
+            const j = await r.json();
+            return j.datasets?.find(d => d.metric === 'Price')?.values || [];
+        };
+
+        const [dailyVals, longVals] = await Promise.all([
+            fetchDays(365).catch(() => []),
+            fetchDays(3650).catch(() => []),
+        ]);
+
+        const merged = new Map();
+        for (const [dt, val] of longVals) {
+            const num = parseFloat(val);
+            if (dt && Number.isFinite(num) && num > 0) merged.set(dt, num);
+        }
+        for (const [dt, val] of dailyVals) {
+            const num = parseFloat(val);
+            if (dt && Number.isFinite(num) && num > 0) merged.set(dt, num);
+        }
+
+        const points = Array.from(merged.entries())
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([date, price]) => ({
+                date,
+                dayMs: Date.parse(`${date}T00:00:00Z`),
+                price,
+            }));
+
+        screenerSeriesCache.set(cleanSym, { points, timestamp: Date.now() });
+        return points;
+    } catch (_) {
+        return [];
+    }
+}
+
+/**
+ * Aligns Yahoo Finance OHLCV candles to Screener's corporate-action (split/demerger) eras
+ * without altering normal un-adjusted daily candles or intraday noise.
+ */
+function alignCandlesWithCorporateActions(candles, screenerPoints, { rangeKey, intraday }) {
+    if (!candles.length || !screenerPoints.length) return candles;
+
+    const toDateKey = (t) => (typeof t === 'number'
+        ? new Date((t + 19800) * 1000).toISOString().slice(0, 10)
+        : String(t));
+
+    // Anchor weekly Yahoo bars (Monday -> Friday +4d) and monthly Yahoo bars (1st -> ~25th) to Screener closes
+    const anchorOffsetMs = rangeKey === '1W' ? 4 * 86400000 : (rangeKey === '1M' ? 25 * 86400000 : 0);
+    const maxMatchDiffMs = rangeKey === '1M' ? 12 * 86400000 : 4 * 86400000;
+
+    let sIdx = 0;
+    const matchedRatios = candles.map((c) => {
+        const dStr = toDateKey(c.time);
+        const targetMs = Date.parse(`${dStr}T00:00:00Z`) + anchorOffsetMs;
+        if (!Number.isFinite(targetMs) || c.close <= 0) return null;
+
+        while (sIdx + 1 < screenerPoints.length && screenerPoints[sIdx + 1].dayMs <= targetMs) {
+            sIdx += 1;
+        }
+
+        let best = null;
+        let bestDiff = Infinity;
+        for (let k = Math.max(0, sIdx - 1); k <= Math.min(screenerPoints.length - 1, sIdx + 1); k++) {
+            const diff = Math.abs(screenerPoints[k].dayMs - targetMs);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = screenerPoints[k];
+            }
+        }
+
+        if (!best || bestDiff > maxMatchDiffMs) return null;
+        return best.price / c.close;
+    });
+
+    const validRatios = matchedRatios.filter(r => r != null && Number.isFinite(r) && r > 0);
+    if (validRatios.length < 3) return candles;
+
+    const hasCorporateDiscrepancy = validRatios.some(r => r < 0.88 || r > 1.12);
+    if (!hasCorporateDiscrepancy) return candles;
+
+    // Group into constant multiplier eras stepping backward from latest candle (factor = 1.0 in current era)
+    const eraFactorPerBar = new Array(candles.length).fill(1);
+    const matchedIndices = [];
+    for (let i = 0; i < candles.length; i++) {
+        if (matchedRatios[i] != null) matchedIndices.push(i);
+    }
+
+    // Walk matchedIndices from newest -> oldest, splitting eras when local ratio jumps > 12%
+    const segments = [];
+    let currentSeg = [matchedIndices[matchedIndices.length - 1]];
+    let segRef = matchedRatios[matchedIndices[matchedIndices.length - 1]];
+
+    for (let m = matchedIndices.length - 2; m >= 0; m--) {
+        const idx = matchedIndices[m];
+        const r = matchedRatios[idx];
+        const relDiff = Math.abs(r / segRef - 1);
+        if (relDiff > 0.12) {
+            // Confirm it's a real era shift (next older matched bar also shifted, or last bar) rather than 1 bad print
+            const nextOlder = m > 0 ? matchedRatios[matchedIndices[m - 1]] : r;
+            const olderRelDiff = Math.abs(nextOlder / segRef - 1);
+            if (olderRelDiff > 0.12) {
+                segments.push(currentSeg);
+                currentSeg = [idx];
+                segRef = nextOlder;
+                continue;
+            }
+        }
+        currentSeg.push(idx);
+    }
+    segments.push(currentSeg);
+
+    // Assign constant factor per era across all bars with zero gaps between segment boundaries
+    let nextSegStart = candles.length;
+    for (let s = 0; s < segments.length; s++) {
+        const seg = segments[s]; // indices in descending order
+        const oldestInSeg = seg[seg.length - 1];
+        const startIdx = s === segments.length - 1 ? 0 : oldestInSeg;
+        const endIdx = nextSegStart - 1;
+
+        const med = medianNumber(seg.map(i => matchedRatios[i]));
+        // Snap near-1.0 current era cleanly to exact 1.0
+        const cleanFactor = (med >= 0.92 && med <= 1.08) ? 1 : med;
+
+        for (let i = startIdx; i <= endIdx; i++) {
+            eraFactorPerBar[i] = cleanFactor;
+        }
+        nextSegStart = startIdx;
+    }
+
+    // Apply era multiplier cleanly while preserving candle geometry (only 1M spans pre+post ex-date in 1 bar)
+    return candles.map((c, i) => {
+        const f = eraFactorPerBar[i];
+        const prevF = i > 0 ? eraFactorPerBar[i - 1] : f;
+        if (rangeKey === '1M' && Math.abs(f - 1) < 1e-6 && Math.abs(prevF - f) > 0.12 && c.close > 0) {
+            const adjOpen = Number((c.open * prevF).toFixed(2));
+            const adjHigh = Number(Math.max(adjOpen, c.close, c.high * prevF).toFixed(2));
+            const adjLow = Number(Math.min(adjOpen, c.close, c.low).toFixed(2));
+            return {
+                time: c.time,
+                open: Math.abs(c.open / c.close - 1) > 0.35 ? adjOpen : c.open,
+                high: Math.abs(c.high / c.close - 1) > 0.45 ? adjHigh : c.high,
+                low: adjLow,
+                close: c.close,
+                volume: c.volume,
+            };
+        }
+        if (!Number.isFinite(f) || Math.abs(f - 1) < 1e-6) return c;
+        return {
+            time: c.time,
+            open: Number((c.open * f).toFixed(2)),
+            high: Number((c.high * f).toFixed(2)),
+            low: Number((c.low * f).toFixed(2)),
+            close: Number((c.close * f).toFixed(2)),
+            volume: f > 0 ? Math.round(c.volume / f) : c.volume,
+        };
+    });
+}
 
 function normalizeChartTimeframe(raw) {
     const s = String(raw || '1D').trim();
@@ -473,15 +680,20 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
     }
 
     const tickersToTry = resolveYahooTickers(cleanSym);
+    // Pre-fetch Screener split/demerger reference closes in parallel for non-intraday & 1h/15m charts
+    const screenerPromise = (rangeKey === '1D' || rangeKey === '1W' || rangeKey === '1M' || rangeKey === '1h')
+        ? fetchScreenerAdjustedSeries(cleanSym).catch(() => [])
+        : Promise.resolve([]);
+
     for (const ticker of tickersToTry) {
         try {
-            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${cfg.yahooRange}&interval=${cfg.interval}`;
+            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${cfg.yahooRange}&interval=${cfg.interval}&events=div,split`;
             const res = await fetch(url, {
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                     'Accept': 'application/json',
                 },
-                signal: AbortSignal.timeout(5000),
+                signal: AbortSignal.timeout(6500),
             });
             if (!res.ok) continue;
 
@@ -495,9 +707,7 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
             const { open = [], high = [], low = [], close = [], volume = [] } = quote;
 
             const seenTimes = new Set();
-            const candles = [];
-            let periodHigh = -Infinity;
-            let periodLow = Infinity;
+            let candles = [];
 
             for (let i = 0; i < timestamps.length; i++) {
                 const ts = timestamps[i];
@@ -521,9 +731,6 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
                 if (seenTimes.has(timeKey)) continue;
                 seenTimes.add(timeKey);
 
-                if (h > periodHigh) periodHigh = h;
-                if (l < periodLow) periodLow = l;
-
                 candles.push({
                     time: timeKey,
                     open: Number(o.toFixed(2)),
@@ -535,6 +742,22 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
             }
 
             if (candles.length === 0) continue;
+
+            // Align historical candles with split/demerger corporate actions cleanly
+            const screenerPoints = await screenerPromise;
+            if (screenerPoints.length > 0) {
+                candles = alignCandlesWithCorporateActions(candles, screenerPoints, {
+                    rangeKey,
+                    intraday: cfg.intraday,
+                });
+            }
+
+            let periodHigh = -Infinity;
+            let periodLow = Infinity;
+            for (const c of candles) {
+                if (c.high > periodHigh) periodHigh = c.high;
+                if (c.low < periodLow) periodLow = c.low;
+            }
 
             const lastCandle = candles[candles.length - 1];
             const currentPrice = Number((meta.regularMarketPrice || lastCandle.close).toFixed(2));
