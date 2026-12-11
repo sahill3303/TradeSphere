@@ -1,7 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Removed the post-update corner banner after updates complete",
-    "Refined Dashboard UI hierarchy with smooth hover animations across KPI cards, Profitability gauge, Performance chart, and Recent Trades"
+    "Redesigned Dashboard KPI cards with clean rounded glass surfaces and subtle ambient corner glow instead of the top accent line"
   ]
 }
