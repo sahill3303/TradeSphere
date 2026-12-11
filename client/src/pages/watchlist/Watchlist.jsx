@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
     Search, TrendingUp, TrendingDown, Trash2, X, Plus,
-    RefreshCw, Rocket, Pencil, Check, CandlestickChart, ArrowUpDown, Layers, Microscope
+    RefreshCw, Rocket, Check, CandlestickChart, ArrowUpDown, Layers, Microscope,
+    CheckSquare, FolderPlus
 } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import { TableSkeleton } from '../../components/common/Skeleton';
@@ -53,7 +54,11 @@ export default function Watchlist() {
     const [activeCategory, setActiveCategory] = useState('');
     const [selectedForAdd, setSelectedForAdd] = useState(null); // { symbol, name }
     const [addingToCat, setAddingToCat] = useState(false);
-    const [isEditing, setIsEditing] = useState(false);
+    const [isSelecting, setIsSelecting] = useState(false);
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [bulkTargetCategory, setBulkTargetCategory] = useState('');
+    const [bulkActionLoading, setBulkActionLoading] = useState(false);
+    const [bulkNotice, setBulkNotice] = useState('');
     const [prices, setPrices] = useState({});
     const [pricesLoading, setPricesLoading] = useState(false);
     const [sectors, setSectors] = useState(readCachedSectors);
@@ -345,7 +350,8 @@ export default function Watchlist() {
                         if (activeCategory === categoryName) {
                             setActiveCategory(updatedCats.length > 0 ? updatedCats[0].name : '');
                         }
-                        setIsEditing(false);
+                        setIsSelecting(false);
+                        setSelectedIds([]);
                         window.dispatchEvent(new Event('watchlist-updated'));
                         fetchData();
                     }
@@ -353,6 +359,94 @@ export default function Watchlist() {
                     console.error('Failed to delete watchlist category', error);
                 }
             }
+        });
+    };
+
+    const otherCategories = useMemo(
+        () => categories.filter(c => c.name !== activeCategory),
+        [categories, activeCategory]
+    );
+
+    useEffect(() => {
+        setSelectedIds([]);
+        setBulkNotice('');
+        if (otherCategories.length > 0) {
+            setBulkTargetCategory(prev => (otherCategories.some(c => c.name === prev) ? prev : otherCategories[0].name));
+        } else {
+            setBulkTargetCategory('');
+        }
+    }, [activeCategory, otherCategories]);
+
+    const toggleSelectId = (rowId) => {
+        setSelectedIds(prev => (
+            prev.includes(rowId) ? prev.filter(id => id !== rowId) : [...prev, rowId]
+        ));
+    };
+
+    const allVisibleIds = useMemo(
+        () => sortedActiveSymbols.map(e => e.item.id),
+        [sortedActiveSymbols]
+    );
+    const allVisibleSelected = allVisibleIds.length > 0 && allVisibleIds.every(id => selectedIds.includes(id));
+
+    const toggleSelectAll = () => {
+        if (allVisibleSelected) {
+            setSelectedIds([]);
+        } else {
+            setSelectedIds(allVisibleIds);
+        }
+    };
+
+    const handleBulkAddToCategory = async () => {
+        if (!bulkTargetCategory || selectedIds.length === 0 || bulkActionLoading) return;
+        const selectedRows = activeSymbols.filter(s => selectedIds.includes(s.item?.id ?? s.id));
+        const itemsToAdd = selectedRows.map(s => ({ symbol: s.symbol, name: s.name }));
+        if (itemsToAdd.length === 0) return;
+
+        setBulkActionLoading(true);
+        setBulkNotice('');
+        try {
+            const { data } = await api.post('/watchlist/bulk-add', {
+                items: itemsToAdd,
+                category: bulkTargetCategory,
+            });
+            if (data.success) {
+                setBulkNotice(`Added ${itemsToAdd.length} stock${itemsToAdd.length > 1 ? 's' : ''} to ${bulkTargetCategory}`);
+                setSelectedIds([]);
+                fetchData();
+                window.dispatchEvent(new Event('watchlist-updated'));
+            }
+        } catch (err) {
+            console.error('Bulk add failed', err);
+        } finally {
+            setBulkActionLoading(false);
+        }
+    };
+
+    const handleBulkDelete = () => {
+        if (selectedIds.length === 0 || bulkActionLoading) return;
+        const count = selectedIds.length;
+        confirmAction({
+            title: 'Delete Selected Stocks',
+            message: `Remove ${count} selected stock${count > 1 ? 's' : ''} from "${activeCategory}"? Other watchlists containing these stocks will not be affected.`,
+            variant: 'danger',
+            onConfirm: async () => {
+                setBulkActionLoading(true);
+                setBulkNotice('');
+                try {
+                    const { data } = await api.post('/watchlist/bulk-delete', { ids: selectedIds });
+                    if (data.success) {
+                        setSelectedIds([]);
+                        setIsSelecting(false);
+                        fetchData();
+                        window.dispatchEvent(new Event('watchlist-updated'));
+                    }
+                } catch (err) {
+                    console.error('Bulk delete failed', err);
+                } finally {
+                    setBulkActionLoading(false);
+                }
+            },
         });
     };
 
@@ -495,17 +589,23 @@ export default function Watchlist() {
                                         + Create Watchlist First
                                     </button>
                                 ) : (
-                                    categories.map(cat => (
-                                        <button
-                                            key={cat.id}
-                                            type="button"
-                                            onClick={() => confirmAddSymbol(cat.name)}
-                                            disabled={addingToCat}
-                                            className={`btn btn--small ${cat.name === activeCategory ? 'btn--primary' : 'btn--secondary'}`}
-                                        >
-                                            + {cat.name}
-                                        </button>
-                                    ))
+                                    categories.map(cat => {
+                                        const targetClean = cleanTicker(selectedForAdd.symbol);
+                                        const alreadyInCat = symbols.some(
+                                            s => s.category === cat.name && cleanTicker(s.symbol) === targetClean
+                                        );
+                                        return (
+                                            <button
+                                                key={cat.id}
+                                                type="button"
+                                                onClick={() => confirmAddSymbol(cat.name)}
+                                                disabled={addingToCat}
+                                                className={`btn btn--small ${cat.name === activeCategory ? 'btn--primary' : 'btn--secondary'}`}
+                                            >
+                                                {alreadyInCat ? `✓ ${cat.name}` : `+ ${cat.name}`}
+                                            </button>
+                                        );
+                                    })
                                 )}
                             </div>
                         </div>
@@ -545,7 +645,7 @@ export default function Watchlist() {
                                 >
                                     <span>{cat.name}</span>
                                     <span className="watchlist-tab__count">{categoryCounts[cat.name] || 0}</span>
-                                    {isEditing && (
+                                    {isSelecting && (
                                         <span
                                             className="watchlist-tab__delete-btn"
                                             onClick={(e) => {
@@ -592,12 +692,16 @@ export default function Watchlist() {
 
                         <button
                             type="button"
-                            className={`btn btn--small ${isEditing ? 'btn--primary' : 'btn--secondary'}`}
-                            onClick={() => setIsEditing(!isEditing)}
+                            className={`btn btn--small ${isSelecting ? 'btn--primary' : 'btn--secondary'}`}
+                            onClick={() => {
+                                setIsSelecting(prev => !prev);
+                                setSelectedIds([]);
+                                setBulkNotice('');
+                            }}
                             disabled={categories.length === 0}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                         >
-                            {isEditing ? <><Check size={13} /> Done</> : <><Pencil size={13} /> Edit</>}
+                            {isSelecting ? <><Check size={13} /> Done</> : <><CheckSquare size={13} /> Select</>}
                         </button>
                     </div>
                 </div>
@@ -643,6 +747,82 @@ export default function Watchlist() {
                                 ))}
                             </select>
                         </div>
+                    </div>
+                )}
+
+                {/* Selection Bulk Action Bar */}
+                {(isSelecting || bulkNotice) && !loading && (
+                    <div className="watchlist-select-bar">
+                        {isSelecting ? (
+                            <>
+                                <div className="watchlist-select-bar__left">
+                                    <label className="watchlist-select-all-label">
+                                        <input
+                                            type="checkbox"
+                                            className="watchlist-checkbox"
+                                            checked={allVisibleSelected}
+                                            onChange={toggleSelectAll}
+                                        />
+                                        <span>{allVisibleSelected ? 'Deselect All' : 'Select All'}</span>
+                                    </label>
+                                    <span className="watchlist-select-count">
+                                        {selectedIds.length} selected
+                                    </span>
+                                </div>
+
+                                {selectedIds.length > 0 && (
+                                    <div className="watchlist-select-bar__actions">
+                                        {otherCategories.length > 0 ? (
+                                            <div className="watchlist-bulk-add-group">
+                                                <select
+                                                    className="watchlist-sector-select"
+                                                    value={bulkTargetCategory}
+                                                    onChange={(e) => setBulkTargetCategory(e.target.value)}
+                                                    aria-label="Choose target watchlist"
+                                                >
+                                                    {otherCategories.map(cat => (
+                                                        <option key={cat.id} value={cat.name}>
+                                                            Add to: {cat.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn--primary btn--small"
+                                                    onClick={handleBulkAddToCategory}
+                                                    disabled={bulkActionLoading || !bulkTargetCategory}
+                                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                >
+                                                    <FolderPlus size={13} /> Add ({selectedIds.length})
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                className="btn btn--secondary btn--small"
+                                                onClick={() => setShowNewCategoryModal(true)}
+                                            >
+                                                + Create 2nd Watchlist
+                                            </button>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            className="btn btn--danger btn--small"
+                                            onClick={handleBulkDelete}
+                                            disabled={bulkActionLoading}
+                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                        >
+                                            <Trash2 size={13} /> Delete ({selectedIds.length})
+                                        </button>
+                                    </div>
+                                )}
+                            </>
+                        ) : null}
+
+                        {bulkNotice && (
+                            <span className="watchlist-bulk-notice">{bulkNotice}</span>
+                        )}
                     </div>
                 )}
 
@@ -734,6 +914,17 @@ export default function Watchlist() {
                                 <table className="watchlist-table">
                                     <thead>
                                         <tr>
+                                            {isSelecting && (
+                                                <th style={{ width: '40px', paddingRight: 0 }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        className="watchlist-checkbox"
+                                                        checked={allVisibleSelected}
+                                                        onChange={toggleSelectAll}
+                                                        aria-label="Select all stocks"
+                                                    />
+                                                </th>
+                                            )}
                                             <th>Company</th>
                                             <th className="hide-col-mobile">Ticker</th>
                                             <th className="text-right">CMP</th>
@@ -746,6 +937,7 @@ export default function Watchlist() {
                                             const { item, quote, sector, ticker } = entry;
                                             const hasChange = quote && quote.percentChange !== undefined && quote.percentChange !== null;
                                             const isUp = hasChange && Number(quote.change) >= 0;
+                                            const isSelected = selectedIds.includes(item.id);
                                             const prevSector = idx > 0 ? sortedActiveSymbols[idx - 1].sector : null;
                                             const showSectorBanner = sortBy === 'sector' && sector !== prevSector;
                                             const sectorCount = showSectorBanner
@@ -756,13 +948,28 @@ export default function Watchlist() {
                                                 <Fragment key={item.id}>
                                                     {showSectorBanner && (
                                                         <tr key={`sec-${sector}`} className="watchlist-sector-group-row">
-                                                            <td colSpan={5}>
+                                                            <td colSpan={isSelecting ? 6 : 5}>
                                                                 <span className="watchlist-sector-group-label">{sector}</span>
                                                                 <span className="watchlist-sector-group-count">{sectorCount}</span>
                                                             </td>
                                                         </tr>
                                                     )}
-                                                    <tr>
+                                                    <tr
+                                                        className={isSelected ? 'watchlist-row--selected' : undefined}
+                                                        onClick={isSelecting ? () => toggleSelectId(item.id) : undefined}
+                                                        style={isSelecting ? { cursor: 'pointer' } : undefined}
+                                                    >
+                                                        {isSelecting && (
+                                                            <td style={{ paddingRight: 0 }} onClick={(e) => e.stopPropagation()}>
+                                                                <input
+                                                                    type="checkbox"
+                                                                    className="watchlist-checkbox"
+                                                                    checked={isSelected}
+                                                                    onChange={() => toggleSelectId(item.id)}
+                                                                    aria-label={`Select ${ticker}`}
+                                                                />
+                                                            </td>
+                                                        )}
                                                         <td>
                                                             <div className="watchlist-company-cell">
                                                                 <StockLogo symbol={item.symbol} size={32} />
@@ -795,7 +1002,7 @@ export default function Watchlist() {
                                                                 <span className="opacity-50" style={{ fontSize: '0.78rem' }}>—</span>
                                                             )}
                                                         </td>
-                                                        <td className="text-right">
+                                                        <td className="text-right" onClick={(e) => isSelecting && e.stopPropagation()}>
                                                             <div className="watchlist-row-actions">
                                                                 <button
                                                                     type="button"
@@ -825,16 +1032,15 @@ export default function Watchlist() {
                                                                 >
                                                                     <Rocket size={12} /> Trade
                                                                 </button>
-                                                                {isEditing && (
-                                                                    <button
-                                                                        type="button"
-                                                                        className="btn btn--danger btn--small"
-                                                                        onClick={() => removeSymbol(item.id)}
-                                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                                                    >
-                                                                        <Trash2 size={12} /> Remove
-                                                                    </button>
-                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    className="watchlist-delete-btn"
+                                                                    onClick={() => removeSymbol(item.id)}
+                                                                    title={`Remove ${ticker} from ${activeCategory}`}
+                                                                    aria-label={`Remove ${ticker} from ${activeCategory}`}
+                                                                >
+                                                                    <Trash2 size={13} />
+                                                                </button>
                                                             </div>
                                                         </td>
                                                     </tr>
@@ -851,6 +1057,7 @@ export default function Watchlist() {
                                     const { item, quote, sector, ticker } = entry;
                                     const hasChange = quote && quote.percentChange !== undefined && quote.percentChange !== null;
                                     const isUp = hasChange && Number(quote.change) >= 0;
+                                    const isSelected = selectedIds.includes(item.id);
                                     const prevSector = idx > 0 ? sortedActiveSymbols[idx - 1].sector : null;
                                     const showSectorBanner = sortBy === 'sector' && sector !== prevSector;
                                     const sectorCount = showSectorBanner
@@ -865,9 +1072,22 @@ export default function Watchlist() {
                                                     <span className="watchlist-sector-group-count">{sectorCount}</span>
                                                 </div>
                                             )}
-                                            <div className="watchlist-mobile-row">
+                                            <div
+                                                className={`watchlist-mobile-row ${isSelected ? 'watchlist-row--selected' : ''}`}
+                                                onClick={isSelecting ? () => toggleSelectId(item.id) : undefined}
+                                            >
                                                 <div className="watchlist-mobile-row__top">
                                                     <div className="watchlist-mobile-row__left">
+                                                        {isSelecting && (
+                                                            <input
+                                                                type="checkbox"
+                                                                className="watchlist-checkbox"
+                                                                checked={isSelected}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                onChange={() => toggleSelectId(item.id)}
+                                                                aria-label={`Select ${ticker}`}
+                                                            />
+                                                        )}
                                                         <StockLogo symbol={item.symbol} size={30} />
                                                         <div style={{ minWidth: 0 }}>
                                                             <div className="watchlist-mobile-row__title">
@@ -892,7 +1112,7 @@ export default function Watchlist() {
                                                     </div>
                                                 </div>
 
-                                                <div className="watchlist-mobile-row__actions">
+                                                <div className="watchlist-mobile-row__actions" onClick={(e) => isSelecting && e.stopPropagation()}>
                                                     <button
                                                         type="button"
                                                         className="watchlist-chart-btn"
@@ -918,16 +1138,15 @@ export default function Watchlist() {
                                                     >
                                                         <Rocket size={13} /> Trade
                                                     </button>
-                                                    {isEditing && (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn--danger btn--small"
-                                                            onClick={() => removeSymbol(item.id)}
-                                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '0.32rem 0.6rem' }}
-                                                        >
-                                                            <Trash2 size={12} /> Remove
-                                                        </button>
-                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        className="watchlist-delete-btn"
+                                                        onClick={() => removeSymbol(item.id)}
+                                                        title={`Remove ${ticker} from ${activeCategory}`}
+                                                        aria-label={`Remove ${ticker} from ${activeCategory}`}
+                                                    >
+                                                        <Trash2 size={13} />
+                                                    </button>
                                                 </div>
                                             </div>
                                         </div>

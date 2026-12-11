@@ -1,6 +1,11 @@
 import express from 'express';
 import { verifyToken, optionalVerifyToken } from '../middleware/auth.middleware.js';
-import { getWatchlist, addWatchlistSymbol, removeWatchlistSymbol, searchStocks, getCategories, addCategory, removeCategory, getPrices, getTickerSymbols, getWatchlistSectors } from '../controllers/watchlist.controller.js';
+import {
+    getWatchlist, addWatchlistSymbol, removeWatchlistSymbol,
+    bulkAddWatchlistSymbols, bulkRemoveWatchlistSymbols,
+    searchStocks, getCategories, addCategory, removeCategory,
+    getPrices, getTickerSymbols, getWatchlistSectors
+} from '../controllers/watchlist.controller.js';
 
 const router = express.Router();
 
@@ -19,6 +24,8 @@ router.delete('/categories/:id', removeCategory);
 
 router.get('/', getWatchlist);
 router.post('/', addWatchlistSymbol);
+router.post('/bulk-add', bulkAddWatchlistSymbols);
+router.post('/bulk-delete', bulkRemoveWatchlistSymbols);
 router.delete('/:id', removeWatchlistSymbol);
 
 export default router;

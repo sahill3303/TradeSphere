@@ -559,6 +559,108 @@
   color: #0b0e14;
 }
 
+.watchlist-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.34rem 0.5rem;
+  border-radius: 7px;
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.watchlist-delete-btn:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+[data-theme='light'] .watchlist-delete-btn {
+  color: #dc2626;
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+[data-theme='light'] .watchlist-delete-btn:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+/* Selection Action Bar & Checkboxes */
+.watchlist-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-gold);
+  border-radius: 12px;
+}
+
+.watchlist-select-bar__left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.watchlist-select-all-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.watchlist-select-count {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--color-gold-soft);
+  color: var(--color-gold);
+}
+
+.watchlist-select-bar__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.watchlist-bulk-add-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.25rem 0.2rem 0.55rem;
+  border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+}
+
+.watchlist-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-gold);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.watchlist-row--selected {
+  background: rgba(212, 175, 55, 0.1) !important;
+}
+
+.watchlist-bulk-notice {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-success);
+}
+
 /* Light-mode vibrant gold & high-contrast action buttons */
 [data-theme='light'] .watchlist-tab.active {
   background: linear-gradient(135deg, #FBBF24 0%, #F59E0B 55%, #D97706 100%);
