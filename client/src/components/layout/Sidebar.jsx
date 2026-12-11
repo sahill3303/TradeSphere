@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
-    TrendingUp, Briefcase, FileText, Shield, Settings, Zap, X,
+    TrendingUp, Briefcase, FileText, Shield, Settings, Zap, X, CandlestickChart,
     PieChart, ScrollText, Microscope, LayoutDashboard, Users, Sparkles, ArrowRight, ExternalLink, Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -28,6 +28,14 @@ const navGroups = [
                 key: 'watchlist',
                 summary: 'Your custom lists of stocks to watch — track live NSE/BSE prices daily without investing any real money yet.',
                 howToUse: 'Create a watchlist (like "Top Picks"), search any company (e.g. TCS or Reliance), and save it here.'
+            },
+            {
+                to: '/charts',
+                label: 'Charts',
+                icon: <CandlestickChart size={18} />,
+                key: 'charts',
+                summary: 'Full TradingView-style charting terminal with drawing tools, indicators & a quick right panel to browse stocks from your Watchlist, Research, Trades, Portfolio & Paper Portfolio.',
+                howToUse: 'Pick any stock category from the right sidebar (Watchlist, Research, Trades, Portfolio, Paper) and tap a stock to inspect its chart.'
             },
             {
                 to: '/intelligence',

@@ -12,6 +12,7 @@ import TS2Logo from '../../assets/TS2.png';
 const PAGE_CONFIG = {
     '/dashboard': { title: 'Dashboard', section: 'Market' },
     '/watchlist': { title: 'Watchlist', section: 'Market' },
+    '/charts': { title: 'Charts Terminal', section: 'Market' },
     '/intelligence': { title: 'Intelligence', section: 'Market' },
     '/trades/open': { title: 'Open Trade', section: 'Trading' },
     '/trades': { title: 'Trades', section: 'Trades & Portfolio' },

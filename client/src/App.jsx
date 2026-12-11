@@ -36,6 +36,7 @@ import PaperTrade from './pages/trades/PaperTrade';
 import Notes from './pages/notes/Notes';
 import Analysis from './pages/analysis/Analysis';
 import Watchlist from './pages/watchlist/Watchlist';
+import ChartsTerminal from './pages/charts/ChartsTerminal';
 import Settings from './pages/settings/Settings';
 import Profile from './pages/profile/Profile';
 import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard';
@@ -116,6 +117,7 @@ export default function App() {
                     <Route path="/notes" element={<Layout><Notes /></Layout>} />
                     <Route path="/analysis" element={<Layout><Analysis /></Layout>} />
                     <Route path="/watchlist" element={<Layout><Watchlist /></Layout>} />
+                    <Route path="/charts" element={<Layout><ChartsTerminal /></Layout>} />
                     <Route path="/intelligence" element={<Layout><Intelligence /></Layout>} />
                     <Route path="/settings" element={<Layout><Settings /></Layout>} />
                     <Route path="/profile" element={<Layout><Profile /></Layout>} />
