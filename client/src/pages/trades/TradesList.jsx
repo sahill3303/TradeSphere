@@ -7,7 +7,7 @@ import {
     MoreVertical, Tag, CheckSquare, PieChart, Split, Sparkles,
     History, Edit3, Loader2
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
 import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
 import Card from '../../components/ui/Card';
@@ -145,10 +145,22 @@ function SortHeader({ field, label, sortConfig, onSort, className, align = 'left
 
 export default function TradesList() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const confirmAction = useConfirm();
 
     // Active Section Tab: 'ALL' | 'TRADING' | 'CLOSED' | 'DELETED'
-    const [activeTab, setActiveTab] = useState('ALL');
+    const initialTab = (() => {
+        const param = String(searchParams.get('tab') || '').toUpperCase();
+        return ['ALL', 'TRADING', 'CLOSED', 'DELETED'].includes(param) ? param : 'ALL';
+    })();
+    const [activeTab, setActiveTab] = useState(initialTab);
+
+    useEffect(() => {
+        const param = String(searchParams.get('tab') || '').toUpperCase();
+        if (['ALL', 'TRADING', 'CLOSED', 'DELETED'].includes(param)) {
+            setActiveTab(param);
+        }
+    }, [searchParams]);
     const [portfolioViewMode, setPortfolioViewMode] = useState('cards'); // 'cards' | 'table'
 
     const [trades, setTrades] = useState([]);

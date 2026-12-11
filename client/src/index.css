@@ -1440,6 +1440,27 @@ svg {
   transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
 }
 
+.dashboard-kpi-card--clickable {
+  cursor: pointer;
+}
+
+.dashboard-kpi-card--clickable:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+.dashboard-kpi-card__arrow {
+  margin-left: auto;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: transform var(--transition), opacity var(--transition);
+}
+
+.dashboard-kpi-card--clickable:hover .dashboard-kpi-card__arrow {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
 .dashboard-kpi-card::before {
   content: '';
   position: absolute;

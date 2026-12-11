@@ -116,7 +116,7 @@ export default function Dashboard() {
     const SUMMARY_CARDS = summary ? [
         { label: 'Accounts', value: summary.totalClients },
         { label: 'Total Trades', value: summary.totalTrades },
-        { label: 'Total Capital', value: fmtLakhsPlain(summary.totalCapital) },
+        { label: 'Portfolio', value: fmtLakhsPlain(summary.portfolioInvested || 0) },
         {
             label: 'Realised P&L',
             value: fmtLakhs(summary.totalPnl),
@@ -126,7 +126,15 @@ export default function Dashboard() {
 
     const isBlankState = summary &&
         summary.totalClients === 0 &&
-        summary.totalTrades === 0;
+        summary.totalTrades === 0 &&
+        (summary.portfolioHoldings || 0) === 0;
+
+    const handleCardKeyDown = (e, path) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            navigate(path);
+        }
+    };
 
     const currentHour = new Date().getHours();
     const getGreeting = () => {
@@ -212,9 +220,9 @@ export default function Dashboard() {
                                 <p>Counts how many real stock buys &amp; sells you have logged so far (both active and closed trades).</p>
                             </div>
                             <div className="onboarding-card">
-                                <div className="onboarding-card__icon" style={{ color: 'var(--color-success)', background: 'var(--color-success-soft)' }}><Coins size={24} /></div>
-                                <h4>Total Capital</h4>
-                                <p>The total money kept aside across all your linked Demat accounts for investing and trading.</p>
+                                <div className="onboarding-card__icon" style={{ color: 'var(--color-success)', background: 'var(--color-success-soft)' }}><PieChart size={24} /></div>
+                                <h4>Portfolio</h4>
+                                <p>Tracks your long-term investment holdings and total invested capital inside your Portfolio ledger.</p>
                             </div>
                             <div className="onboarding-card">
                                 <div className="onboarding-card__icon" style={{ color: 'var(--color-warning)', background: 'var(--color-warning-soft)' }}><BarChart2 size={24} /></div>
@@ -339,14 +347,21 @@ export default function Dashboard() {
             {/* ── Stat Cards (For Existing Users) ── */}
             {!loading && !error && summary && !isBlankState && (
                 <div className="dashboard-kpi-grid">
-                    {/* Total Clients */}
-                    <div className="dashboard-kpi-card dashboard-kpi-card--clients">
+                    {/* Demat Accounts -> Your Accounts */}
+                    <div
+                        className="dashboard-kpi-card dashboard-kpi-card--clients dashboard-kpi-card--clickable"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => navigate('/clients')}
+                        onKeyDown={(e) => handleCardKeyDown(e, '/clients')}
+                        title="Open Your Accounts"
+                    >
                         <div className="dashboard-kpi-card__top">
                             <div className="dashboard-kpi-card__icon-box" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)' }}>
                                 <Users size={18} />
                             </div>
-                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)' }}>
-                                ACCOUNTS
+                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                YOUR ACCOUNTS <ChevronRight size={11} />
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
@@ -356,19 +371,27 @@ export default function Dashboard() {
                             </div>
                         </div>
                         <div className="dashboard-kpi-card__footer">
-                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-gold)' }} />
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-gold)', flexShrink: 0 }} />
                             <span>Your linked &amp; family accounts</span>
+                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
                         </div>
                     </div>
 
-                    {/* Total Trades */}
-                    <div className="dashboard-kpi-card dashboard-kpi-card--trades">
+                    {/* Total Trades -> Trades */}
+                    <div
+                        className="dashboard-kpi-card dashboard-kpi-card--trades dashboard-kpi-card--clickable"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => navigate('/trades')}
+                        onKeyDown={(e) => handleCardKeyDown(e, '/trades')}
+                        title="Open Trades"
+                    >
                         <div className="dashboard-kpi-card__top">
                             <div className="dashboard-kpi-card__icon-box" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#38BDF8' }}>
                                 <TrendingUp size={18} />
                             </div>
-                            <span className="dashboard-kpi-card__badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#38BDF8' }}>
-                                EXECUTIONS
+                            <span className="dashboard-kpi-card__badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#38BDF8', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                TRADES <ChevronRight size={11} />
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
@@ -378,35 +401,51 @@ export default function Dashboard() {
                             </div>
                         </div>
                         <div className="dashboard-kpi-card__footer">
-                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#60A5FA' }} />
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#60A5FA', flexShrink: 0 }} />
                             <span>{(summary.wins || 0)} wins · {(summary.losses || 0)} losses closed</span>
+                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
                         </div>
                     </div>
 
-                    {/* Total Capital */}
-                    <div className="dashboard-kpi-card dashboard-kpi-card--capital">
+                    {/* Portfolio -> Portfolio */}
+                    <div
+                        className="dashboard-kpi-card dashboard-kpi-card--capital dashboard-kpi-card--clickable"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => navigate('/portfolio')}
+                        onKeyDown={(e) => handleCardKeyDown(e, '/portfolio')}
+                        title="Open Portfolio"
+                    >
                         <div className="dashboard-kpi-card__top">
                             <div className="dashboard-kpi-card__icon-box" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)' }}>
-                                <Coins size={18} />
+                                <PieChart size={18} />
                             </div>
-                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)' }}>
-                                CAPITAL
+                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                PORTFOLIO <ChevronRight size={11} />
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
-                            <span className="dashboard-kpi-card__label">Allocated Capital</span>
+                            <span className="dashboard-kpi-card__label">Portfolio</span>
                             <div className="dashboard-kpi-card__value text-success">
-                                {fmtLakhsPlain(summary.totalCapital)}
+                                {fmtLakhsPlain(summary.portfolioInvested || 0)}
                             </div>
                         </div>
                         <div className="dashboard-kpi-card__footer">
-                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-success)' }} />
-                            <span>Across your active Demats</span>
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-success)', flexShrink: 0 }} />
+                            <span>{(summary.portfolioHoldings || 0)} active {(summary.portfolioHoldings || 0) === 1 ? 'holding' : 'holdings'}</span>
+                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
                         </div>
                     </div>
 
-                    {/* Realised P&L */}
-                    <div className={`dashboard-kpi-card ${summary.totalPnl >= 0 ? 'dashboard-kpi-card--pnl-pos' : 'dashboard-kpi-card--pnl-neg'}`}>
+                    {/* Realised P&L -> Historical Journal Log */}
+                    <div
+                        className={`dashboard-kpi-card dashboard-kpi-card--clickable ${summary.totalPnl >= 0 ? 'dashboard-kpi-card--pnl-pos' : 'dashboard-kpi-card--pnl-neg'}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => navigate('/trades?tab=CLOSED')}
+                        onKeyDown={(e) => handleCardKeyDown(e, '/trades?tab=CLOSED')}
+                        title="Open Historical Journal Log"
+                    >
                         <div className="dashboard-kpi-card__top">
                             <div className="dashboard-kpi-card__icon-box" style={{
                                 background: summary.totalPnl >= 0 ? 'var(--color-success-soft)' : 'var(--color-danger-soft)',
@@ -416,15 +455,22 @@ export default function Dashboard() {
                             </div>
                             <span className="dashboard-kpi-card__badge" style={{
                                 background: summary.totalPnl >= 0 ? 'var(--color-success-soft)' : 'var(--color-danger-soft)',
-                                color: summary.totalPnl >= 0 ? 'var(--color-success)' : 'var(--color-danger)'
+                                color: summary.totalPnl >= 0 ? 'var(--color-success)' : 'var(--color-danger)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 2,
                             }}>
-                                {summary.totalPnl >= 0 ? 'NET PROFIT' : 'DRAWDOWN'}
+                                {summary.totalPnl >= 0 ? 'NET PROFIT' : 'DRAWDOWN'} <ChevronRight size={11} />
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
                             <span className="dashboard-kpi-card__label">
                                 Realised P&L
-                                <span className="custom-tooltip custom-tooltip--right" data-tooltip="* Realised P&L is gross (before brokerage & taxes) across closed trades.">
+                                <span
+                                    className="custom-tooltip custom-tooltip--right"
+                                    data-tooltip="* Realised P&L is gross (before brokerage & taxes) across closed trades."
+                                    onClick={(e) => e.stopPropagation()}
+                                >
                                     <Info size={12} color="var(--color-text-muted)" />
                                 </span>
                             </span>
@@ -448,11 +494,12 @@ export default function Dashboard() {
                         </div>
                         <div className="dashboard-kpi-card__footer" style={{ color: summary.totalPnl >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
                             {summary.totalPnl >= 0 ? (
-                                <Triangle size={8} fill="currentColor" />
+                                <Triangle size={8} fill="currentColor" style={{ flexShrink: 0 }} />
                             ) : (
-                                <Triangle size={8} fill="currentColor" style={{ transform: 'rotate(180deg)' }} />
+                                <Triangle size={8} fill="currentColor" style={{ transform: 'rotate(180deg)', flexShrink: 0 }} />
                             )}
-                            <span>{summary.totalPnl >= 0 ? 'Booked profit from closed exits' : 'Net booked drawdown'}</span>
+                            <span>Historical Journal Log</span>
+                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
                         </div>
                     </div>
                 </div>

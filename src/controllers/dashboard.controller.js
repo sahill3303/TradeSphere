@@ -3,6 +3,7 @@ import db from '../config/db.js';
 // Keep Dashboard trading analytics strictly scoped to active trading modes
 // (Swing / Intraday / MTF), excluding Long-Term Portfolio holdings shown in /portfolio.
 const ACTIVE_TRADE_FILTER = `COALESCE(UPPER(REPLACE(REPLACE(mode, '_', ''), ' ', '')), '') NOT IN ('LONGTERM', 'INVESTMENT')`;
+const PORTFOLIO_TRADE_FILTER = `(COALESCE(UPPER(REPLACE(REPLACE(mode, '_', ''), ' ', '')), '') IN ('LONGTERM', 'INVESTMENT') OR COALESCE(UPPER(REPLACE(REPLACE(trade_type, '_', ''), ' ', '')), '') IN ('LONGTERM', 'INVESTMENT'))`;
 
 export const getDashboardSummary = async (req, res) => {
     try {
@@ -69,7 +70,21 @@ export const getDashboardSummary = async (req, res) => {
             [adminId]
         );
 
+        // LONG-TERM PORTFOLIO SUMMARY (Open Holdings & Invested Capital shown in /portfolio)
+        const [[portfolioStats]] = await db.query(
+            `SELECT
+                COUNT(CASE WHEN status = 'OPEN' THEN 1 END) AS portfolioHoldings,
+                COUNT(*) AS totalPortfolioPositions,
+                COALESCE(SUM(CASE WHEN status = 'OPEN' THEN COALESCE(entry_price, 0) * COALESCE(quantity, 0) ELSE 0 END), 0) AS portfolioInvested
+             FROM trades
+             WHERE is_deleted = FALSE AND admin_id = ? AND ${PORTFOLIO_TRADE_FILTER}`,
+            [adminId]
+        );
+
         const totalTrades = allTrades || 0;
+        const portfolioHoldings = parseInt(portfolioStats?.portfolioHoldings, 10) || 0;
+        const totalPortfolioPositions = parseInt(portfolioStats?.totalPortfolioPositions, 10) || 0;
+        const portfolioInvested = Number(portfolioStats?.portfolioInvested || 0);
         const closedTrades = parseInt(stats.closedTrades, 10) || 0;
         const totalPnl = Number(stats.totalPnl) || 0;
         const wins = parseInt(stats.wins, 10) || 0;
@@ -90,6 +105,9 @@ export const getDashboardSummary = async (req, res) => {
             activeClients,
             totalCapital,
             totalTrades,
+            portfolioHoldings,
+            totalPortfolioPositions,
+            portfolioInvested,
             totalPnl,
             wins,
             losses,

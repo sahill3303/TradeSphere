@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
     Search, Pin, AlertTriangle, Bot, Globe, BarChart2, Eye, LineChart,
     Building2, CheckCircle, XCircle, Calendar, Landmark, BookOpen, Lock,
@@ -69,6 +69,7 @@ function getHolderColor(label = '') {
 
 // ─── Stock Analysis Tab ───────────────────────────────────────────────────────
 function StockAnalysis() {
+    const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const [symbol, setSymbol] = useState('');
     const [horizon] = useState('');
@@ -76,6 +77,7 @@ function StockAnalysis() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [liveQuote, setLiveQuote] = useState(null);
+    const [showChart, setShowChart] = useState(false);
 
     // Discovery / Landing state — Watchlist stocks grouped by watchlist category
     const [watchlistGroups, setWatchlistGroups] = useState([]);
@@ -235,6 +237,8 @@ function StockAnalysis() {
         setError('');
         setData(null);
         setLiveQuote(null);
+        setShowChart(false);
+        setChartSnapshot({ timeframe: '1D', candles: [], loading: false });
         setReportTab('overview');
 
         try {
@@ -733,22 +737,105 @@ function StockAnalysis() {
                         );
                     })()}
 
-                    {/* Interactive Price & Volume Chart */}
-                    <StockChart
-                        symbol={data.symbol || symbol}
-                        height={470}
-                        requestedTimeframe={requestedTimeframe}
-                        onChartSnapshot={handleChartSnapshot}
-                    />
+                    {/* Interactive Price & Volume Chart — hidden by default until user asks */}
+                    {!showChart ? (
+                        <div
+                            className="card"
+                            style={{
+                                padding: '1rem 1.25rem',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '0.85rem',
+                                borderRadius: '14px',
+                                border: '1px dashed var(--color-border)',
+                                background: 'var(--color-surface-alt)',
+                            }}
+                        >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+                                <div style={{
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: '10px',
+                                    background: 'var(--color-gold-soft)',
+                                    color: 'var(--color-gold)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                }}>
+                                    <LineChart size={18} />
+                                </div>
+                                <div>
+                                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-text)' }}>
+                                        Interactive Chart &amp; Technical Report
+                                    </div>
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                                        Hidden by default so fundamentals stay clean. Would you like to show the chart for {data.symbol || symbol}?
+                                    </div>
+                                </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setChartSnapshot(prev => ({ ...prev, loading: true }));
+                                        setShowChart(true);
+                                    }}
+                                    className="btn btn--primary btn--sm"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}
+                                >
+                                    <LineChart size={14} /> Show Chart
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => navigate(`/charts?symbol=${encodeURIComponent(data.symbol || symbol)}`)}
+                                    className="btn btn--outline btn--sm"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem' }}
+                                >
+                                    <ExternalLink size={13} /> Open Terminal
+                                </button>
+                            </div>
+                        </div>
+                    ) : (
+                        <>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '-0.35rem' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowChart(false)}
+                                    className="btn btn--outline btn--sm"
+                                    style={{ fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                                >
+                                    <X size={13} /> Hide Chart
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => navigate(`/charts?symbol=${encodeURIComponent(data.symbol || symbol)}`)}
+                                    className="btn btn--outline btn--sm"
+                                    style={{ fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                                >
+                                    <ExternalLink size={13} /> Open Terminal
+                                </button>
+                            </div>
 
-                    {/* Custom Beginner Technical Report synced with Chart Timeframe */}
-                    <BeginnerTechnicalReport
-                        symbol={data.symbol || symbol}
-                        timeframe={chartSnapshot.timeframe || '1D'}
-                        candles={chartSnapshot.candles || []}
-                        loading={Boolean(chartSnapshot.loading)}
-                        onSelectTimeframe={(tf) => setRequestedTimeframe(tf)}
-                    />
+                            <StockChart
+                                symbol={data.symbol || symbol}
+                                height={470}
+                                requestedTimeframe={requestedTimeframe}
+                                onChartSnapshot={handleChartSnapshot}
+                            />
+
+                            {/* Custom Beginner Technical Report synced with Chart Timeframe */}
+                            <BeginnerTechnicalReport
+                                symbol={data.symbol || symbol}
+                                timeframe={chartSnapshot.timeframe || '1D'}
+                                candles={chartSnapshot.candles || []}
+                                loading={Boolean(chartSnapshot.loading)}
+                                onSelectTimeframe={(tf) => setRequestedTimeframe(tf)}
+                            />
+                        </>
+                    )}
 
                     {/* Clean Institutional Report Section Tabs */}
                     <div style={{
