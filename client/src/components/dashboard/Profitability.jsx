@@ -22,7 +22,6 @@ export default function Profitability({ summary }) {
     const strokeWidth = 14;
     const centerX = 100;
     const centerY = 95;
-    const circumference = Math.PI * radius; // half circle
 
     // Helper: create arc path for semi-circle (left to right)
     const describeArc = (startAngle, endAngle) => {
@@ -140,7 +139,7 @@ export default function Profitability({ summary }) {
             {/* Ratio Cards Grid */}
             <div className="ratio-cards-grid">
                 {/* Average Profit (Per Win) */}
-                <div className="card ratio-metric-card ratio-metric-card--win">
+                <div className="card ratio-metric-card ratio-metric-card--win" style={{ '--card-delay': '0.16s' }}>
                     <div className="ratio-metric-card__header">
                         <div className="ratio-metric-icon ratio-metric-icon--win">
                             <ArrowUpRight size={18} strokeWidth={2.5} />
@@ -157,7 +156,7 @@ export default function Profitability({ summary }) {
                 </div>
 
                 {/* Average Loss */}
-                <div className="card ratio-metric-card ratio-metric-card--loss">
+                <div className="card ratio-metric-card ratio-metric-card--loss" style={{ '--card-delay': '0.2s' }}>
                     <div className="ratio-metric-card__header">
                         <div className="ratio-metric-icon ratio-metric-icon--loss">
                             <ArrowDownRight size={18} strokeWidth={2.5} />
@@ -174,7 +173,7 @@ export default function Profitability({ summary }) {
                 </div>
 
                 {/* Reward : Risk Payoff Ratio */}
-                <div className="card ratio-metric-card ratio-metric-card--ratio">
+                <div className="card ratio-metric-card ratio-metric-card--ratio" style={{ '--card-delay': '0.24s' }}>
                     <div className="ratio-metric-card__header">
                         <div className="ratio-metric-icon ratio-metric-icon--ratio">
                             <Target size={18} strokeWidth={2.5} />
@@ -195,7 +194,7 @@ export default function Profitability({ summary }) {
                 </div>
 
                 {/* Profit Factor */}
-                <div className="card ratio-metric-card ratio-metric-card--pf">
+                <div className="card ratio-metric-card ratio-metric-card--pf" style={{ '--card-delay': '0.28s' }}>
                     <div className="ratio-metric-card__header">
                         <div className="ratio-metric-icon ratio-metric-icon--pf">
                             <Scale size={18} strokeWidth={2.5} />

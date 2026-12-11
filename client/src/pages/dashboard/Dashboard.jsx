@@ -152,15 +152,17 @@ export default function Dashboard() {
             <div className="dashboard-header">
                 <div className="dashboard-header__left">
                     <div className="dashboard-header__title-row">
-                        {currentHour < 18 ? (
-                            currentHour < 12 ? (
-                                <Sunrise size={22} className="text-gold" />
+                        <span className="dashboard-greeting-icon">
+                            {currentHour < 18 ? (
+                                currentHour < 12 ? (
+                                    <Sunrise size={19} className="text-gold" />
+                                ) : (
+                                    <Sun size={19} className="text-gold" />
+                                )
                             ) : (
-                                <Sun size={22} className="text-gold" />
-                            )
-                        ) : (
-                            <Moon size={22} className="text-gold" />
-                        )}
+                                <Moon size={19} className="text-gold" />
+                            )}
+                        </span>
                         <h2 className="dashboard-header__title">{greeting}</h2>
                     </div>
                     <p className="dashboard-header__subtitle">Discipline today. A better tomorrow.</p>
@@ -350,6 +352,7 @@ export default function Dashboard() {
                     {/* Demat Accounts -> Your Accounts */}
                     <div
                         className="dashboard-kpi-card dashboard-kpi-card--clients dashboard-kpi-card--clickable"
+                        style={{ '--card-delay': '0s' }}
                         role="button"
                         tabIndex={0}
                         onClick={() => navigate('/clients')}
@@ -360,8 +363,8 @@ export default function Dashboard() {
                             <div className="dashboard-kpi-card__icon-box" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)' }}>
                                 <Users size={18} />
                             </div>
-                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                                YOUR ACCOUNTS <ChevronRight size={11} />
+                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-gold-soft)', color: 'var(--color-gold)' }}>
+                                YOUR ACCOUNTS
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
@@ -373,13 +376,16 @@ export default function Dashboard() {
                         <div className="dashboard-kpi-card__footer">
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-gold)', flexShrink: 0 }} />
                             <span>Your linked &amp; family accounts</span>
-                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
+                            <span className="dashboard-kpi-card__arrow-chip" aria-hidden="true">
+                                <ChevronRight size={13} />
+                            </span>
                         </div>
                     </div>
 
                     {/* Total Trades -> Trades */}
                     <div
                         className="dashboard-kpi-card dashboard-kpi-card--trades dashboard-kpi-card--clickable"
+                        style={{ '--card-delay': '0.05s' }}
                         role="button"
                         tabIndex={0}
                         onClick={() => navigate('/trades')}
@@ -390,8 +396,8 @@ export default function Dashboard() {
                             <div className="dashboard-kpi-card__icon-box" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#38BDF8' }}>
                                 <TrendingUp size={18} />
                             </div>
-                            <span className="dashboard-kpi-card__badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#38BDF8', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                                TRADES <ChevronRight size={11} />
+                            <span className="dashboard-kpi-card__badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#38BDF8' }}>
+                                TRADES
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
@@ -403,13 +409,16 @@ export default function Dashboard() {
                         <div className="dashboard-kpi-card__footer">
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#60A5FA', flexShrink: 0 }} />
                             <span>{(summary.wins || 0)} wins · {(summary.losses || 0)} losses closed</span>
-                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
+                            <span className="dashboard-kpi-card__arrow-chip" aria-hidden="true">
+                                <ChevronRight size={13} />
+                            </span>
                         </div>
                     </div>
 
                     {/* Portfolio -> Portfolio */}
                     <div
                         className="dashboard-kpi-card dashboard-kpi-card--capital dashboard-kpi-card--clickable"
+                        style={{ '--card-delay': '0.1s' }}
                         role="button"
                         tabIndex={0}
                         onClick={() => navigate('/portfolio')}
@@ -420,8 +429,8 @@ export default function Dashboard() {
                             <div className="dashboard-kpi-card__icon-box" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)' }}>
                                 <PieChart size={18} />
                             </div>
-                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                                PORTFOLIO <ChevronRight size={11} />
+                            <span className="dashboard-kpi-card__badge" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)' }}>
+                                PORTFOLIO
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
@@ -433,13 +442,16 @@ export default function Dashboard() {
                         <div className="dashboard-kpi-card__footer">
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-success)', flexShrink: 0 }} />
                             <span>{(summary.portfolioHoldings || 0)} active {(summary.portfolioHoldings || 0) === 1 ? 'holding' : 'holdings'}</span>
-                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
+                            <span className="dashboard-kpi-card__arrow-chip" aria-hidden="true">
+                                <ChevronRight size={13} />
+                            </span>
                         </div>
                     </div>
 
                     {/* Realised P&L -> Historical Journal Log */}
                     <div
                         className={`dashboard-kpi-card dashboard-kpi-card--clickable ${summary.totalPnl >= 0 ? 'dashboard-kpi-card--pnl-pos' : 'dashboard-kpi-card--pnl-neg'}`}
+                        style={{ '--card-delay': '0.15s' }}
                         role="button"
                         tabIndex={0}
                         onClick={() => navigate('/trades?tab=CLOSED')}
@@ -456,11 +468,8 @@ export default function Dashboard() {
                             <span className="dashboard-kpi-card__badge" style={{
                                 background: summary.totalPnl >= 0 ? 'var(--color-success-soft)' : 'var(--color-danger-soft)',
                                 color: summary.totalPnl >= 0 ? 'var(--color-success)' : 'var(--color-danger)',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 2,
                             }}>
-                                {summary.totalPnl >= 0 ? 'NET PROFIT' : 'DRAWDOWN'} <ChevronRight size={11} />
+                                {summary.totalPnl >= 0 ? 'NET PROFIT' : 'DRAWDOWN'}
                             </span>
                         </div>
                         <div className="dashboard-kpi-card__body">
@@ -499,7 +508,9 @@ export default function Dashboard() {
                                 <Triangle size={8} fill="currentColor" style={{ transform: 'rotate(180deg)', flexShrink: 0 }} />
                             )}
                             <span>Historical Journal Log</span>
-                            <ChevronRight size={13} className="dashboard-kpi-card__arrow" />
+                            <span className="dashboard-kpi-card__arrow-chip" aria-hidden="true">
+                                <ChevronRight size={13} />
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -529,7 +540,7 @@ export default function Dashboard() {
                 const finalCumPct = equitySeries.length > 0 ? equitySeries[equitySeries.length - 1].cumulativePct : 0;
 
                 return (
-                <div className="card" style={{ padding: 'var(--space-lg)', marginBottom: 'var(--space-xl)', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '12px' }}>
+                <div className="card dashboard-panel-card">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)', flexWrap: 'wrap', gap: '0.75rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                             {perfChartMode === 'equity' ? <TrendingUp size={18} className="text-gold" /> : <BarChart2 size={18} className="text-gold" />}
@@ -577,7 +588,7 @@ export default function Dashboard() {
                                 </div>
                             )}
 
-                            <select style={{ background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', color: 'var(--color-text)', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 600 }}>
+                            <select className="dashboard-year-select">
                                 <option>2026</option>
                             </select>
                         </div>
@@ -809,10 +820,11 @@ export default function Dashboard() {
                                     {/* Zero Line */}
                                     <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: '1px', background: 'var(--color-border)', zIndex: 0 }} />
 
-                                    {monthlyPerformance.map(m => {
+                                    {monthlyPerformance.map((m, mIdx) => {
                                         const val = m.returnPercentage || 0;
                                         const isPositive = val >= 0;
                                         const heightPct = (Math.abs(val) / maxAbs) * 38; // 38% keeps bars and percentage tags well within bounds
+                                        const isHovered = hoveredMonth === m.month;
 
                                         return (
                                             <div
@@ -871,15 +883,15 @@ export default function Dashboard() {
                                                 {/* Top Half (Positive) */}
                                                 <div style={{ height: '50%', width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
                                                     {isPositive && val > 0 && (
-                                                        <div style={{
-                                                            width: '100%', maxWidth: '32px', height: `${heightPct * 2}%`,
-                                                            background: 'var(--color-success)',
-                                                            borderRadius: '4px 4px 0 0',
-                                                            position: 'relative',
-                                                            cursor: 'pointer',
-                                                            transition: 'filter 0.2s',
-                                                            filter: hoveredMonth === m.month ? 'brightness(1.2)' : 'none'
-                                                        }}>
+                                                        <div
+                                                            className={`dashboard-perf-bar ${isHovered ? 'is-hovered' : ''}`}
+                                                            style={{
+                                                                height: `${heightPct * 2}%`,
+                                                                background: 'linear-gradient(180deg, #34d399 0%, #10b981 100%)',
+                                                                borderRadius: '5px 5px 0 0',
+                                                                animationDelay: `${Math.min(mIdx * 0.035, 0.35)}s`,
+                                                            }}
+                                                        >
                                                             <span style={{ position: 'absolute', top: '-20px', left: '50%', transform: 'translateX(-50%)', fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-success)', whiteSpace: 'nowrap' }}>
                                                                 +{val.toFixed(1)}%
                                                             </span>
@@ -890,15 +902,15 @@ export default function Dashboard() {
                                                 {/* Bottom Half (Negative) */}
                                                 <div style={{ height: '50%', width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
                                                     {!isPositive && val < 0 && (
-                                                        <div style={{
-                                                            width: '100%', maxWidth: '32px', height: `${heightPct * 2}%`,
-                                                            background: 'var(--color-danger)',
-                                                            borderRadius: '0 0 4px 4px',
-                                                            position: 'relative',
-                                                            cursor: 'pointer',
-                                                            transition: 'filter 0.2s',
-                                                            filter: hoveredMonth === m.month ? 'brightness(1.2)' : 'none'
-                                                        }}>
+                                                        <div
+                                                            className={`dashboard-perf-bar dashboard-perf-bar--neg ${isHovered ? 'is-hovered' : ''}`}
+                                                            style={{
+                                                                height: `${heightPct * 2}%`,
+                                                                background: 'linear-gradient(180deg, #ef4444 0%, #dc2626 100%)',
+                                                                borderRadius: '0 0 5px 5px',
+                                                                animationDelay: `${Math.min(mIdx * 0.035, 0.35)}s`,
+                                                            }}
+                                                        >
                                                             <span style={{ position: 'absolute', bottom: '-20px', left: '50%', transform: 'translateX(-50%)', fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-danger)', whiteSpace: 'nowrap' }}>
                                                                 {val.toFixed(1)}%
                                                             </span>
@@ -948,7 +960,7 @@ export default function Dashboard() {
             {!loading && !error && summary && !isBlankState && (
                 <div className="dashboard-sections" style={{ gridTemplateColumns: '1fr' }}>
                     {/* Recent Trades */}
-                    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                    <div className="card dashboard-panel-card" style={{ padding: 0, overflow: 'hidden', animationDelay: '0.28s' }}>
                         <div style={{
                             padding: 'var(--space-md) var(--space-lg)',
                             borderBottom: '1px solid var(--color-border)',
@@ -1004,7 +1016,12 @@ export default function Dashboard() {
                                             const pnlPos = t.total_pnl > 0;
                                             const pnlNeg = t.total_pnl < 0;
                                             return (
-                                                <tr key={t.trade_id}>
+                                                <tr
+                                                    key={t.trade_id}
+                                                    className="dashboard-trade-row"
+                                                    onClick={() => navigate(`/trades/${t.trade_id}`)}
+                                                    title={`View ${t.stock_name} trade details`}
+                                                >
                                                     <td style={{ fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.02em' }}>
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                             <StockLogo symbol={t.stock_name} size={24} />

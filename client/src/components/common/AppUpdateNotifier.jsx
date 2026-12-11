@@ -1,12 +1,11 @@
-/* global __APP_BUILD_VERSION__, __APP_RELEASE_NOTES__ */
+/* global __APP_BUILD_VERSION__ */
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, Sparkles, X, CheckCircle2, Zap } from 'lucide-react';
+import { RefreshCw, Sparkles, X, Zap } from 'lucide-react';
 
 const POLL_INTERVAL_MS = 60 * 1000;
 const FOCUS_THROTTLE_MS = 20 * 1000;
 const AUTO_RELOAD_COOLDOWN_MS = 120 * 1000;
-const JUST_UPDATED_KEY = 'ts_just_updated_release';
 const AUTO_UPDATE_KEY = 'ts_auto_update_enabled';
 const AUTO_RELOAD_GUARD_KEY = 'ts_auto_reloaded_release';
 const DISMISSED_VERSION_KEY = 'ts_dismissed_update_version';
@@ -33,27 +32,11 @@ function wasRecentlyAutoReloaded(targetVersion) {
 
 export default function AppUpdateNotifier() {
     const currentVersion = typeof __APP_BUILD_VERSION__ !== 'undefined' ? __APP_BUILD_VERSION__ : 'dev';
-    const currentNotes = typeof __APP_RELEASE_NOTES__ !== 'undefined'
-        ? __APP_RELEASE_NOTES__
-        : { title: 'Changes in This Update', highlights: [] };
 
     const [updateInfo, setUpdateInfo] = useState(null); // { version, builtAt, title, highlights }
     const [popupOpen, setPopupOpen] = useState(false);
     const [updating, setUpdating] = useState(false);
     const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(readAutoUpdatePref);
-
-    // Show a clean "What's New" recap banner once right after the user clicks Update Now
-    const [justUpdatedNotes, setJustUpdatedNotes] = useState(() => {
-        try {
-            const raw = sessionStorage.getItem(JUST_UPDATED_KEY);
-            if (!raw) return null;
-            sessionStorage.removeItem(JUST_UPDATED_KEY);
-            const parsed = JSON.parse(raw);
-            return parsed || { title: currentNotes.title, highlights: currentNotes.highlights };
-        } catch {
-            return null;
-        }
-    });
 
     const lastCheckRef = useRef(0);
     const promptedVersionRef = useRef(null);
@@ -75,7 +58,7 @@ export default function AppUpdateNotifier() {
         };
     }, []);
 
-    const applyUpdate = useCallback(async ({ enableAutoUpdate = false, silent = false, targetVersion = null, infoOverride = null } = {}) => {
+    const applyUpdate = useCallback(async ({ enableAutoUpdate = false, targetVersion = null, infoOverride = null } = {}) => {
         if (autoApplyingRef.current) return;
         autoApplyingRef.current = true;
         setUpdating(true);
@@ -97,24 +80,6 @@ export default function AppUpdateNotifier() {
             sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, `${nextVersion}|${Date.now()}`);
         } catch {
             // Ignore storage errors
-        }
-
-        const suppressToast = silent || enableAutoUpdate || readAutoUpdatePref();
-        if (!suppressToast) {
-            try {
-                sessionStorage.setItem(JUST_UPDATED_KEY, JSON.stringify({
-                    title: activeInfo?.title || 'Changes in This Update',
-                    highlights: activeInfo?.highlights || [],
-                }));
-            } catch {
-                // Ignore storage errors
-            }
-        } else {
-            try {
-                sessionStorage.removeItem(JUST_UPDATED_KEY);
-            } catch {
-                // Ignore storage errors
-            }
         }
 
         try {
@@ -244,51 +209,6 @@ export default function AppUpdateNotifier() {
             window.removeEventListener('vite:preloadError', onPreloadError);
         };
     }, [checkForUpdate, applyUpdate]);
-
-    // Render post-update toast right after user manually clicked Update Now
-    if (!autoUpdateEnabled && !updateInfo && justUpdatedNotes && justUpdatedNotes.highlights?.length > 0) {
-        return createPortal(
-            <div
-                role="status"
-                style={{
-                    position: 'fixed',
-                    right: '1rem',
-                    bottom: 'calc(1rem + var(--mobile-bottom-nav-offset, 0px))',
-                    zIndex: 9998,
-                    maxWidth: '390px',
-                    width: 'calc(100vw - 2rem)',
-                    background: 'var(--color-surface)',
-                    border: '1px solid #10b981',
-                    borderRadius: '14px',
-                    padding: '0.9rem 1rem',
-                    boxShadow: '0 14px 36px rgba(0, 0, 0, 0.35)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.55rem',
-                }}
-            >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: 700, color: '#10b981' }}>
-                        <CheckCircle2 size={16} /> Updated · {justUpdatedNotes.title || "What's New"}
-                    </span>
-                    <button
-                        type="button"
-                        onClick={() => setJustUpdatedNotes(null)}
-                        aria-label="Close release notes"
-                        style={{ background: 'transparent', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer', padding: '2px' }}
-                    >
-                        <X size={15} />
-                    </button>
-                </div>
-                <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.76rem', color: 'var(--color-text-muted)', lineHeight: 1.45 }}>
-                    {justUpdatedNotes.highlights.map((item, i) => (
-                        <li key={i}>{item}</li>
-                    ))}
-                </ul>
-            </div>,
-            document.body
-        );
-    }
 
     if (autoUpdateEnabled || !updateInfo) return null;
 
@@ -449,7 +369,7 @@ export default function AppUpdateNotifier() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
                         <button
                             type="button"
-                            onClick={() => applyUpdate({ enableAutoUpdate: true, silent: true })}
+                            onClick={() => applyUpdate({ enableAutoUpdate: true })}
                             disabled={updating}
                             title="Update now and auto-update silently without showing this popup again"
                             style={{
@@ -475,7 +395,7 @@ export default function AppUpdateNotifier() {
                         <button
                             type="button"
                             className="btn btn--primary"
-                            onClick={() => applyUpdate({ enableAutoUpdate: false, silent: false })}
+                            onClick={() => applyUpdate({ enableAutoUpdate: false })}
                             disabled={updating}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '0.5rem 1rem' }}
                         >

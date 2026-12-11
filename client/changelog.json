@@ -1,6 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Improved visibility of the Auto-Update (Do Not Show Again) option in the update popup"
+    "Removed the post-update corner banner after updates complete",
+    "Refined Dashboard UI hierarchy with smooth hover animations across KPI cards, Profitability gauge, Performance chart, and Recent Trades"
   ]
 }
