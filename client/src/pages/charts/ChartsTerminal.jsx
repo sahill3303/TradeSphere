@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
     Search, CandlestickChart, RefreshCw, PanelRightClose, PanelRightOpen,
-    Microscope, Rocket, Bookmark, ScrollText, PieChart, Briefcase, X, Sparkles
+    Microscope, Rocket, Bookmark, ScrollText, PieChart, Briefcase, X, Sparkles,
+    Plus, Check
 } from 'lucide-react';
 import api from '../../api/axios';
 import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
@@ -12,8 +13,8 @@ import './ChartsTerminal.css';
 
 const SOURCE_TABS = [
     { id: 'watchlist', label: 'Watchlist', icon: Bookmark },
+    { id: 'trades', label: 'Active Trades', icon: ScrollText },
     { id: 'research', label: 'Research', icon: Microscope },
-    { id: 'trades', label: 'Trades', icon: ScrollText },
     { id: 'portfolio', label: 'Portfolio', icon: PieChart },
     { id: 'paper', label: 'Paper', icon: Briefcase },
 ];
@@ -39,6 +40,14 @@ function isInvestmentHolding(trade) {
     const m = normalizeTradeType(trade.mode);
     const t = normalizeTradeType(trade.trade_type);
     return m === 'LONGTERM' || m === 'INVESTMENT' || t === 'LONGTERM' || t === 'INVESTMENT';
+}
+
+function formatTradeLabel(trade) {
+    const raw = normalizeTradeType(trade?.mode || trade?.trade_type);
+    if (raw === 'INTRADAY') return 'INTRADAY';
+    if (raw === 'MTF') return 'MTF';
+    if (raw === 'SWING') return 'SWING';
+    return 'ACTIVE';
 }
 
 function readRecentResearch() {
@@ -81,6 +90,10 @@ export default function ChartsTerminal() {
     const [searchSuggestions, setSearchSuggestions] = useState([]);
     const [searching, setSearching] = useState(false);
     const [showDropdown, setShowDropdown] = useState(false);
+    const [watchPickerTarget, setWatchPickerTarget] = useState(null); // { symbol, name }
+    const [addingWatchlistCat, setAddingWatchlistCat] = useState(false);
+    const [newWlName, setNewWlName] = useState('');
+    const [watchFeedback, setWatchFeedback] = useState('');
     const searchWrapRef = useRef(null);
     const searchTimerRef = useRef(null);
     const autoPickedInitialRef = useRef(Boolean(searchParams.get('symbol')));
@@ -170,32 +183,27 @@ export default function ChartsTerminal() {
         }
         setResearchRows(mappedResearch);
 
-        // Separate Trades vs Long-Term Portfolio
+        // Separate Active Trades (OPEN) vs Long-Term Portfolio (OPEN)
         const realTradesSeen = new Set();
         const portSeen = new Set();
         const mappedTrades = [];
         const mappedPortfolio = [];
 
-        // Prioritize OPEN trades first
-        const sortedReal = [...allTrades].sort((a, b) => {
-            const aOpen = String(a.status || '').toUpperCase() === 'OPEN' ? 0 : 1;
-            const bOpen = String(b.status || '').toUpperCase() === 'OPEN' ? 0 : 1;
-            return aOpen - bOpen;
-        });
-
-        for (const t of sortedReal) {
-            const sym = cleanSym(t.symbol);
+        for (const t of allTrades) {
+            const sym = cleanSym(t.stock_name || t.symbol);
             if (!sym) continue;
             const status = String(t.status || 'OPEN').toUpperCase();
+            if (status !== 'OPEN') continue;
+
             if (isInvestmentHolding(t)) {
                 if (portSeen.has(sym)) continue;
                 portSeen.add(sym);
                 mappedPortfolio.push({
                     key: `port-${t.trade_id || sym}`,
                     symbol: sym,
-                    name: t.stock_name || t.company_name || sym,
-                    tag: status === 'OPEN' ? 'HOLDING' : 'EXITED',
-                    isOpen: status === 'OPEN',
+                    name: t.company_name || t.stock_name || sym,
+                    tag: 'HOLDING',
+                    isOpen: true,
                 });
             } else {
                 if (realTradesSeen.has(sym)) continue;
@@ -203,34 +211,30 @@ export default function ChartsTerminal() {
                 mappedTrades.push({
                     key: `trd-${t.trade_id || sym}`,
                     symbol: sym,
-                    name: t.stock_name || t.company_name || sym,
-                    tag: status,
-                    isOpen: status === 'OPEN',
+                    name: t.company_name || t.stock_name || sym,
+                    tag: formatTradeLabel(t),
+                    isOpen: true,
                 });
             }
         }
         setTradeRows(mappedTrades);
         setPortfolioRows(mappedPortfolio);
 
-        // Paper Portfolio
+        // Active Paper Portfolio (OPEN positions)
         const paperSeen = new Set();
         const mappedPaper = [];
-        const sortedPaper = [...papers].sort((a, b) => {
-            const aOpen = String(a.status || '').toUpperCase() === 'OPEN' ? 0 : 1;
-            const bOpen = String(b.status || '').toUpperCase() === 'OPEN' ? 0 : 1;
-            return aOpen - bOpen;
-        });
-        for (const p of sortedPaper) {
-            const sym = cleanSym(p.symbol);
+        for (const p of papers) {
+            const sym = cleanSym(p.stock_name || p.symbol);
             if (!sym || paperSeen.has(sym)) continue;
-            paperSeen.add(sym);
             const status = String(p.status || 'OPEN').toUpperCase();
+            if (status !== 'OPEN') continue;
+            paperSeen.add(sym);
             mappedPaper.push({
                 key: `pap-${p.trade_id || sym}`,
                 symbol: sym,
-                name: p.stock_name || p.company_name || sym,
-                tag: status,
-                isOpen: status === 'OPEN',
+                name: p.company_name || p.stock_name || sym,
+                tag: 'PAPER',
+                isOpen: true,
             });
         }
         setPaperRows(mappedPaper);
@@ -250,6 +254,12 @@ export default function ChartsTerminal() {
     useEffect(() => {
         loadAllSources();
     }, [loadAllSources]);
+
+    useEffect(() => {
+        if (!watchFeedback) return undefined;
+        const timer = setTimeout(() => setWatchFeedback(''), 3500);
+        return () => clearTimeout(timer);
+    }, [watchFeedback]);
 
     // Active source list items based on selected section
     const currentSourceItems = useMemo(() => {
@@ -315,7 +325,58 @@ export default function ChartsTerminal() {
         if (!clean) return;
         setActiveSymbol(clean);
         setActiveStockName(displayName || clean);
+        setWatchFeedback('');
         setSearchParams({ symbol: clean }, { replace: true });
+    };
+
+    const handleAddSymbolToWatchlist = async (categoryName, target = watchPickerTarget) => {
+        if (!target?.symbol || !categoryName || addingWatchlistCat) return;
+        setAddingWatchlistCat(true);
+        setWatchFeedback('');
+        try {
+            const payloadSym = target.rawSymbol || `NSE:${cleanSym(target.symbol)}`;
+            const { data } = await api.post('/watchlist', {
+                symbol: payloadSym,
+                name: target.name || cleanSym(target.symbol),
+                category: categoryName,
+            });
+            if (data?.success) {
+                setWatchFeedback(`Added ${cleanSym(target.symbol)} to ${categoryName}`);
+                setWatchPickerTarget(null);
+                await loadAllSources();
+                window.dispatchEvent(new Event('watchlist-updated'));
+            }
+        } catch (err) {
+            console.error('Failed to add stock to watchlist from Charts:', err);
+        } finally {
+            setAddingWatchlistCat(false);
+        }
+    };
+
+    const handleCreateAndAddWatchlist = async (e) => {
+        e.preventDefault();
+        const trimmed = newWlName.trim();
+        if (!trimmed || !watchPickerTarget || addingWatchlistCat) return;
+        setAddingWatchlistCat(true);
+        try {
+            const { data } = await api.post('/watchlist/categories', { name: trimmed });
+            if (data?.success) {
+                setNewWlName('');
+                await api.post('/watchlist', {
+                    symbol: watchPickerTarget.rawSymbol || `NSE:${cleanSym(watchPickerTarget.symbol)}`,
+                    name: watchPickerTarget.name || cleanSym(watchPickerTarget.symbol),
+                    category: trimmed,
+                });
+                setWatchFeedback(`Added ${cleanSym(watchPickerTarget.symbol)} to ${trimmed}`);
+                setWatchPickerTarget(null);
+                await loadAllSources();
+                window.dispatchEvent(new Event('watchlist-updated'));
+            }
+        } catch (err) {
+            console.error('Create & add watchlist failed:', err);
+        } finally {
+            setAddingWatchlistCat(false);
+        }
     };
 
     const handleTopSearchChange = (e) => {
@@ -396,23 +457,41 @@ export default function ChartsTerminal() {
                                 ) : (
                                     searchSuggestions.map((s) => {
                                         const sym = cleanSym(s.symbol);
+                                        const inWatch = watchlistRows.some(w => w.symbol === sym);
                                         return (
-                                            <button
-                                                key={s.symbol}
-                                                type="button"
-                                                className="charts-terminal__search-option"
-                                                onClick={() => {
-                                                    selectSymbol(sym, s.name || sym);
-                                                    setSymbolQuery('');
-                                                    setShowDropdown(false);
-                                                }}
-                                            >
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                                                    <StockLogo symbol={sym} size={22} />
-                                                    <span className="charts-terminal__opt-name">{s.name || sym}</span>
-                                                </div>
-                                                <span className="charts-terminal__opt-sym">{sym}</span>
-                                            </button>
+                                            <div key={s.symbol} className="charts-terminal__search-option-row">
+                                                <button
+                                                    type="button"
+                                                    className="charts-terminal__search-option"
+                                                    onClick={() => {
+                                                        selectSymbol(sym, s.name || sym);
+                                                        setSymbolQuery('');
+                                                        setShowDropdown(false);
+                                                    }}
+                                                >
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                                        <StockLogo symbol={sym} size={22} />
+                                                        <span className="charts-terminal__opt-name">{s.name || sym}</span>
+                                                    </div>
+                                                    <span className="charts-terminal__opt-sym">{sym}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className={`charts-terminal__opt-watch-btn ${inWatch ? 'is-in' : ''}`}
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setShowDropdown(false);
+                                                        setWatchPickerTarget({
+                                                            symbol: sym,
+                                                            rawSymbol: s.symbol,
+                                                            name: s.name || sym,
+                                                        });
+                                                    }}
+                                                    title={inWatch ? 'Already in Watchlist (add to another list)' : `Add ${sym} to Watchlist`}
+                                                >
+                                                    {inWatch ? <Check size={12} /> : <Plus size={12} />}
+                                                </button>
+                                            </div>
                                         );
                                     })
                                 )}
@@ -435,6 +514,19 @@ export default function ChartsTerminal() {
                 </div>
 
                 <div className="charts-terminal__top-actions">
+                    <button
+                        type="button"
+                        className="watchlist-chart-btn"
+                        onClick={() => setWatchPickerTarget({
+                            symbol: activeSymbol,
+                            rawSymbol: `NSE:${activeSymbol}`,
+                            name: activeStockName || activeSymbol,
+                        })}
+                        title={`Add ${activeSymbol} to Watchlist`}
+                    >
+                        {watchlistRows.some(w => w.symbol === activeSymbol) ? <Check size={13} /> : <Plus size={13} />}
+                        <span>Watchlist</span>
+                    </button>
                     <button
                         type="button"
                         className="watchlist-research-btn"
@@ -632,22 +724,105 @@ export default function ChartsTerminal() {
                                 <button
                                     type="button"
                                     className="charts-terminal__insp-btn"
+                                    onClick={() => setWatchPickerTarget({
+                                        symbol: activeSymbol,
+                                        rawSymbol: `NSE:${activeSymbol}`,
+                                        name: activeStockName || activeSymbol,
+                                    })}
+                                >
+                                    {watchlistRows.some(w => w.symbol === activeSymbol) ? <Check size={12} /> : <Plus size={12} />} Watchlist
+                                </button>
+                                <button
+                                    type="button"
+                                    className="charts-terminal__insp-btn"
                                     onClick={() => navigate(`/analysis?symbol=${encodeURIComponent(activeSymbol)}`)}
                                 >
-                                    <Microscope size={12} /> Full Research
+                                    <Microscope size={12} /> Research
                                 </button>
                                 <button
                                     type="button"
                                     className="charts-terminal__insp-btn is-gold"
                                     onClick={() => navigate(`/trades/open?symbol=${encodeURIComponent(activeSymbol)}&from=charts`)}
                                 >
-                                    <Rocket size={12} /> Open Trade
+                                    <Rocket size={12} /> Trade
                                 </button>
                             </div>
                         </div>
                     </aside>
                 )}
             </div>
+
+            {watchFeedback && (
+                <div className="charts-terminal__toast">
+                    <Check size={14} /> {watchFeedback}
+                </div>
+            )}
+
+            {/* Quick Add to Watchlist Modal */}
+            {watchPickerTarget && (
+                <div className="modal-overlay" style={{ zIndex: 10055 }} onClick={() => !addingWatchlistCat && setWatchPickerTarget(null)}>
+                    <div className="modal-content charts-terminal__wl-modal" onClick={(e) => e.stopPropagation()}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                                <StockLogo symbol={watchPickerTarget.symbol} size={26} />
+                                <div>
+                                    <h4 style={{ margin: 0, fontSize: '0.96rem', color: 'var(--color-text)' }}>
+                                        Add {watchPickerTarget.symbol} to Watchlist
+                                    </h4>
+                                    <span style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)' }}>
+                                        {watchPickerTarget.name}
+                                    </span>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setWatchPickerTarget(null)}
+                                style={{ background: 'none', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer' }}
+                            >
+                                <X size={17} />
+                            </button>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', marginBottom: '0.95rem' }}>
+                            {watchlistCategories.map(cat => {
+                                const alreadyIn = watchlistRows.some(
+                                    w => w.category === cat.name && w.symbol === cleanSym(watchPickerTarget.symbol)
+                                );
+                                return (
+                                    <button
+                                        key={cat.id}
+                                        type="button"
+                                        disabled={addingWatchlistCat}
+                                        onClick={() => handleAddSymbolToWatchlist(cat.name)}
+                                        className={`btn btn--small ${alreadyIn ? 'btn--primary' : 'btn--secondary'}`}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    >
+                                        {alreadyIn ? <Check size={12} /> : <Plus size={12} />} {cat.name}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <form onSubmit={handleCreateAndAddWatchlist} style={{ display: 'flex', gap: '0.45rem', borderTop: '1px solid var(--color-border-soft)', paddingTop: '0.75rem' }}>
+                            <input
+                                type="text"
+                                className="form-input"
+                                placeholder="Or create new watchlist..."
+                                value={newWlName}
+                                onChange={(e) => setNewWlName(e.target.value)}
+                                style={{ fontSize: '0.8rem', padding: '0.42rem 0.65rem' }}
+                            />
+                            <button
+                                type="submit"
+                                className="btn btn--primary btn--small"
+                                disabled={!newWlName.trim() || addingWatchlistCat}
+                            >
+                                + Create
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

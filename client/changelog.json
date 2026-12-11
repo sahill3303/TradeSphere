@@ -1,0 +1,9 @@
+{
+  "title": "What's New in TradeSphere",
+  "highlights": [
+    "Dedicated TradingView-style Charts Terminal in the sidebar with Watchlist, Active Trades, Research, Portfolio & Paper lists",
+    "Instant + Add to Watchlist picker right when searching or viewing any stock on Charts",
+    "Stocks can now belong to multiple Watchlists, with 1-click delete & Select bulk actions",
+    "Corporate-action (split & demerger) adjusted candles & 10-year daily chart scrollback"
+  ]
+}

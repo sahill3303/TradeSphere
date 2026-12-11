@@ -82,24 +82,52 @@
   z-index: 80;
 }
 
+.charts-terminal__search-option-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.charts-terminal__search-option-row:hover {
+  background: var(--color-surface-alt);
+}
+
 .charts-terminal__search-option {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.55rem 0.75rem;
+  padding: 0.55rem 0.6rem 0.55rem 0.75rem;
   background: transparent;
   border: none;
-  border-bottom: 1px solid var(--color-border-soft);
   color: var(--color-text);
   cursor: pointer;
   text-align: left;
   font-size: 0.79rem;
 }
 
-.charts-terminal__search-option:hover {
+.charts-terminal__opt-watch-btn {
+  margin-right: 0.55rem;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
   background: var(--color-surface-alt);
+  color: var(--color-text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.charts-terminal__opt-watch-btn:hover,
+.charts-terminal__opt-watch-btn.is-in {
+  border-color: var(--color-gold);
+  background: var(--color-gold-soft);
+  color: var(--color-gold);
 }
 
 .charts-terminal__opt-name {
@@ -494,9 +522,33 @@
 
 .charts-terminal__inspector-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.45rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
   margin-top: 0.15rem;
+}
+
+.charts-terminal__toast {
+  position: fixed;
+  bottom: 1.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9995;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 1px solid #10b981;
+  color: #10b981;
+  font-size: 0.8rem;
+  font-weight: 700;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.charts-terminal__wl-modal {
+  max-width: 420px;
+  padding: 1.25rem;
 }
 
 .charts-terminal__insp-btn {
