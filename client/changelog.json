@@ -1,7 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added Auto-Update (Do Not Show Again) option to update silently without popup interruptions",
-    "Update popup now lists only the changes released in the current update"
+    "Improved visibility of the Auto-Update (Do Not Show Again) option in the update popup"
   ]
 }

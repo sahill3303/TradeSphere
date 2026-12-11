@@ -449,18 +449,24 @@ export default function AppUpdateNotifier() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
                         <button
                             type="button"
-                            className="btn btn--outline"
                             onClick={() => applyUpdate({ enableAutoUpdate: true, silent: true })}
                             disabled={updating}
                             title="Update now and auto-update silently without showing this popup again"
                             style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
+                                justifyContent: 'center',
                                 gap: '5px',
-                                fontSize: '0.77rem',
-                                padding: '0.46rem 0.85rem',
-                                borderColor: 'rgba(16, 185, 129, 0.45)',
-                                color: 'var(--color-success)',
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                padding: '0.48rem 0.85rem',
+                                borderRadius: '8px',
+                                background: 'rgba(16, 185, 129, 0.14)',
+                                border: '1px solid rgba(16, 185, 129, 0.5)',
+                                color: '#10b981',
+                                cursor: updating ? 'not-allowed' : 'pointer',
+                                opacity: updating ? 0.5 : 1,
+                                whiteSpace: 'nowrap',
                             }}
                         >
                             <Zap size={13} />
