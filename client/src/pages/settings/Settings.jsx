@@ -61,6 +61,46 @@ export default function Settings() {
         sessions: [],
     });
 
+    // Auto-update preference (synced with AppUpdateNotifier)
+    const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(() => {
+        try {
+            return localStorage.getItem('ts_auto_update_enabled') === 'true';
+        } catch {
+            return false;
+        }
+    });
+
+    useEffect(() => {
+        const onSync = (e) => {
+            if (typeof e?.detail === 'boolean') {
+                setAutoUpdateEnabled(e.detail);
+                return;
+            }
+            try {
+                setAutoUpdateEnabled(localStorage.getItem('ts_auto_update_enabled') === 'true');
+            } catch {
+                // Ignore storage errors
+            }
+        };
+        window.addEventListener('ts-auto-update-changed', onSync);
+        window.addEventListener('storage', onSync);
+        return () => {
+            window.removeEventListener('ts-auto-update-changed', onSync);
+            window.removeEventListener('storage', onSync);
+        };
+    }, []);
+
+    const handleToggleAutoUpdate = () => {
+        const next = !autoUpdateEnabled;
+        setAutoUpdateEnabled(next);
+        try {
+            localStorage.setItem('ts_auto_update_enabled', String(next));
+        } catch {
+            // Ignore storage errors
+        }
+        window.dispatchEvent(new CustomEvent('ts-auto-update-changed', { detail: next }));
+    };
+
     // Logout Other Devices confirmation state
     const [showLogoutOthersPrompt, setShowLogoutOthersPrompt] = useState(false);
     const [logoutOthersPassword, setLogoutOthersPassword] = useState('');
@@ -285,6 +325,15 @@ export default function Settings() {
                                     </button>
                                 ))}
                             </div>
+                        </div>
+                        <div className="settings-item">
+                            <div className="settings-item-info">
+                                <h4>Silent Auto-Updates</h4>
+                                <p>Automatically load new TradeSphere updates without showing the update popup.</p>
+                            </div>
+                            <button className="settings-toggle-btn" onClick={handleToggleAutoUpdate} type="button">
+                                {autoUpdateEnabled ? 'Auto-Update ON' : 'Ask Before Updating'}
+                            </button>
                         </div>
                     </section>
 

@@ -2,32 +2,50 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 import { execSync } from 'node:child_process'
 
 const BUILD_VERSION = `${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 7)}`;
 
 function readBuildHighlights() {
-  let title = "What's New in TradeSphere";
+  let title = "Changes in This Update";
   let highlights = [];
+
+  // Only read changelog.json when it was updated for the current commit (or has local edits),
+  // so subsequent pushes never repeat stale release notes from earlier builds.
+  let changelogIsCurrent = false;
   try {
-    const changelogPath = path.resolve(process.cwd(), 'changelog.json');
-    if (fs.existsSync(changelogPath)) {
-      const parsed = JSON.parse(fs.readFileSync(changelogPath, 'utf-8'));
-      if (parsed?.title) title = String(parsed.title);
-      if (Array.isArray(parsed?.highlights)) {
-        highlights = parsed.highlights.filter(Boolean).slice(0, 6);
-      }
-    }
+    const headFiles = execSync('git diff-tree --no-commit-id --name-only -r HEAD', { encoding: 'utf-8' });
+    const statusOutput = execSync('git status --porcelain', { encoding: 'utf-8' });
+    const touchedInHead = headFiles.split(/\r?\n/).some(f => f.trim().endsWith('changelog.json'));
+    const touchedLocally = statusOutput.split(/\r?\n/).some(line => line.trim().endsWith('changelog.json'));
+    changelogIsCurrent = touchedInHead || touchedLocally;
   } catch {
-    // Fallback to git log below
+    changelogIsCurrent = false;
+  }
+
+  if (changelogIsCurrent) {
+    try {
+      const changelogPath = path.resolve(process.cwd(), 'changelog.json');
+      if (fs.existsSync(changelogPath)) {
+        const parsed = JSON.parse(fs.readFileSync(changelogPath, 'utf-8'));
+        if (parsed?.title) title = String(parsed.title);
+        if (Array.isArray(parsed?.highlights)) {
+          highlights = parsed.highlights.map(s => String(s).trim()).filter(Boolean).slice(0, 4);
+        }
+      }
+    } catch {
+      // Fallback to latest commit below
+    }
   }
 
   if (highlights.length === 0) {
     try {
-      const log = execSync('git log -n 4 --pretty=format:%s', { encoding: 'utf-8' });
-      highlights = log.split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 4);
+      const latestCommit = execSync('git log -n 1 --pretty=format:%s', { encoding: 'utf-8' }).trim();
+      if (latestCommit) highlights = [latestCommit];
     } catch {
-      highlights = ['Performance improvements and bug fixes.'];
+      const vercelMsg = String(process.env.VERCEL_GIT_COMMIT_MESSAGE || '').split(/\r?\n/)[0].trim();
+      highlights = [vercelMsg || 'Latest improvements and bug fixes.'];
     }
   }
   return { title, highlights };

@@ -1,21 +1,46 @@
 /* global __APP_BUILD_VERSION__, __APP_RELEASE_NOTES__ */
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, Sparkles, X, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, Sparkles, X, CheckCircle2, Zap } from 'lucide-react';
 
 const POLL_INTERVAL_MS = 60 * 1000;
 const FOCUS_THROTTLE_MS = 20 * 1000;
+const AUTO_RELOAD_COOLDOWN_MS = 120 * 1000;
 const JUST_UPDATED_KEY = 'ts_just_updated_release';
+const AUTO_UPDATE_KEY = 'ts_auto_update_enabled';
+const AUTO_RELOAD_GUARD_KEY = 'ts_auto_reloaded_release';
+const DISMISSED_VERSION_KEY = 'ts_dismissed_update_version';
+
+function readAutoUpdatePref() {
+    try {
+        return localStorage.getItem(AUTO_UPDATE_KEY) === 'true';
+    } catch {
+        return false;
+    }
+}
+
+function wasRecentlyAutoReloaded(targetVersion) {
+    try {
+        const raw = sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY);
+        if (!raw) return false;
+        const [ver, tsStr] = raw.split('|');
+        const ts = Number(tsStr);
+        return ver === targetVersion && Number.isFinite(ts) && Date.now() - ts < AUTO_RELOAD_COOLDOWN_MS;
+    } catch {
+        return false;
+    }
+}
 
 export default function AppUpdateNotifier() {
     const currentVersion = typeof __APP_BUILD_VERSION__ !== 'undefined' ? __APP_BUILD_VERSION__ : 'dev';
     const currentNotes = typeof __APP_RELEASE_NOTES__ !== 'undefined'
         ? __APP_RELEASE_NOTES__
-        : { title: "What's New in TradeSphere", highlights: [] };
+        : { title: 'Changes in This Update', highlights: [] };
 
     const [updateInfo, setUpdateInfo] = useState(null); // { version, builtAt, title, highlights }
     const [popupOpen, setPopupOpen] = useState(false);
     const [updating, setUpdating] = useState(false);
+    const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(readAutoUpdatePref);
 
     // Show a clean "What's New" recap banner once right after the user clicks Update Now
     const [justUpdatedNotes, setJustUpdatedNotes] = useState(() => {
@@ -32,6 +57,95 @@ export default function AppUpdateNotifier() {
 
     const lastCheckRef = useRef(0);
     const promptedVersionRef = useRef(null);
+    const autoApplyingRef = useRef(false);
+
+    useEffect(() => {
+        const syncPref = (e) => {
+            if (typeof e?.detail === 'boolean') {
+                setAutoUpdateEnabled(e.detail);
+            } else {
+                setAutoUpdateEnabled(readAutoUpdatePref());
+            }
+        };
+        window.addEventListener('ts-auto-update-changed', syncPref);
+        window.addEventListener('storage', syncPref);
+        return () => {
+            window.removeEventListener('ts-auto-update-changed', syncPref);
+            window.removeEventListener('storage', syncPref);
+        };
+    }, []);
+
+    const applyUpdate = useCallback(async ({ enableAutoUpdate = false, silent = false, targetVersion = null, infoOverride = null } = {}) => {
+        if (autoApplyingRef.current) return;
+        autoApplyingRef.current = true;
+        setUpdating(true);
+
+        const activeInfo = infoOverride || updateInfo;
+        const nextVersion = targetVersion || activeInfo?.version || 'latest';
+
+        if (enableAutoUpdate) {
+            try {
+                localStorage.setItem(AUTO_UPDATE_KEY, 'true');
+            } catch {
+                // Ignore storage errors
+            }
+            setAutoUpdateEnabled(true);
+            window.dispatchEvent(new CustomEvent('ts-auto-update-changed', { detail: true }));
+        }
+
+        try {
+            sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, `${nextVersion}|${Date.now()}`);
+        } catch {
+            // Ignore storage errors
+        }
+
+        const suppressToast = silent || enableAutoUpdate || readAutoUpdatePref();
+        if (!suppressToast) {
+            try {
+                sessionStorage.setItem(JUST_UPDATED_KEY, JSON.stringify({
+                    title: activeInfo?.title || 'Changes in This Update',
+                    highlights: activeInfo?.highlights || [],
+                }));
+            } catch {
+                // Ignore storage errors
+            }
+        } else {
+            try {
+                sessionStorage.removeItem(JUST_UPDATED_KEY);
+            } catch {
+                // Ignore storage errors
+            }
+        }
+
+        try {
+            if ('caches' in window) {
+                const keys = await caches.keys();
+                await Promise.all(keys.map(k => caches.delete(k)));
+            }
+            if ('serviceWorker' in navigator) {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map(r => r.update().catch(() => {})));
+            }
+        } catch {
+            // Ignore cache cleanup errors
+        }
+
+        const url = new URL(window.location.href);
+        url.searchParams.set('_upd', String(Date.now()));
+        window.location.replace(url.toString());
+    }, [updateInfo]);
+
+    const handleDismissPopup = useCallback(() => {
+        if (updating) return;
+        setPopupOpen(false);
+        if (updateInfo?.version) {
+            try {
+                sessionStorage.setItem(DISMISSED_VERSION_KEY, updateInfo.version);
+            } catch {
+                // Ignore storage errors
+            }
+        }
+    }, [updating, updateInfo]);
 
     const checkForUpdate = useCallback(async (force = false) => {
         const now = Date.now();
@@ -46,22 +160,40 @@ export default function AppUpdateNotifier() {
             if (!res.ok) return;
             const data = await res.json();
             if (data?.version && data.version !== currentVersion) {
-                setUpdateInfo({
+                const nextInfo = {
                     version: data.version,
                     builtAt: data.builtAt || '',
-                    title: data.title || "What's New in TradeSphere",
+                    title: data.title || 'Changes in This Update',
                     highlights: Array.isArray(data.highlights) ? data.highlights : [],
-                });
-                // Automatically open the popup once per newly detected version; never auto-reload silently
-                if (promptedVersionRef.current !== data.version) {
+                };
+
+                // When Auto-Update is enabled, reload silently without showing any popup
+                if (readAutoUpdatePref()) {
+                    if (!wasRecentlyAutoReloaded(data.version)) {
+                        applyUpdate({ silent: true, targetVersion: data.version, infoOverride: nextInfo });
+                    }
+                    return;
+                }
+
+                setUpdateInfo(nextInfo);
+
+                let dismissedVersion = null;
+                try {
+                    dismissedVersion = sessionStorage.getItem(DISMISSED_VERSION_KEY);
+                } catch {
+                    dismissedVersion = null;
+                }
+
+                // Open the popup once per newly detected version unless already dismissed this session
+                if (promptedVersionRef.current !== data.version && dismissedVersion !== data.version) {
                     promptedVersionRef.current = data.version;
                     setPopupOpen(true);
                 }
             }
         } catch {
-            // Silent ignore on offline / transient errors; never reload without popup
+            // Silent ignore on offline / transient errors; never reload unexpectedly
         }
-    }, [currentVersion]);
+    }, [currentVersion, applyUpdate]);
 
     useEffect(() => {
         const initialTimer = setTimeout(() => {
@@ -80,15 +212,21 @@ export default function AppUpdateNotifier() {
             }
         };
 
-        // Prevent Vite from failing silently or auto-reloading; always surface the update popup first
+        // Prevent Vite chunk preload failures from breaking navigation; auto-update silently if opted in
         const onPreloadError = (event) => {
             if (event && typeof event.preventDefault === 'function') {
                 event.preventDefault();
             }
+            if (readAutoUpdatePref()) {
+                if (!wasRecentlyAutoReloaded('preload')) {
+                    applyUpdate({ silent: true, targetVersion: 'preload' });
+                }
+                return;
+            }
             setUpdateInfo(prev => prev || {
                 version: 'latest',
                 builtAt: new Date().toISOString(),
-                title: "What's New in TradeSphere",
+                title: 'Changes in This Update',
                 highlights: ['Latest features and improvements are ready to load.'],
             });
             setPopupOpen(true);
@@ -105,38 +243,10 @@ export default function AppUpdateNotifier() {
             window.removeEventListener('focus', onVisibleOrFocus);
             window.removeEventListener('vite:preloadError', onPreloadError);
         };
-    }, [checkForUpdate]);
+    }, [checkForUpdate, applyUpdate]);
 
-    // Only apply the update when the user explicitly confirms in the update popup
-    const handleApplyUpdate = async () => {
-        setUpdating(true);
-        try {
-            sessionStorage.setItem(JUST_UPDATED_KEY, JSON.stringify({
-                title: updateInfo?.title || "What's New in TradeSphere",
-                highlights: updateInfo?.highlights || [],
-            }));
-        } catch {
-            // Ignore storage errors
-        }
-        try {
-            if ('caches' in window) {
-                const keys = await caches.keys();
-                await Promise.all(keys.map(k => caches.delete(k)));
-            }
-            if ('serviceWorker' in navigator) {
-                const regs = await navigator.serviceWorker.getRegistrations();
-                await Promise.all(regs.map(r => r.update().catch(() => {})));
-            }
-        } catch {
-            // Ignore cache cleanup errors
-        }
-        const url = new URL(window.location.href);
-        url.searchParams.set('_upd', String(Date.now()));
-        window.location.replace(url.toString());
-    };
-
-    // Render post-update "What's New" toast right after user applied an update
-    if (!updateInfo && justUpdatedNotes && justUpdatedNotes.highlights?.length > 0) {
+    // Render post-update toast right after user manually clicked Update Now
+    if (!autoUpdateEnabled && !updateInfo && justUpdatedNotes && justUpdatedNotes.highlights?.length > 0) {
         return createPortal(
             <div
                 role="status"
@@ -180,7 +290,7 @@ export default function AppUpdateNotifier() {
         );
     }
 
-    if (!updateInfo) return null;
+    if (autoUpdateEnabled || !updateInfo) return null;
 
     if (!popupOpen) {
         return createPortal(
@@ -238,7 +348,7 @@ export default function AppUpdateNotifier() {
             aria-modal="true"
             aria-labelledby="app-update-modal-title"
             style={{ zIndex: 10060 }}
-            onClick={() => !updating && setPopupOpen(false)}
+            onClick={handleDismissPopup}
         >
             <div
                 className="modal-content"
@@ -287,7 +397,7 @@ export default function AppUpdateNotifier() {
                     </div>
                     <button
                         type="button"
-                        onClick={() => setPopupOpen(false)}
+                        onClick={handleDismissPopup}
                         disabled={updating}
                         aria-label="Close update popup"
                         style={{
@@ -312,7 +422,7 @@ export default function AppUpdateNotifier() {
                         }}
                     >
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-gold)', marginBottom: '0.45rem' }}>
-                            {updateInfo.title || "What's New"}
+                            {updateInfo.title || 'Changes in This Update'}
                         </div>
                         <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.81rem', color: 'var(--color-text)', lineHeight: 1.45 }}>
                             {updateInfo.highlights.map((note, idx) => (
@@ -322,30 +432,51 @@ export default function AppUpdateNotifier() {
                     </div>
                 )}
 
-                <p style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.5, color: 'var(--color-text-dim)' }}>
-                    You stay on your current version until you click <strong>Update Now</strong>. Your active session stays signed in.
+                <p style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.5, color: 'var(--color-text-dim)' }}>
+                    Choose <strong>Auto-Update (Don&apos;t Show Again)</strong> to update silently in the future without popups. You can change this anytime in <strong>Settings</strong>.
                 </p>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.6rem', paddingTop: '0.15rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', paddingTop: '0.15rem' }}>
                     <button
                         type="button"
                         className="btn btn--ghost"
-                        onClick={() => setPopupOpen(false)}
+                        onClick={handleDismissPopup}
                         disabled={updating}
-                        style={{ fontSize: '0.8rem', padding: '0.48rem 0.9rem' }}
+                        style={{ fontSize: '0.78rem', padding: '0.45rem 0.75rem' }}
                     >
-                        Stay on Current Version
+                        Later
                     </button>
-                    <button
-                        type="button"
-                        className="btn btn--primary"
-                        onClick={handleApplyUpdate}
-                        disabled={updating}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '0.5rem 1rem' }}
-                    >
-                        <RefreshCw size={14} />
-                        {updating ? 'Updating...' : 'Update Now'}
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
+                        <button
+                            type="button"
+                            className="btn btn--outline"
+                            onClick={() => applyUpdate({ enableAutoUpdate: true, silent: true })}
+                            disabled={updating}
+                            title="Update now and auto-update silently without showing this popup again"
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                fontSize: '0.77rem',
+                                padding: '0.46rem 0.85rem',
+                                borderColor: 'rgba(16, 185, 129, 0.45)',
+                                color: 'var(--color-success)',
+                            }}
+                        >
+                            <Zap size={13} />
+                            Auto-Update (Don&apos;t Show Again)
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn--primary"
+                            onClick={() => applyUpdate({ enableAutoUpdate: false, silent: false })}
+                            disabled={updating}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '0.5rem 1rem' }}
+                        >
+                            <RefreshCw size={14} />
+                            {updating ? 'Updating...' : 'Update Now'}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>,

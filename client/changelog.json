@@ -1,9 +1,7 @@
 {
-  "title": "What's New in TradeSphere",
+  "title": "Changes in This Update",
   "highlights": [
-    "Dedicated TradingView-style Charts Terminal in the sidebar with Watchlist, Active Trades, Research, Portfolio & Paper lists",
-    "Instant + Add to Watchlist picker right when searching or viewing any stock on Charts",
-    "Stocks can now belong to multiple Watchlists, with 1-click delete & Select bulk actions",
-    "Corporate-action (split & demerger) adjusted candles & 10-year daily chart scrollback"
+    "Added Auto-Update (Do Not Show Again) option to update silently without popup interruptions",
+    "Update popup now lists only the changes released in the current update"
   ]
 }
