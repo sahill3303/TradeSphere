@@ -25,7 +25,7 @@ export function UserAvatar({ user, avatarId = null, name = null, className = '' 
 /**
  * Interactive grid picker for selecting a profile avatar from client/src/assets/avatars/.
  */
-export function AvatarPicker({ value, onChange, userName = '', compact = false }) {
+export function AvatarPicker({ value, onChange, userName = '', compact = false, grid3x3 = false }) {
     const hasAvatars = PROFILE_AVATARS.length > 0;
     const initialChar = userName?.trim()?.[0]?.toUpperCase() || 'U';
     const isInitialSelected = !value || !resolveAvatarUrl(value);
@@ -34,8 +34,14 @@ export function AvatarPicker({ value, onChange, userName = '', compact = false }
         return null;
     }
 
+    const gridClass = [
+        'avatar-picker__grid',
+        compact ? 'avatar-picker__grid--compact' : '',
+        grid3x3 ? 'avatar-picker__grid--3x3' : '',
+    ].filter(Boolean).join(' ');
+
     return (
-        <div className={`avatar-picker ${compact ? 'avatar-picker--compact' : ''}`}>
+        <div className={`avatar-picker ${compact ? 'avatar-picker--compact' : ''} ${grid3x3 ? 'avatar-picker--split' : ''}`.trim()}>
             <div className="avatar-picker__label-row">
                 <span className="avatar-picker__title">
                     {compact ? 'Choose Profile Avatar (Optional)' : 'Choose Your Trader Avatar'}
@@ -53,7 +59,7 @@ export function AvatarPicker({ value, onChange, userName = '', compact = false }
                     <code>client/src/assets/avatars/</code> and they will automatically appear here.
                 </div>
             ) : (
-                <div className={`avatar-picker__grid ${compact ? 'avatar-picker__grid--compact' : ''}`}>
+                <div className={gridClass}>
                     {/* Initial letter fallback option */}
                     <button
                         type="button"

@@ -7,6 +7,7 @@ import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import api from '../../api/axios';
 import { AvatarPicker, UserAvatar } from '../../components/common/AvatarPicker';
+import { PROFILE_AVATARS } from '../../utils/profileAvatars';
 import './Profile.css';
 
 export default function Profile() {
@@ -86,31 +87,39 @@ export default function Profile() {
             </div>
 
             <form onSubmit={handleSubmit} className="profile-grid">
-                {/* Profile Avatar Picker Card */}
+                {/* Profile Avatar Picker Card — Zoomed spotlight on left, 3x3 scrollable grid on right */}
                 <Card className="profile-card profile-card--full">
-                    <div className="profile-avatar-banner">
-                        <div className="profile-avatar-preview">
-                            <UserAvatar
-                                user={user}
-                                avatarId={form.avatar}
-                                name={form.name || user?.name}
+                    <div className="profile-card__header" style={{ marginBottom: '0.25rem' }}>
+                        <Sparkles className="profile-icon text-gold" size={20} />
+                        <h3>Profile Avatar</h3>
+                    </div>
+                    <div className="profile-avatar-split">
+                        <div className="profile-avatar-spotlight">
+                            <div className="profile-avatar-preview profile-avatar-preview--zoomed">
+                                <UserAvatar
+                                    user={user}
+                                    avatarId={form.avatar}
+                                    name={form.name || user?.name}
+                                />
+                            </div>
+                            <div className="profile-avatar-spotlight__meta">
+                                <div className="profile-avatar-spotlight__name">
+                                    {PROFILE_AVATARS.find((a) => a.id === form.avatar)?.label || 'Initial Letter Badge'}
+                                </div>
+                                <p className="profile-hint" style={{ margin: 0, textAlign: 'center' }}>
+                                    Select any avatar from the 3×3 grid, then click Save Changes below.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="profile-avatar-picker-col">
+                            <AvatarPicker
+                                value={form.avatar}
+                                onChange={(avatarId) => setForm(prev => ({ ...prev, avatar: avatarId }))}
+                                userName={form.name || user?.name}
+                                grid3x3
                             />
                         </div>
-                        <div className="profile-avatar-summary">
-                            <h3 style={{ margin: '0 0 0.25rem 0', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                                <Sparkles className="profile-icon text-gold" size={18} />
-                                Profile Avatar
-                            </h3>
-                            <p className="profile-hint" style={{ margin: 0 }}>
-                                Pick your trading mascot avatar or keep your initial badge. Click Save Changes below to apply it across your workspace.
-                            </p>
-                        </div>
                     </div>
-                    <AvatarPicker
-                        value={form.avatar}
-                        onChange={(avatarId) => setForm(prev => ({ ...prev, avatar: avatarId }))}
-                        userName={form.name || user?.name}
-                    />
                 </Card>
 
                 {/* Basic Info */}

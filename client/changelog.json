@@ -1,7 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Fixed latest daily trading candle & daily close % calculation on stock charts to match live market close",
-    "Zoomed profile avatars in My Profile, Sign Up, and top Navbar so mascot icons fill circular badges cleanly"
+    "Updated My Profile avatar selector to show a zoomed-in spotlight preview on one side and a 3×3 scrollable avatar grid on the other"
   ]
 }
