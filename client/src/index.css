@@ -1118,37 +1118,37 @@ svg {
   gap: 0.75rem;
 }
 
-.avatar-picker__grid--3x3 {
+.avatar-picker__grid--4x4 {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.55rem;
-  max-height: 222px;
+  max-height: 280px;
   overflow-y: auto;
   padding: 0.2rem 0.45rem 0.2rem 0.15rem;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
 }
 
-.avatar-picker--split .avatar-picker__option {
-  padding: 0.4rem;
+.avatar-picker--4x4 .avatar-picker__option {
+  padding: 0.42rem;
   border-radius: 12px;
   justify-content: center;
 }
 
-.avatar-picker--split .avatar-picker__circle {
-  width: 58px;
-  height: 58px;
+.avatar-picker--4x4 .avatar-picker__circle {
+  width: 54px;
+  height: 54px;
 }
 
 @media (max-width: 480px) {
-  .avatar-picker__grid--3x3 {
-    gap: 0.45rem;
-    max-height: 195px;
+  .avatar-picker__grid--4x4 {
+    gap: 0.4rem;
+    max-height: 248px;
   }
 
-  .avatar-picker--split .avatar-picker__circle {
-    width: 50px;
-    height: 50px;
+  .avatar-picker--4x4 .avatar-picker__circle {
+    width: 46px;
+    height: 46px;
   }
 }
 

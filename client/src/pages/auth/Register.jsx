@@ -8,7 +8,6 @@ import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import AuthInfo from '../../components/auth/AuthInfo';
 import TS2Logo from '../../assets/TS2.png';
-import { AvatarPicker } from '../../components/common/AvatarPicker';
 
 const getStrengthDetails = (score) => {
     switch (score) {
@@ -42,7 +41,6 @@ export default function Register() {
     const navigate = useNavigate();
 
     const [form, setForm] = useState({ name: '', email: '', password: '' });
-    const [selectedAvatar, setSelectedAvatar] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -121,7 +119,6 @@ export default function Register() {
                 name: form.name.trim(),
                 email: form.email.trim(),
                 password: form.password,
-                ...(selectedAvatar ? { avatar: selectedAvatar } : {}),
             });
             // Auto-login immediately after registration
             const { data } = await api.post('/auth/login', {
@@ -230,12 +227,6 @@ export default function Register() {
                                 </div>
                             </div>
                         )}
-                        <AvatarPicker
-                            value={selectedAvatar}
-                            onChange={setSelectedAvatar}
-                            userName={form.name}
-                            compact
-                        />
                         <Button
                             type="submit"
                             variant="primary"

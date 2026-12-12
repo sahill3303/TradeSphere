@@ -86,14 +86,14 @@ export default function Profile() {
             </div>
 
             <form onSubmit={handleSubmit} className="profile-grid">
-                {/* Profile Avatar Picker Card — Compact spotlight on left, 3x3 icon-only scrollable grid on right */}
+                {/* Profile Avatar Picker Card — Selected spotlight on TOP, 4x4 scrollable grid below */}
                 <Card className="profile-card profile-card--full profile-card--avatar-compact">
                     <div className="profile-card__header profile-card__header--tight">
                         <Sparkles className="profile-icon text-gold" size={18} />
                         <h3>Profile Avatar</h3>
                     </div>
-                    <div className="profile-avatar-split">
-                        <div className="profile-avatar-spotlight">
+                    <div className="profile-avatar-stacked">
+                        <div className="profile-avatar-top-selected">
                             <div className="profile-avatar-preview profile-avatar-preview--zoomed">
                                 <UserAvatar
                                     user={user}
@@ -101,18 +101,19 @@ export default function Profile() {
                                     name={form.name || user?.name}
                                 />
                             </div>
-                            <div className="profile-avatar-spotlight__name">
-                                {PROFILE_AVATARS.find((a) => a.id === form.avatar)?.label || 'Initial Badge'}
+                            <div className="profile-avatar-top-selected__info">
+                                <span className="profile-avatar-top-selected__badge">Selected Avatar</span>
+                                <div className="profile-avatar-spotlight__name">
+                                    {PROFILE_AVATARS.find((a) => a.id === form.avatar)?.label || 'Initial Badge'}
+                                </div>
                             </div>
                         </div>
-                        <div className="profile-avatar-picker-col">
-                            <AvatarPicker
-                                value={form.avatar}
-                                onChange={(avatarId) => setForm(prev => ({ ...prev, avatar: avatarId }))}
-                                userName={form.name || user?.name}
-                                grid3x3
-                            />
-                        </div>
+                        <AvatarPicker
+                            value={form.avatar}
+                            onChange={(avatarId) => setForm(prev => ({ ...prev, avatar: avatarId }))}
+                            userName={form.name || user?.name}
+                            grid4x4
+                        />
                     </div>
                 </Card>
 

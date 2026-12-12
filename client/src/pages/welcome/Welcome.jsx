@@ -2,11 +2,11 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { Sun, Moon, Palette } from 'lucide-react';
+import { Sun, Moon, Palette, Sparkles } from 'lucide-react';
 import api from '../../api/axios';
 import TS2Logo from '../../assets/TS2.png';
-import { UserAvatar } from '../../components/common/AvatarPicker';
-import { resolveAvatarUrl } from '../../utils/profileAvatars';
+import { AvatarPicker, UserAvatar } from '../../components/common/AvatarPicker';
+import { PROFILE_AVATARS, resolveAvatarUrl } from '../../utils/profileAvatars';
 import './Welcome.css';
 
 const COLORS = [
@@ -23,6 +23,7 @@ export default function Welcome() {
 
     const [selectedTheme, setSelectedTheme] = useState(theme || 'dark');
     const [selectedColor, setSelectedColor] = useState('gold');
+    const [selectedAvatar, setSelectedAvatar] = useState(() => user?.preferences?.avatar || '');
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -55,6 +56,7 @@ export default function Welcome() {
             ...(user?.preferences || {}),
             theme: selectedTheme,
             accentColor: selectedColor,
+            avatar: selectedAvatar || null,
             sidebarFeatures: {
                 watchlist: true,
                 clients: true,
@@ -84,18 +86,18 @@ export default function Welcome() {
         <div className="welcome-page">
             <div className="welcome-card">
                 <div className="welcome-header">
-                    {resolveAvatarUrl(user?.preferences?.avatar) ? (
+                    {resolveAvatarUrl(selectedAvatar) ? (
                         <div style={{
-                            width: '92px',
-                            height: '92px',
+                            width: '96px',
+                            height: '96px',
                             margin: '0 auto 1rem auto',
                             borderRadius: '50%',
                             border: '3px solid var(--color-gold)',
                             overflow: 'hidden',
-                            boxShadow: '0 8px 28px rgba(212, 175, 55, 0.32)',
+                            boxShadow: '0 8px 28px rgba(212, 175, 55, 0.34)',
                             background: '#0b0e14',
                         }}>
-                            <UserAvatar user={user} />
+                            <UserAvatar user={user} avatarId={selectedAvatar} name={user?.name} />
                         </div>
                     ) : (
                         <div className="welcome-emoji" style={{
@@ -114,8 +116,21 @@ export default function Welcome() {
                         </div>
                     )}
                     <h1>Welcome to TradeSphere{user?.name ? `, ${user.name.split(' ')[0]}` : ''}!</h1>
-                    <p>Personalize your workspace look and jump straight into your dashboard.</p>
+                    <p>Personalize your avatar &amp; workspace look and jump straight into your dashboard.</p>
                 </div>
+
+                {PROFILE_AVATARS.length > 0 && (
+                    <section className="welcome-section">
+                        <h3><Sparkles size={18} style={{ verticalAlign: 'middle', marginRight: '8px', color: 'var(--color-gold)' }} /> Choose your profile avatar</h3>
+                        <p>Pick a trading avatar for your profile, or keep your initial badge.</p>
+                        <AvatarPicker
+                            value={selectedAvatar}
+                            onChange={setSelectedAvatar}
+                            userName={user?.name}
+                            grid4x4
+                        />
+                    </section>
+                )}
 
                 {/* Step 1: Theme Mode */}
                 <section className="welcome-section">
