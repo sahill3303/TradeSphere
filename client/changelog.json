@@ -1,6 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Redesigned Dashboard KPI cards with clean rounded glass surfaces and subtle ambient corner glow instead of the top accent line"
+    "Added preset trader profile avatar selection during Sign Up and inside My Profile",
+    "Top Navbar and account menu now display your chosen profile avatar"
   ]
 }

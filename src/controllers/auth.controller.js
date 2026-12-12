@@ -20,7 +20,7 @@ const DEFAULT_PREFERENCES = {
  */
 export const registerAdmin = async (req, res) => {
     try {
-        const { name, email, password } = req.body;
+        const { name, email, password, avatar } = req.body;
 
         if (!name || !email || !password) {
             return res.status(400).json({ message: 'All fields are required' });
@@ -50,10 +50,16 @@ export const registerAdmin = async (req, res) => {
         }
 
         const passwordHash = await bcrypt.hash(password, 10);
+        const safeAvatar = typeof avatar === 'string' && avatar.trim().length > 0 && avatar.trim().length <= 180
+            ? avatar.trim()
+            : null;
+        const initialPreferences = safeAvatar
+            ? { ...DEFAULT_PREFERENCES, avatar: safeAvatar }
+            : DEFAULT_PREFERENCES;
 
         const [result] = await db.query(
             'INSERT INTO admins (name, email, password_hash, preferences, subscription_expires_at, password_plain) VALUES (?, ?, ?, ?, NULL, NULL)',
-            [name, email, passwordHash, JSON.stringify(DEFAULT_PREFERENCES)]
+            [name, email, passwordHash, JSON.stringify(initialPreferences)]
         );
 
         const newAdminId = result.insertId;

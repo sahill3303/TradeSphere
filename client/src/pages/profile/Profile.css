@@ -16,6 +16,48 @@
     padding: 1.75rem;
 }
 
+.profile-card--full {
+    grid-column: 1 / -1;
+    gap: 1.25rem;
+}
+
+.profile-avatar-banner {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.profile-avatar-preview {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--color-gold), #9a7b1c);
+    color: #0b0e14;
+    font-weight: 800;
+    font-size: 1.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 2px solid var(--color-gold);
+    box-shadow: 0 6px 20px rgba(212, 175, 55, 0.28);
+}
+
+.profile-avatar-summary {
+    flex: 1;
+    min-width: 220px;
+}
+
+.profile-avatar-summary h3 {
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
 .profile-card__header {
     display: flex;
     align-items: center;

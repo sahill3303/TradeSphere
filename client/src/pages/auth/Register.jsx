@@ -8,6 +8,7 @@ import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import AuthInfo from '../../components/auth/AuthInfo';
 import TS2Logo from '../../assets/TS2.png';
+import { AvatarPicker } from '../../components/common/AvatarPicker';
 
 const getStrengthDetails = (score) => {
     switch (score) {
@@ -25,7 +26,7 @@ export default function Register() {
 
     useEffect(() => {
         setTheme('dark');
-        
+
         let meta = document.querySelector('meta[name="robots"]');
         if (!meta) {
             meta = document.createElement('meta');
@@ -41,6 +42,7 @@ export default function Register() {
     const navigate = useNavigate();
 
     const [form, setForm] = useState({ name: '', email: '', password: '' });
+    const [selectedAvatar, setSelectedAvatar] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -118,7 +120,8 @@ export default function Register() {
             await api.post('/auth/register', {
                 name: form.name.trim(),
                 email: form.email.trim(),
-                password: form.password
+                password: form.password,
+                ...(selectedAvatar ? { avatar: selectedAvatar } : {}),
             });
             // Auto-login immediately after registration
             const { data } = await api.post('/auth/login', {
@@ -146,10 +149,10 @@ export default function Register() {
                 <div className="auth-card">
                     <Link to="/" style={{ textDecoration: 'none', color: 'inherit', display: 'block', width: 'fit-content' }}>
                         <div className="auth-card__logo" style={{ cursor: 'pointer' }}>
-                        <div className="auth-card__logo-mark">
-                            <img src={TS2Logo} alt="TradeSphere Logo" />                        </div>
-                        <span className="auth-card__logo-text">Trade<span className="text-gold">Sphere</span></span>
-                    </div>
+                            <div className="auth-card__logo-mark">
+                                <img src={TS2Logo} alt="TradeSphere Logo" />                        </div>
+                            <span className="auth-card__logo-text">Trade<span className="text-gold">Sphere</span></span>
+                        </div>
                     </Link>
 
                     <h2 className="auth-card__title">Create free account</h2>
@@ -205,7 +208,7 @@ export default function Register() {
                                         transition: 'width 0.3s ease, background-color 0.3s ease'
                                     }} />
                                 </div>
-                                
+
                                 {/* Checklist */}
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', color: 'var(--color-text-muted)', paddingLeft: '0.2rem' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: passwordChecks.length ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
@@ -227,6 +230,12 @@ export default function Register() {
                                 </div>
                             </div>
                         )}
+                        <AvatarPicker
+                            value={selectedAvatar}
+                            onChange={setSelectedAvatar}
+                            userName={form.name}
+                            compact
+                        />
                         <Button
                             type="submit"
                             variant="primary"

@@ -8,6 +8,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import TS2Logo from '../../assets/TS2.png';
+import { UserAvatar } from '../common/AvatarPicker';
 
 const PAGE_CONFIG = {
     '/dashboard': { title: 'Dashboard', section: 'Market' },
@@ -204,7 +205,7 @@ export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, is
                         title="User account menu"
                     >
                         <div className="navbar__user-avatar">
-                            {user?.name?.[0]?.toUpperCase() ?? 'U'}
+                            <UserAvatar user={user} />
                         </div>
                         <div className="navbar__user-info hide-mobile">
                             <span className="navbar__user-name">
@@ -222,7 +223,7 @@ export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, is
                         <div className="navbar__dropdown">
                             <div className="navbar__dropdown-header">
                                 <div className="navbar__dropdown-avatar">
-                                    {user?.name?.[0]?.toUpperCase() ?? 'U'}
+                                    <UserAvatar user={user} />
                                 </div>
                                 <div className="navbar__dropdown-user-details">
                                     <div className="navbar__dropdown-name">{user?.name ?? 'User'}</div>

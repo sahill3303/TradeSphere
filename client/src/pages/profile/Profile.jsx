@@ -6,6 +6,7 @@ import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import api from '../../api/axios';
+import { AvatarPicker, UserAvatar } from '../../components/common/AvatarPicker';
 import './Profile.css';
 
 export default function Profile() {
@@ -16,7 +17,8 @@ export default function Profile() {
         name: '',
         email: '',
         goals: '',
-        bio: ''
+        bio: '',
+        avatar: ''
     });
 
     const [loading, setLoading] = useState(false);
@@ -29,7 +31,8 @@ export default function Profile() {
                 name: user.name || '',
                 email: user.email || '',
                 goals: user.preferences?.goals || '',
-                bio: user.preferences?.bio || ''
+                bio: user.preferences?.bio || '',
+                avatar: user.preferences?.avatar || ''
             });
         }
     }, [user]);
@@ -46,11 +49,12 @@ export default function Profile() {
         setSuccess('');
 
         try {
-            // Keep existing preferences, just merge goals and bio
+            // Keep existing preferences, just merge goals, bio, and avatar
             const updatedPreferences = {
                 ...(user.preferences || {}),
                 goals: form.goals,
-                bio: form.bio
+                bio: form.bio,
+                avatar: form.avatar || null
             };
 
             await api.put('/auth/profile', {
@@ -82,6 +86,33 @@ export default function Profile() {
             </div>
 
             <form onSubmit={handleSubmit} className="profile-grid">
+                {/* Profile Avatar Picker Card */}
+                <Card className="profile-card profile-card--full">
+                    <div className="profile-avatar-banner">
+                        <div className="profile-avatar-preview">
+                            <UserAvatar
+                                user={user}
+                                avatarId={form.avatar}
+                                name={form.name || user?.name}
+                            />
+                        </div>
+                        <div className="profile-avatar-summary">
+                            <h3 style={{ margin: '0 0 0.25rem 0', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <Sparkles className="profile-icon text-gold" size={18} />
+                                Profile Avatar
+                            </h3>
+                            <p className="profile-hint" style={{ margin: 0 }}>
+                                Pick your trading mascot avatar or keep your initial badge. Click Save Changes below to apply it across your workspace.
+                            </p>
+                        </div>
+                    </div>
+                    <AvatarPicker
+                        value={form.avatar}
+                        onChange={(avatarId) => setForm(prev => ({ ...prev, avatar: avatarId }))}
+                        userName={form.name || user?.name}
+                    />
+                </Card>
+
                 {/* Basic Info */}
                 <Card className="profile-card">
                     <div className="profile-card__header">
