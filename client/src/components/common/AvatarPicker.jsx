@@ -14,14 +14,7 @@ export function UserAvatar({ user, avatarId = null, name = null, className = '' 
             <img
                 src={avatarUrl}
                 alt={displayName || 'Trader Avatar'}
-                className={className}
-                style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    borderRadius: '50%',
-                    display: 'block',
-                }}
+                className={`ts-avatar-img ${className}`.trim()}
             />
         );
     }

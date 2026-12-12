@@ -222,7 +222,7 @@ async function fetchFromYahooFinance(sym) {
             if (!meta) continue;
 
             const price = meta.regularMarketPrice;
-            const prevClose = meta.chartPreviousClose || meta.previousClose || price;
+            const prevClose = meta.regularMarketPreviousClose ?? meta.previousClose ?? meta.chartPreviousClose ?? price;
 
             if (typeof price === 'number' && !isNaN(price) && price > 0) {
                 const change = parseFloat((price - prevClose).toFixed(2));
@@ -708,24 +708,47 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
 
             const seenTimes = new Set();
             let candles = [];
+            const toIstDateKey = (t) => (typeof t === 'number'
+                ? new Date((t + 19800) * 1000).toISOString().slice(0, 10)
+                : String(t));
+            const regDateKey = !cfg.intraday && meta.regularMarketTime
+                ? toIstDateKey(Number(meta.regularMarketTime))
+                : null;
 
             for (let i = 0; i < timestamps.length; i++) {
                 const ts = timestamps[i];
-                const c = close[i];
-                if (ts == null || c == null || isNaN(c)) continue;
-
-                const o = open[i] != null && !isNaN(open[i]) ? open[i] : c;
-                const h = high[i] != null && !isNaN(high[i]) ? high[i] : Math.max(o, c);
-                const l = low[i] != null && !isNaN(low[i]) ? low[i] : Math.min(o, c);
-                const v = volume[i] != null && !isNaN(volume[i]) ? volume[i] : 0;
-
-                // Lightweight Charts requires strictly ascending unique time keys
+                const isLastBar = !cfg.intraday && i === timestamps.length - 1;
                 let timeKey;
                 if (cfg.intraday) {
                     timeKey = Number(ts);
                 } else {
-                    const istDate = new Date((Number(ts) + 19800) * 1000);
-                    timeKey = istDate.toISOString().slice(0, 10);
+                    timeKey = toIstDateKey(Number(ts));
+                }
+
+                // Yahoo often returns close[last] = null on the latest trading day while providing live OHLCV in meta
+                const isLiveMarketBar = isLastBar && meta.regularMarketPrice != null && !isNaN(meta.regularMarketPrice)
+                    && (!regDateKey || timeKey === regDateKey);
+                let c = close[i];
+                if ((c == null || isNaN(c)) && isLiveMarketBar) {
+                    c = Number(meta.regularMarketPrice);
+                }
+                if (ts == null || c == null || isNaN(c)) continue;
+
+                let o = open[i] != null && !isNaN(open[i]) ? open[i] : (isLiveMarketBar && meta.regularMarketOpen != null ? meta.regularMarketOpen : c);
+                let h = high[i] != null && !isNaN(high[i]) ? high[i] : Math.max(o, c);
+                let l = low[i] != null && !isNaN(low[i]) ? low[i] : Math.min(o, c);
+                let v = volume[i] != null && !isNaN(volume[i]) ? volume[i] : 0;
+
+                if (isLiveMarketBar) {
+                    if (meta.regularMarketDayHigh != null && !isNaN(meta.regularMarketDayHigh)) {
+                        h = Math.max(h, meta.regularMarketDayHigh, o, c);
+                    }
+                    if (meta.regularMarketDayLow != null && !isNaN(meta.regularMarketDayLow)) {
+                        l = Math.min(l, meta.regularMarketDayLow, o, c);
+                    }
+                    if (!v && meta.regularMarketVolume != null && !isNaN(meta.regularMarketVolume)) {
+                        v = meta.regularMarketVolume;
+                    }
                 }
 
                 if (seenTimes.has(timeKey)) continue;
@@ -742,6 +765,53 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
             }
 
             if (candles.length === 0) continue;
+
+            // If Yahoo's daily history omits today's bar altogether while meta has today's session data, append it
+            if (!cfg.intraday && rangeKey === '1D' && regDateKey && meta.regularMarketPrice != null && !isNaN(meta.regularMarketPrice)) {
+                const latestBar = candles[candles.length - 1];
+                if (regDateKey > latestBar.time) {
+                    const liveC = Number(Number(meta.regularMarketPrice).toFixed(2));
+                    const liveO = Number((meta.regularMarketOpen ?? liveC).toFixed(2));
+                    const liveH = Number(Math.max(liveO, liveC, meta.regularMarketDayHigh ?? liveC).toFixed(2));
+                    const liveL = Number(Math.min(liveO, liveC, meta.regularMarketDayLow ?? liveC).toFixed(2));
+                    candles.push({
+                        time: regDateKey,
+                        open: liveO,
+                        high: liveH,
+                        low: liveL,
+                        close: liveC,
+                        volume: Math.round(meta.regularMarketVolume || 0),
+                    });
+                }
+            }
+
+            // Merge split trailing weekly/monthly bar emitted by Yahoo for the current incomplete period
+            if ((rangeKey === '1W' || rangeKey === '1M') && candles.length >= 2) {
+                const prevBar = candles[candles.length - 2];
+                const tailBar = candles[candles.length - 1];
+                const samePeriod = rangeKey === '1M'
+                    ? String(prevBar.time).slice(0, 7) === String(tailBar.time).slice(0, 7)
+                    : (() => {
+                        const getMondayKey = (iso) => {
+                            const d = new Date(`${iso}T00:00:00Z`);
+                            const offset = (d.getUTCDay() + 6) % 7;
+                            d.setUTCDate(d.getUTCDate() - offset);
+                            return d.toISOString().slice(0, 10);
+                        };
+                        return getMondayKey(prevBar.time) === getMondayKey(tailBar.time);
+                    })();
+                if (samePeriod) {
+                    candles[candles.length - 2] = {
+                        time: prevBar.time,
+                        open: prevBar.open,
+                        high: Number(Math.max(prevBar.high, tailBar.high).toFixed(2)),
+                        low: Number(Math.min(prevBar.low, tailBar.low).toFixed(2)),
+                        close: tailBar.close,
+                        volume: (prevBar.volume || 0) + (tailBar.volume || 0),
+                    };
+                    candles.pop();
+                }
+            }
 
             // Align historical candles with split/demerger corporate actions cleanly
             const screenerPoints = await screenerPromise;
@@ -767,10 +837,6 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
             const periodChangePct = basePrice > 0 ? Number(((periodChange / basePrice) * 100).toFixed(2)) : 0;
 
             // Compute accurate current trading day stats (CMP, Day H/L, Day Change vs yesterday's close)
-            const toIstDateKey = (t) => (typeof t === 'number'
-                ? new Date((t + 19800) * 1000).toISOString().slice(0, 10)
-                : String(t));
-
             let dayHigh = meta.regularMarketDayHigh != null && !isNaN(meta.regularMarketDayHigh)
                 ? Number(meta.regularMarketDayHigh.toFixed(2))
                 : null;

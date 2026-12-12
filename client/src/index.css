@@ -1109,7 +1109,7 @@ svg {
 
 .avatar-picker__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
   gap: 0.75rem;
 }
 
@@ -1163,8 +1163,8 @@ svg {
 }
 
 .avatar-picker__circle {
-  width: 56px;
-  height: 56px;
+  width: 66px;
+  height: 66px;
   border-radius: 50%;
   overflow: hidden;
   display: flex;
@@ -1176,8 +1176,8 @@ svg {
 }
 
 .avatar-picker--compact .avatar-picker__circle {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
 }
 
 .avatar-picker__option:hover .avatar-picker__circle {
@@ -1189,11 +1189,19 @@ svg {
   box-shadow: 0 0 12px rgba(212, 175, 55, 0.38);
 }
 
+.ts-avatar-img,
 .avatar-picker__circle img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  border-radius: 50%;
+  transform: scale(1.18);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.avatar-picker__option:hover .avatar-picker__circle img {
+  transform: scale(1.24);
 }
 
 .avatar-picker__circle--initial {

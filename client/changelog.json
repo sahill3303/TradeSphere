@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added preset trader profile avatar selection during Sign Up and inside My Profile",
-    "Top Navbar and account menu now display your chosen profile avatar"
+    "Fixed latest daily trading candle & daily close % calculation on stock charts to match live market close",
+    "Zoomed profile avatars in My Profile, Sign Up, and top Navbar so mascot icons fill circular badges cleanly"
   ]
 }
