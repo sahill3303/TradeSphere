@@ -10,6 +10,14 @@ import DailyNews from '../../components/dashboard/DailyNews';
 import Profitability from '../../components/dashboard/Profitability';
 import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../context/AuthContext';
+import {
+    getDashboardCache,
+    setDashboardCache,
+    hasDashboardBootSynced,
+    markDashboardBootSynced,
+    resolveDashboardUserKey,
+    isSamePayload,
+} from '../../utils/dashboardCache';
 import { KpiSkeleton, ChartSkeleton, TableSkeleton } from '../../components/common/Skeleton';
 import StockLogo from '../../components/common/StockLogo';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
@@ -71,17 +79,23 @@ export default function Dashboard() {
     const { optionalFeatures } = usePreferences();
     const { user } = useAuth();
     const navigate = useNavigate();
+    const userKey = resolveDashboardUserKey(user);
+    const initialCache = getDashboardCache(userKey);
 
-    const [summary, setSummary] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [summary, setSummary] = useState(() => initialCache?.summary ?? null);
+    const [loading, setLoading] = useState(() => !initialCache?.summary);
     const [error, setError] = useState(null);
 
-    const [recentTrades, setRecentTrades] = useState([]);
-    const [tradesLoading, setTradesLoading] = useState(true);
+    const [recentTrades, setRecentTrades] = useState(() =>
+        Array.isArray(initialCache?.recentTrades) ? initialCache.recentTrades : []
+    );
+    const [tradesLoading, setTradesLoading] = useState(() => !Array.isArray(initialCache?.recentTrades));
     const [tradesError, setTradesError] = useState(null);
 
-    const [monthlyPerformance, setMonthlyPerformance] = useState([]);
-    const [monthlyLoading, setMonthlyLoading] = useState(true);
+    const [monthlyPerformance, setMonthlyPerformance] = useState(() =>
+        Array.isArray(initialCache?.monthlyPerformance) ? initialCache.monthlyPerformance : []
+    );
+    const [monthlyLoading, setMonthlyLoading] = useState(() => !Array.isArray(initialCache?.monthlyPerformance));
     const [monthlyError, setMonthlyError] = useState(null);
     const [hoveredMonth, setHoveredMonth] = useState(null);
     const [perfChartMode, setPerfChartMode] = useState('bars'); // 'bars' | 'equity'
@@ -99,21 +113,80 @@ export default function Dashboard() {
         sessionStorage.removeItem('justLoggedIn');
         sessionStorage.removeItem('ts_welcome_open');
 
-        api.get('/dashboard/summary')
-            .then(res => setSummary(res.data))
-            .catch(() => setError('Failed to load summary.'))
-            .finally(() => setLoading(false));
+        if (!userKey) return;
 
-        api.get('/dashboard/recent-trades')
-            .then(res => setRecentTrades(res.data))
-            .catch(() => setTradesError('Failed to load recent trades.'))
-            .finally(() => setTradesLoading(false));
+        const cached = getDashboardCache(userKey);
+        const hasCachedSummary = Boolean(cached?.summary);
+        const hasCachedTrades = Array.isArray(cached?.recentTrades);
+        const hasCachedMonthly = Array.isArray(cached?.monthlyPerformance);
+        const isComplete = hasCachedSummary && hasCachedTrades && hasCachedMonthly;
 
-        api.get('/dashboard/monthly-performance')
-            .then(res => setMonthlyPerformance(res.data))
-            .catch(() => setMonthlyError('Failed to load monthly performance.'))
-            .finally(() => setMonthlyLoading(false));
-    }, []);
+        const shouldFetch =
+            !isComplete ||
+            Boolean(cached?.dirtyDashboard) ||
+            !hasDashboardBootSynced(userKey, 'dashboard');
+
+        if (!shouldFetch) {
+            return;
+        }
+
+        let cancelled = false;
+
+        Promise.allSettled([
+            api.get('/dashboard/summary'),
+            api.get('/dashboard/recent-trades'),
+            api.get('/dashboard/monthly-performance'),
+        ]).then(([sumRes, tradesRes, monthlyRes]) => {
+            if (cancelled) return;
+            const cachePatch = {};
+            let allOk = true;
+
+            if (sumRes.status === 'fulfilled') {
+                const nextSummary = sumRes.value.data;
+                setSummary((prev) => (isSamePayload(prev, nextSummary) ? prev : nextSummary));
+                setError(null);
+                cachePatch.summary = nextSummary;
+            } else {
+                allOk = false;
+                if (!hasCachedSummary) setError('Failed to load summary.');
+            }
+            setLoading(false);
+
+            if (tradesRes.status === 'fulfilled') {
+                const nextTrades = tradesRes.value.data;
+                setRecentTrades((prev) => (isSamePayload(prev, nextTrades) ? prev : nextTrades));
+                setTradesError(null);
+                cachePatch.recentTrades = nextTrades;
+            } else {
+                allOk = false;
+                if (!hasCachedTrades) setTradesError('Failed to load recent trades.');
+            }
+            setTradesLoading(false);
+
+            if (monthlyRes.status === 'fulfilled') {
+                const nextMonthly = monthlyRes.value.data;
+                setMonthlyPerformance((prev) => (isSamePayload(prev, nextMonthly) ? prev : nextMonthly));
+                setMonthlyError(null);
+                cachePatch.monthlyPerformance = nextMonthly;
+            } else {
+                allOk = false;
+                if (!hasCachedMonthly) setMonthlyError('Failed to load monthly performance.');
+            }
+            setMonthlyLoading(false);
+
+            if (allOk) {
+                cachePatch.dirtyDashboard = false;
+                markDashboardBootSynced(userKey, 'dashboard');
+            }
+            if (Object.keys(cachePatch).length > 0) {
+                setDashboardCache(userKey, cachePatch);
+            }
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [userKey]);
 
     const SUMMARY_CARDS = summary ? [
         { label: 'Accounts', value: summary.totalClients },

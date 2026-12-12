@@ -2,6 +2,15 @@ import { useState, useEffect } from 'react';
 import { Zap, Clock, Calendar, Sparkles, AlertCircle, Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
+import { useAuth } from '../../context/AuthContext';
+import {
+  getDashboardCache,
+  setDashboardCache,
+  hasDashboardBootSynced,
+  markDashboardBootSynced,
+  resolveDashboardUserKey,
+  isSamePayload,
+} from '../../utils/dashboardCache';
 
 // ─────────────────────────────────────────────────────────────
 //  DailyNews — upgraded to use the Market Intelligence Engine
@@ -177,23 +186,66 @@ function LegacyCard({ item, idx }) {
 // ── Main Component ────────────────────────────────────────────
 export default function DailyNews() {
   const navigate = useNavigate();
-  const [items,    setItems]    = useState([]);
-  const [isIntel,  setIsIntel]  = useState(false);
-  const [loading,  setLoading]  = useState(true);
+  const { user } = useAuth();
+  const userKey = resolveDashboardUserKey(user);
+  const initialNews = getDashboardCache(userKey)?.newsData || null;
+
+  const [items,    setItems]    = useState(() => initialNews?.items ?? []);
+  const [isIntel,  setIsIntel]  = useState(() => Boolean(initialNews?.isIntel));
+  const [loading,  setLoading]  = useState(() => !initialNews);
   const [error,    setError]    = useState(false);
-  const [openSymbols, setOpenSymbols] = useState([]);
-  const [paperSymbols, setPaperSymbols] = useState([]);
-  const [watchlistSymbols, setWatchlistSymbols] = useState([]);
+  const [openSymbols, setOpenSymbols] = useState(() => initialNews?.openSymbols ?? []);
+  const [paperSymbols, setPaperSymbols] = useState(() => initialNews?.paperSymbols ?? []);
+  const [watchlistSymbols, setWatchlistSymbols] = useState(() => initialNews?.watchlistSymbols ?? []);
 
   const hasPersonalized = openSymbols.length > 0 || paperSymbols.length > 0 || watchlistSymbols.length > 0;
 
   useEffect(() => {
+    if (!userKey) return;
+
+    const cached = getDashboardCache(userKey);
+    const cachedNews = cached?.newsData;
+
+    const shouldFetch =
+      !cachedNews ||
+      Boolean(cached?.dirtyNews) ||
+      !hasDashboardBootSynced(userKey, 'news');
+
+    if (!shouldFetch) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const fetchLegacy = (tArr = [], pArr = [], wArr = []) =>
+      api.get('/news')
+        .then(res => {
+          if (cancelled) return;
+          if (res.data.success && res.data.data?.articles?.length > 0) {
+            const nextItems = res.data.data.articles;
+            setItems((prev) => (isSamePayload(prev, nextItems) ? prev : nextItems));
+            setIsIntel(false);
+            setError(false);
+            setDashboardCache(userKey, {
+              dirtyNews: false,
+              newsData: { items: nextItems, isIntel: false, openSymbols: tArr, paperSymbols: pArr, watchlistSymbols: wArr },
+            });
+            markDashboardBootSynced(userKey, 'news');
+          }
+        })
+        .catch(() => {
+          if (!cancelled && !getDashboardCache(userKey)?.newsData) setError(true);
+        });
+
+    let latestSymbols = { tArr: [], pArr: [], wArr: [] };
+
     // 1. Fetch all user interests to prioritize their news
     Promise.allSettled([
       api.get('/trades?status=OPEN'),
       api.get('/paper-trades'),
       api.get('/watchlist')
     ]).then(([tradesRes, paperRes, watchRes]) => {
+      if (cancelled) return null;
       const extractSymbols = (arr) => {
         return [...new Set(arr.map(t => {
           const parts = (t.stock_name || t.symbol || '').split(':');
@@ -205,47 +257,58 @@ export default function DailyNews() {
       if (tradesRes.status === 'fulfilled') {
         const trades = tradesRes.value.data?.trades || [];
         tArr = extractSymbols(trades.filter(t => t.status === 'OPEN'));
-        setOpenSymbols(tArr);
+        setOpenSymbols((prev) => (isSamePayload(prev, tArr) ? prev : tArr));
       }
       if (paperRes.status === 'fulfilled') {
         const pTrades = paperRes.value.data?.data || [];
         pArr = extractSymbols(pTrades);
-        setPaperSymbols(pArr);
+        setPaperSymbols((prev) => (isSamePayload(prev, pArr) ? prev : pArr));
       }
       if (watchRes.status === 'fulfilled') {
         const wItems = watchRes.value.data?.data || [];
         wArr = extractSymbols(wItems);
-        setWatchlistSymbols(wArr);
+        setWatchlistSymbols((prev) => (isSamePayload(prev, wArr) ? prev : wArr));
       }
 
+      latestSymbols = { tArr, pArr, wArr };
       const allSymbols = [...new Set([...tArr, ...pArr, ...wArr])].join(',');
-      
+
       let url = '/intelligence/feed?limit=5&min_score=40';
       if (allSymbols) url += `&prioritize_symbols=${encodeURIComponent(allSymbols)}`;
 
       return api.get(url);
     })
-      .then(res => {
+      .then((res) => {
+        if (cancelled || !res) return;
+        const { tArr, pArr, wArr } = latestSymbols;
         if (res.data.success && res.data.data?.length > 0) {
-          setItems(res.data.data);
+          const nextItems = res.data.data;
+          setItems((prev) => (isSamePayload(prev, nextItems) ? prev : nextItems));
           setIsIntel(true);
+          setError(false);
+          setDashboardCache(userKey, {
+            dirtyNews: false,
+            newsData: { items: nextItems, isIntel: true, openSymbols: tArr, paperSymbols: pArr, watchlistSymbols: wArr },
+          });
+          markDashboardBootSynced(userKey, 'news');
         } else {
-          return fetchLegacy();
+          return fetchLegacy(tArr, pArr, wArr);
         }
       })
-      .catch(() => fetchLegacy())
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => {
+        if (!cancelled) {
+          const { tArr, pArr, wArr } = latestSymbols;
+          return fetchLegacy(tArr, pArr, wArr);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-  const fetchLegacy = () =>
-    api.get('/news')
-      .then(res => {
-        if (res.data.success && res.data.data?.articles?.length > 0) {
-          setItems(res.data.data.articles);
-          setIsIntel(false);
-        }
-      })
-      .catch(() => setError(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [userKey]);
 
   if (loading) {
     return (

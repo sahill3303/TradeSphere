@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axios';
 import { clearLegacyRecentResearch } from '../utils/recentResearch';
+import { clearDashboardCache } from '../utils/dashboardCache';
 
 const AuthContext = createContext(null);
 
@@ -212,6 +213,7 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('token');
         localStorage.removeItem(AVATAR_CACHE_KEY);
         clearLegacyRecentResearch();
+        clearDashboardCache();
         localStorage.removeItem('sidebarFeatures');
         localStorage.removeItem('accentColor');
         localStorage.removeItem('theme');

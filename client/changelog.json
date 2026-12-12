@@ -1,6 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Logged-out devices now receive a clear 'You've Been Logged Out' warning when signed out from all other devices"
+    "Dashboard stats and market feed now load instantly from cache and only refresh when your portfolio, trades, accounts, or watchlist change"
   ]
 }

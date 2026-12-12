@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearDashboardCache, markDashboardDirty } from '../utils/dashboardCache';
 
 const rawBaseURL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -22,9 +23,24 @@ api.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
-// Response interceptor — handle 401 globally
+// Response interceptor — track stat-mutating requests & handle 401 globally
 api.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        const method = response?.config?.method?.toLowerCase();
+        if (method && ['post', 'put', 'patch', 'delete'].includes(method)) {
+            const url = String(response?.config?.url || '');
+            const affectsDashboard = url.startsWith('/trades') || url.startsWith('/clients');
+            const affectsNews =
+                affectsDashboard ||
+                url.startsWith('/paper-trades') ||
+                url.startsWith('/watchlist') ||
+                url.startsWith('/intelligence/pipeline');
+            if (affectsDashboard || affectsNews) {
+                markDashboardDirty({ dashboard: affectsDashboard, news: affectsNews });
+            }
+        }
+        return response;
+    },
     (error) => {
         if (error.response?.status === 401) {
             if (error.config?.url !== '/auth/login') {
@@ -33,6 +49,7 @@ api.interceptors.response.use(
                 localStorage.removeItem('token');
                 localStorage.removeItem('user');
                 localStorage.removeItem('ts_user_avatar');
+                clearDashboardCache();
 
                 if (code === 'SESSION_REVOKED') {
                     const notice = serverMsg || "You've been logged out because another device signed out of all other sessions.";
