@@ -1,6 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Updated My Profile avatar selector to show a zoomed-in spotlight preview on one side and a 3×3 scrollable avatar grid on the other"
+    "Saving My Profile now redirects automatically to Dashboard, with a compact label-free 3×3 avatar grid (~50% less space)",
+    "Enlarged profile avatars in the top-right account popup, Sign Up picker, and onboarding welcome screen"
   ]
 }

@@ -25,7 +25,7 @@ export function UserAvatar({ user, avatarId = null, name = null, className = '' 
 /**
  * Interactive grid picker for selecting a profile avatar from client/src/assets/avatars/.
  */
-export function AvatarPicker({ value, onChange, userName = '', compact = false, grid3x3 = false }) {
+export function AvatarPicker({ value, onChange, userName = '', compact = false, grid3x3 = false, showLabels = !compact && !grid3x3 }) {
     const hasAvatars = PROFILE_AVATARS.length > 0;
     const initialChar = userName?.trim()?.[0]?.toUpperCase() || 'U';
     const isInitialSelected = !value || !resolveAvatarUrl(value);
@@ -71,7 +71,7 @@ export function AvatarPicker({ value, onChange, userName = '', compact = false, 
                         <span className="avatar-picker__circle avatar-picker__circle--initial">
                             {initialChar}
                         </span>
-                        {!compact && <span className="avatar-picker__name">Initial</span>}
+                        {showLabels && <span className="avatar-picker__name">Initial</span>}
                         {isInitialSelected && (
                             <span className="avatar-picker__check" aria-hidden="true">
                                 <Check size={10} strokeWidth={3} />
@@ -93,7 +93,7 @@ export function AvatarPicker({ value, onChange, userName = '', compact = false, 
                                 <span className="avatar-picker__circle">
                                     <img src={item.url} alt={item.label} loading="lazy" />
                                 </span>
-                                {!compact && <span className="avatar-picker__name">{item.label}</span>}
+                                {showLabels && <span className="avatar-picker__name">{item.label}</span>}
                                 {selected && (
                                     <span className="avatar-picker__check" aria-hidden="true">
                                         <Check size={10} strokeWidth={3} />

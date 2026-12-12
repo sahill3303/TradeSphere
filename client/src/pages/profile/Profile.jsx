@@ -65,8 +65,7 @@ export default function Profile() {
 
             updateUserProfile(form.name, updatedPreferences);
             setSuccess('Profile updated successfully!');
-            
-            setTimeout(() => setSuccess(''), 3000);
+            navigate('/dashboard', { replace: true });
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to update profile');
         } finally {
@@ -87,10 +86,10 @@ export default function Profile() {
             </div>
 
             <form onSubmit={handleSubmit} className="profile-grid">
-                {/* Profile Avatar Picker Card — Zoomed spotlight on left, 3x3 scrollable grid on right */}
-                <Card className="profile-card profile-card--full">
-                    <div className="profile-card__header" style={{ marginBottom: '0.25rem' }}>
-                        <Sparkles className="profile-icon text-gold" size={20} />
+                {/* Profile Avatar Picker Card — Compact spotlight on left, 3x3 icon-only scrollable grid on right */}
+                <Card className="profile-card profile-card--full profile-card--avatar-compact">
+                    <div className="profile-card__header profile-card__header--tight">
+                        <Sparkles className="profile-icon text-gold" size={18} />
                         <h3>Profile Avatar</h3>
                     </div>
                     <div className="profile-avatar-split">
@@ -102,13 +101,8 @@ export default function Profile() {
                                     name={form.name || user?.name}
                                 />
                             </div>
-                            <div className="profile-avatar-spotlight__meta">
-                                <div className="profile-avatar-spotlight__name">
-                                    {PROFILE_AVATARS.find((a) => a.id === form.avatar)?.label || 'Initial Letter Badge'}
-                                </div>
-                                <p className="profile-hint" style={{ margin: 0, textAlign: 'center' }}>
-                                    Select any avatar from the 3×3 grid, then click Save Changes below.
-                                </p>
+                            <div className="profile-avatar-spotlight__name">
+                                {PROFILE_AVATARS.find((a) => a.id === form.avatar)?.label || 'Initial Badge'}
                             </div>
                         </div>
                         <div className="profile-avatar-picker-col">

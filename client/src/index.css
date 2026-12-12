@@ -972,19 +972,20 @@ svg {
 }
 
 .navbar__user-avatar {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--color-gold), #9a7b1c);
   color: #000;
   font-weight: 800;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   flex-shrink: 0;
-  box-shadow: 0 0 6px rgba(212, 175, 55, 0.3);
+  border: 1.5px solid rgba(212, 175, 55, 0.55);
+  box-shadow: 0 0 8px rgba(212, 175, 55, 0.3);
 }
 
 .navbar__user-info {
@@ -1027,34 +1028,38 @@ svg {
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), var(--shadow-md);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  min-width: 230px;
+  min-width: 260px;
   z-index: 1000;
-  padding: 0.5rem;
+  padding: 0.6rem;
   animation: dropdownFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .navbar__dropdown-header {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.65rem 0.75rem;
+  text-align: center;
+  gap: 0.55rem;
+  padding: 0.85rem 0.75rem 0.9rem;
   border-bottom: 1px solid var(--color-border);
   margin-bottom: 0.35rem;
 }
 
 .navbar__dropdown-avatar {
-  width: 38px;
-  height: 38px;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--color-gold), #9a7b1c);
   color: #000;
   font-weight: 800;
-  font-size: 0.95rem;
+  font-size: 1.6rem;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   flex-shrink: 0;
+  border: 2px solid var(--color-gold);
+  box-shadow: 0 6px 20px rgba(212, 175, 55, 0.3);
 }
 
 /* ── Profile Avatar Picker ── */
@@ -1116,38 +1121,44 @@ svg {
 .avatar-picker__grid--3x3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
-  max-height: 368px;
+  gap: 0.55rem;
+  max-height: 222px;
   overflow-y: auto;
-  padding: 0.25rem 0.45rem 0.25rem 0.15rem;
+  padding: 0.2rem 0.45rem 0.2rem 0.15rem;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
 }
 
+.avatar-picker--split .avatar-picker__option {
+  padding: 0.4rem;
+  border-radius: 12px;
+  justify-content: center;
+}
+
 .avatar-picker--split .avatar-picker__circle {
-  width: 68px;
-  height: 68px;
+  width: 58px;
+  height: 58px;
 }
 
 @media (max-width: 480px) {
   .avatar-picker__grid--3x3 {
-    gap: 0.5rem;
-    max-height: 315px;
+    gap: 0.45rem;
+    max-height: 195px;
   }
 
   .avatar-picker--split .avatar-picker__circle {
-    width: 56px;
-    height: 56px;
+    width: 50px;
+    height: 50px;
   }
 }
 
 .avatar-picker__grid--compact {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
-  gap: 0.5rem;
-  max-height: 170px;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: 0.65rem;
+  max-height: 215px;
   overflow-y: auto;
-  padding: 0.25rem;
+  padding: 0.35rem 0.25rem;
 }
 
 .avatar-picker__option {
@@ -1166,7 +1177,7 @@ svg {
 }
 
 .avatar-picker--compact .avatar-picker__option {
-  padding: 0.25rem;
+  padding: 0.2rem;
   border-radius: 999px;
   background: transparent;
   border-color: transparent;
@@ -1204,8 +1215,8 @@ svg {
 }
 
 .avatar-picker--compact .avatar-picker__circle {
-  width: 46px;
-  height: 46px;
+  width: 58px;
+  height: 58px;
 }
 
 .avatar-picker__option:hover .avatar-picker__circle {

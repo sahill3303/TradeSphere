@@ -5,6 +5,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { Sun, Moon, Palette } from 'lucide-react';
 import api from '../../api/axios';
 import TS2Logo from '../../assets/TS2.png';
+import { UserAvatar } from '../../components/common/AvatarPicker';
+import { resolveAvatarUrl } from '../../utils/profileAvatars';
 import './Welcome.css';
 
 const COLORS = [
@@ -50,6 +52,7 @@ export default function Welcome() {
     const handleFinish = async () => {
         setSaving(true);
         const preferences = {
+            ...(user?.preferences || {}),
             theme: selectedTheme,
             accentColor: selectedColor,
             sidebarFeatures: {
@@ -81,20 +84,35 @@ export default function Welcome() {
         <div className="welcome-page">
             <div className="welcome-card">
                 <div className="welcome-header">
-                    <div className="welcome-emoji" style={{
-                        width: '72px',
-                        height: '72px',
-                        margin: '0 auto 1rem auto',
-                        borderRadius: '18px',
-                        background: 'rgba(212, 175, 55, 0.12)',
-                        border: '1px solid rgba(212, 175, 55, 0.35)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        boxShadow: '0 0 24px rgba(212, 175, 55, 0.2)',
-                    }}>
-                        <img src={TS2Logo} alt="TradeSphere Logo" style={{ width: '46px', height: '46px', objectFit: 'contain' }} />
-                    </div>
+                    {resolveAvatarUrl(user?.preferences?.avatar) ? (
+                        <div style={{
+                            width: '92px',
+                            height: '92px',
+                            margin: '0 auto 1rem auto',
+                            borderRadius: '50%',
+                            border: '3px solid var(--color-gold)',
+                            overflow: 'hidden',
+                            boxShadow: '0 8px 28px rgba(212, 175, 55, 0.32)',
+                            background: '#0b0e14',
+                        }}>
+                            <UserAvatar user={user} />
+                        </div>
+                    ) : (
+                        <div className="welcome-emoji" style={{
+                            width: '72px',
+                            height: '72px',
+                            margin: '0 auto 1rem auto',
+                            borderRadius: '18px',
+                            background: 'rgba(212, 175, 55, 0.12)',
+                            border: '1px solid rgba(212, 175, 55, 0.35)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            boxShadow: '0 0 24px rgba(212, 175, 55, 0.2)',
+                        }}>
+                            <img src={TS2Logo} alt="TradeSphere Logo" style={{ width: '46px', height: '46px', objectFit: 'contain' }} />
+                        </div>
+                    )}
                     <h1>Welcome to TradeSphere{user?.name ? `, ${user.name.split(' ')[0]}` : ''}!</h1>
                     <p>Personalize your workspace look and jump straight into your dashboard.</p>
                 </div>

@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useState, useEffect } from 'react';
 import TS2Logo from '../assets/TS2.png';
+import { resolveAvatarUrl } from '../utils/profileAvatars';
 
 /**
  * ProtectedRoute
@@ -125,6 +126,21 @@ export default function ProtectedRoute() {
                         height: 30px;
                         object-fit: contain;
                     }
+                    .auth-loader-logo-box--avatar {
+                        width: 66px;
+                        height: 66px;
+                        border-radius: 50%;
+                        overflow: hidden;
+                        border: 2px solid rgba(212, 175, 55, 0.55);
+                    }
+                    .auth-loader-avatar-img {
+                        width: 100%;
+                        height: 100%;
+                        object-fit: cover;
+                        border-radius: 50%;
+                        transform: scale(1.18);
+                        display: block;
+                    }
                     .auth-loader-brand {
                         font-family: var(--font-heading, 'Noto Sans', sans-serif);
                         font-size: 1.35rem;
@@ -204,13 +220,28 @@ export default function ProtectedRoute() {
                     }
                 `}</style>
                 <div className="auth-loader-wrapper">
-                    <div className="auth-loader-badge-container">
-                        <div className="auth-loader-halo"></div>
-                        <div className="auth-loader-spinner"></div>
-                        <div className="auth-loader-logo-box">
-                            <img src={TS2Logo} alt="TradeSphere Logo" className="auth-loader-logo-img" />
-                        </div>
-                    </div>
+                    {(() => {
+                        let cachedAvatarId = null;
+                        try {
+                            cachedAvatarId = localStorage.getItem('ts_user_avatar');
+                        } catch {
+                            cachedAvatarId = null;
+                        }
+                        const loaderAvatarUrl = resolveAvatarUrl(user?.preferences?.avatar || cachedAvatarId);
+                        return (
+                            <div className="auth-loader-badge-container">
+                                <div className="auth-loader-halo"></div>
+                                <div className="auth-loader-spinner"></div>
+                                <div className={`auth-loader-logo-box ${loaderAvatarUrl ? 'auth-loader-logo-box--avatar' : ''}`}>
+                                    {loaderAvatarUrl ? (
+                                        <img src={loaderAvatarUrl} alt="Profile Avatar" className="auth-loader-avatar-img" />
+                                    ) : (
+                                        <img src={TS2Logo} alt="TradeSphere Logo" className="auth-loader-logo-img" />
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })()}
                     <div className="auth-loader-brand">
                         Trade<span className="auth-loader-brand-gold">Sphere</span>
                     </div>

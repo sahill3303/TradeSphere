@@ -3,6 +3,21 @@ import api from '../api/axios';
 
 const AuthContext = createContext(null);
 
+const AVATAR_CACHE_KEY = 'ts_user_avatar';
+
+function syncCachedAvatar(preferences) {
+    try {
+        const av = preferences?.avatar;
+        if (av && typeof av === 'string') {
+            localStorage.setItem(AVATAR_CACHE_KEY, av);
+        } else {
+            localStorage.removeItem(AVATAR_CACHE_KEY);
+        }
+    } catch {
+        // Ignore storage errors
+    }
+}
+
 export function AuthProvider({ children }) {
     const [token, setToken] = useState(() => localStorage.getItem('token') || null);
     const [user, setUser] = useState(null);
@@ -18,6 +33,7 @@ export function AuthProvider({ children }) {
                 .then(({ data }) => {
                     setUser(data);
                     setToken(storedToken);
+                    syncCachedAvatar(data?.preferences);
                 })
                 .catch((err) => {
                     // Only clear session if server explicitly rejects token; keep on transient offline/timeouts
@@ -40,7 +56,10 @@ export function AuthProvider({ children }) {
             }
             setToken(nextToken);
             api.get('/auth/me')
-                .then(({ data }) => setUser(data))
+                .then(({ data }) => {
+                    setUser(data);
+                    syncCachedAvatar(data?.preferences);
+                })
                 .catch(() => {});
         };
 
@@ -51,6 +70,7 @@ export function AuthProvider({ children }) {
     // Login
     const login = useCallback((newToken, adminData) => {
         localStorage.setItem('token', newToken);
+        syncCachedAvatar(adminData?.preferences);
         setToken(newToken);
         setUser(adminData);
     }, []);
@@ -62,6 +82,7 @@ export function AuthProvider({ children }) {
             api.post('/auth/logout').catch(() => {});
         }
         localStorage.removeItem('token');
+        localStorage.removeItem(AVATAR_CACHE_KEY);
         localStorage.removeItem('sidebarFeatures');
         localStorage.removeItem('accentColor');
         localStorage.removeItem('theme');
@@ -86,11 +107,13 @@ export function AuthProvider({ children }) {
 
     // Update local user state after preferences save (used by PreferencesContext)
     const updateUserPreferences = useCallback((preferences) => {
+        syncCachedAvatar(preferences);
         setUser(prev => prev ? { ...prev, preferences } : prev);
     }, []);
 
     // Update full profile including name
     const updateUserProfile = useCallback((name, preferences) => {
+        syncCachedAvatar(preferences);
         setUser(prev => prev ? { ...prev, name, preferences } : prev);
     }, []);
 
