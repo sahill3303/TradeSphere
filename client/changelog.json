@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Moved profile avatar selection to the Welcome setup step right after registration",
-    "Updated My Profile to show the selected avatar on top above a compact 4×4 scrollable avatar grid"
+    "Dashboard welcome banner now displays your chosen profile avatar with clearer beginner-friendly onboarding guidance",
+    "My Profile now uses a compact side-by-side avatar picker with a 5×5 scrollable grid so Account Details and Trading Goals fit right below"
   ]
 }

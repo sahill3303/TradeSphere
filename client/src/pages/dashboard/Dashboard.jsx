@@ -13,6 +13,8 @@ import { useAuth } from '../../context/AuthContext';
 import { KpiSkeleton, ChartSkeleton, TableSkeleton } from '../../components/common/Skeleton';
 import StockLogo from '../../components/common/StockLogo';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
+import { UserAvatar } from '../../components/common/AvatarPicker';
+import { resolveAvatarUrl } from '../../utils/profileAvatars';
 import '../trades/PaperTrade.css';
 
 // Safe date formatter (DD/MM/YYYY, no timezone issues)
@@ -200,15 +202,21 @@ export default function Dashboard() {
                 <div className="onboarding-guide">
                     {/* Header Banner */}
                     <div className="onboarding-hero">
-                        <div className="onboarding-hero__sparkle"><Sparkles size={32} color="var(--color-gold)" /></div>
-                        <h2>Welcome to TradeSphere — Start Here!</h2>
-                        <p>New to the stock market or setting up your workspace? Look at the glowing items in the left menu and hover over any feature to see what it does in plain English.</p>
+                        {resolveAvatarUrl(user?.preferences?.avatar) ? (
+                            <div className="onboarding-hero__avatar">
+                                <UserAvatar user={user} />
+                            </div>
+                        ) : (
+                            <div className="onboarding-hero__sparkle"><Sparkles size={32} color="var(--color-gold)" /></div>
+                        )}
+                        <h2>Welcome to TradeSphere, {firstName} — Start Here!</h2>
+                        <p>Ready to build smarter market habits? Explore companies in Research, practice risk-free in Paper Trading, or add your Demat account below whenever you&apos;re set to track real trades.</p>
                     </div>
 
                     {/* Dashboard Metrics Explained */}
                     <div className="onboarding-section">
                         <h3><BarChart2 size={24} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> What Your Numbers Mean</h3>
-                        <p className="onboarding-section__subtitle">As you start tracking accounts and trades, these 4 cards update automatically:</p>
+                        <p className="onboarding-section__subtitle">Once you add an account or log your first trade, these 4 cards update on their own:</p>
 
                         <div className="onboarding-grid">
                             <div className="onboarding-card">

@@ -25,7 +25,7 @@ export function UserAvatar({ user, avatarId = null, name = null, className = '' 
 /**
  * Interactive grid picker for selecting a profile avatar from client/src/assets/avatars/.
  */
-export function AvatarPicker({ value, onChange, userName = '', compact = false, grid4x4 = false, showLabels = !compact && !grid4x4 }) {
+export function AvatarPicker({ value, onChange, userName = '', compact = false, grid4x4 = false, grid5x5 = false, showLabels = !compact && !grid4x4 && !grid5x5 }) {
     const hasAvatars = PROFILE_AVATARS.length > 0;
     const initialChar = userName?.trim()?.[0]?.toUpperCase() || 'U';
     const isInitialSelected = !value || !resolveAvatarUrl(value);
@@ -38,10 +38,11 @@ export function AvatarPicker({ value, onChange, userName = '', compact = false, 
         'avatar-picker__grid',
         compact ? 'avatar-picker__grid--compact' : '',
         grid4x4 ? 'avatar-picker__grid--4x4' : '',
+        grid5x5 ? 'avatar-picker__grid--5x5' : '',
     ].filter(Boolean).join(' ');
 
     return (
-        <div className={`avatar-picker ${compact ? 'avatar-picker--compact' : ''} ${grid4x4 ? 'avatar-picker--4x4' : ''}`.trim()}>
+        <div className={`avatar-picker ${compact ? 'avatar-picker--compact' : ''} ${grid4x4 ? 'avatar-picker--4x4' : ''} ${grid5x5 ? 'avatar-picker--5x5' : ''}`.trim()}>
             <div className="avatar-picker__label-row">
                 <span className="avatar-picker__title">
                     {compact ? 'Choose Profile Avatar (Optional)' : 'Choose Your Trader Avatar'}

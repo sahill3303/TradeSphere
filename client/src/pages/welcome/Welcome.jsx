@@ -122,7 +122,7 @@ export default function Welcome() {
                 {PROFILE_AVATARS.length > 0 && (
                     <section className="welcome-section">
                         <h3><Sparkles size={18} style={{ verticalAlign: 'middle', marginRight: '8px', color: 'var(--color-gold)' }} /> Choose your profile avatar</h3>
-                        <p>Pick a trading avatar for your profile, or keep your initial badge.</p>
+                        <p>Pick a trading mascot that fits your style — you can switch it anytime in My Profile.</p>
                         <AvatarPicker
                             value={selectedAvatar}
                             onChange={setSelectedAvatar}
