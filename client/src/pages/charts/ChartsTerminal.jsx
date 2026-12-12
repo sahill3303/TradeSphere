@@ -6,7 +6,9 @@ import {
     Plus, Check
 } from 'lucide-react';
 import api from '../../api/axios';
+import { useAuth } from '../../context/AuthContext';
 import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
+import { readUserRecentResearch } from '../../utils/recentResearch';
 import StockLogo from '../../components/common/StockLogo';
 import StockChart from '../../components/common/StockChart';
 import './ChartsTerminal.css';
@@ -50,17 +52,8 @@ function formatTradeLabel(trade) {
     return 'ACTIVE';
 }
 
-function readRecentResearch() {
-    try {
-        const raw = localStorage.getItem('ts_recent_research_symbols');
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
-    } catch {
-        return [];
-    }
-}
-
 export default function ChartsTerminal() {
+    const { user } = useAuth();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const initialSymbol = cleanSym(searchParams.get('symbol')) || 'NIFTY 50';
@@ -128,7 +121,7 @@ export default function ChartsTerminal() {
     // Load Watchlist, Research, Trades, Portfolio & Paper Portfolio sources
     const loadAllSources = useCallback(async () => {
         setListsLoading(true);
-        const recentLocal = readRecentResearch();
+        const recentLocal = readUserRecentResearch(user?.id);
 
         const [wlCatRes, wlRes, tradesRes, paperRes, notesRes] = await Promise.allSettled([
             api.get('/watchlist/categories'),
@@ -249,7 +242,7 @@ export default function ChartsTerminal() {
                 setActiveStockName(firstPick.name || firstPick.symbol);
             }
         }
-    }, []);
+    }, [user?.id]);
 
     useEffect(() => {
         loadAllSources();

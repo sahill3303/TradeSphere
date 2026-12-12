@@ -7,10 +7,16 @@ import {
     Briefcase, Bookmark, ExternalLink, Layers
 } from 'lucide-react';
 import api from '../../api/axios';
+import { useAuth } from '../../context/AuthContext';
 import StockLogo from '../../components/common/StockLogo';
 import StockChart from '../../components/common/StockChart';
 import BeginnerTechnicalReport from '../../components/analysis/BeginnerTechnicalReport';
 import { fetchBatchPricesCached } from '../../utils/priceClient';
+import {
+    readUserRecentResearch,
+    saveUserRecentResearch,
+    clearUserRecentResearch,
+} from '../../utils/recentResearch';
 
 // ─── Small reusable components ────────────────────────────────────────────────
 
@@ -48,8 +54,6 @@ function SectionCard({ title, action, children }) {
     );
 }
 
-const RECENT_RESEARCH_KEY = 'ts_recent_research_symbols';
-
 const SHAREHOLDING_COLORS = {
     promoter: '#d4af37',
     fii: '#38bdf8',
@@ -69,6 +73,7 @@ function getHolderColor(label = '') {
 
 // ─── Stock Analysis Tab ───────────────────────────────────────────────────────
 function StockAnalysis() {
+    const { user } = useAuth();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const [symbol, setSymbol] = useState('');
@@ -83,15 +88,12 @@ function StockAnalysis() {
     const [watchlistGroups, setWatchlistGroups] = useState([]);
     const [discoveryPrices, setDiscoveryPrices] = useState({});
     const [expandedCategories, setExpandedCategories] = useState({});
-    const [recentSymbols, setRecentSymbols] = useState(() => {
-        try {
-            const raw = localStorage.getItem(RECENT_RESEARCH_KEY);
-            return raw ? JSON.parse(raw) : [];
-        } catch {
-            return [];
-        }
-    });
+    const [recentSymbols, setRecentSymbols] = useState(() => readUserRecentResearch(user?.id));
     const lastUrlSymbolRef = useRef('');
+
+    useEffect(() => {
+        setRecentSymbols(readUserRecentResearch(user?.id));
+    }, [user?.id]);
 
     // Autocomplete state
     const [suggestions, setSuggestions] = useState([]);
@@ -212,12 +214,8 @@ function StockAnalysis() {
     }
 
     function saveRecentSymbol(sym, name) {
-        const clean = String(sym).toUpperCase();
-        setRecentSymbols(prev => {
-            const next = [{ symbol: clean, name: name || clean }, ...prev.filter(x => x.symbol !== clean)].slice(0, 6);
-            try { localStorage.setItem(RECENT_RESEARCH_KEY, JSON.stringify(next)); } catch {}
-            return next;
-        });
+        const next = saveUserRecentResearch(user?.id, sym, name, 6);
+        setRecentSymbols(next);
     }
 
     function handleSelectSuggestion(s) {
@@ -438,7 +436,7 @@ function StockAnalysis() {
                                     type="button"
                                     onClick={() => {
                                         setRecentSymbols([]);
-                                        try { localStorage.removeItem(RECENT_RESEARCH_KEY); } catch {}
+                                        clearUserRecentResearch(user?.id);
                                     }}
                                     style={{
                                         background: 'transparent',

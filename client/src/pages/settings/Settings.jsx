@@ -326,13 +326,25 @@ export default function Settings() {
                                 ))}
                             </div>
                         </div>
-                        <div className="settings-item">
+                        <div className="settings-item settings-item--nowrap">
                             <div className="settings-item-info">
-                                <h4>Silent Auto-Updates</h4>
-                                <p>Automatically load new TradeSphere updates without showing the update popup.</p>
+                                <h4>
+                                    Silent Auto-Updates
+                                    <span className={`settings-status-pill ${autoUpdateEnabled ? 'is-on' : 'is-off'}`}>
+                                        {autoUpdateEnabled ? 'Enabled' : 'Ask First'}
+                                    </span>
+                                </h4>
+                                <p>Automatically load new TradeSphere updates in the background without popup prompts.</p>
                             </div>
-                            <button className="settings-toggle-btn" onClick={handleToggleAutoUpdate} type="button">
-                                {autoUpdateEnabled ? 'Auto-Update ON' : 'Ask Before Updating'}
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={autoUpdateEnabled}
+                                aria-label="Toggle silent auto-updates"
+                                className={`settings-switch ${autoUpdateEnabled ? 'is-on' : ''}`}
+                                onClick={handleToggleAutoUpdate}
+                            >
+                                <span className="settings-switch__thumb" />
                             </button>
                         </div>
                     </section>

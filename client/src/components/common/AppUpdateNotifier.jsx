@@ -352,57 +352,71 @@ export default function AppUpdateNotifier() {
                     </div>
                 )}
 
-                <p style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.5, color: 'var(--color-text-dim)' }}>
-                    Choose <strong>Auto-Update (Don&apos;t Show Again)</strong> to update silently in the future without popups. You can change this anytime in <strong>Settings</strong>.
-                </p>
+                <button
+                    type="button"
+                    onClick={() => applyUpdate({ enableAutoUpdate: true })}
+                    disabled={updating}
+                    style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.75rem',
+                        padding: '0.68rem 0.9rem',
+                        borderRadius: '10px',
+                        background: 'rgba(16, 185, 129, 0.1)',
+                        border: '1px solid rgba(16, 185, 129, 0.38)',
+                        color: 'var(--color-text)',
+                        cursor: updating ? 'not-allowed' : 'pointer',
+                        textAlign: 'left',
+                        transition: 'border-color 0.2s ease, background 0.2s ease',
+                    }}
+                >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+                        <span style={{
+                            width: '28px',
+                            height: '28px',
+                            borderRadius: '8px',
+                            background: 'rgba(16, 185, 129, 0.18)',
+                            color: '#10b981',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                        }}>
+                            <Zap size={14} />
+                        </span>
+                        <span>
+                            <span style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#10b981' }}>
+                                Auto-Update Silently (Don&apos;t Show Again)
+                            </span>
+                            <span style={{ display: 'block', fontSize: '0.71rem', color: 'var(--color-text-dim)' }}>
+                                Always load future updates automatically · Toggle anytime in Settings
+                            </span>
+                        </span>
+                    </span>
+                </button>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', paddingTop: '0.15rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', paddingTop: '0.15rem' }}>
                     <button
                         type="button"
                         className="btn btn--ghost"
                         onClick={handleDismissPopup}
                         disabled={updating}
-                        style={{ fontSize: '0.78rem', padding: '0.45rem 0.75rem' }}
+                        style={{ fontSize: '0.8rem', padding: '0.48rem 0.9rem' }}
                     >
                         Later
                     </button>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
-                        <button
-                            type="button"
-                            onClick={() => applyUpdate({ enableAutoUpdate: true })}
-                            disabled={updating}
-                            title="Update now and auto-update silently without showing this popup again"
-                            style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '5px',
-                                fontSize: '0.78rem',
-                                fontWeight: 700,
-                                padding: '0.48rem 0.85rem',
-                                borderRadius: '8px',
-                                background: 'rgba(16, 185, 129, 0.14)',
-                                border: '1px solid rgba(16, 185, 129, 0.5)',
-                                color: '#10b981',
-                                cursor: updating ? 'not-allowed' : 'pointer',
-                                opacity: updating ? 0.5 : 1,
-                                whiteSpace: 'nowrap',
-                            }}
-                        >
-                            <Zap size={13} />
-                            Auto-Update (Don&apos;t Show Again)
-                        </button>
-                        <button
-                            type="button"
-                            className="btn btn--primary"
-                            onClick={() => applyUpdate({ enableAutoUpdate: false })}
-                            disabled={updating}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '0.5rem 1rem' }}
-                        >
-                            <RefreshCw size={14} />
-                            {updating ? 'Updating...' : 'Update Now'}
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        className="btn btn--primary"
+                        onClick={() => applyUpdate({ enableAutoUpdate: false })}
+                        disabled={updating}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', padding: '0.52rem 1.15rem' }}
+                    >
+                        <RefreshCw size={14} />
+                        {updating ? 'Updating...' : 'Update Now'}
+                    </button>
                 </div>
             </div>
         </div>,

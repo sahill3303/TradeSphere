@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Dashboard welcome banner now displays your chosen profile avatar with clearer beginner-friendly onboarding guidance",
-    "My Profile now uses a compact side-by-side avatar picker with a 5×5 scrollable grid so Account Details and Trading Goals fit right below"
+    "Isolated Research recent searches and default Charts symbol per user account so new accounts start clean with NIFTY 50",
+    "Refined the Auto-Update switch UI in Settings and the update prompt"
   ]
 }

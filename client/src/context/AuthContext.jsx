@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
+import { clearLegacyRecentResearch } from '../utils/recentResearch';
 
 const AuthContext = createContext(null);
 
@@ -70,6 +71,7 @@ export function AuthProvider({ children }) {
     // Login
     const login = useCallback((newToken, adminData) => {
         localStorage.setItem('token', newToken);
+        clearLegacyRecentResearch();
         syncCachedAvatar(adminData?.preferences);
         setToken(newToken);
         setUser(adminData);
@@ -83,6 +85,7 @@ export function AuthProvider({ children }) {
         }
         localStorage.removeItem('token');
         localStorage.removeItem(AVATAR_CACHE_KEY);
+        clearLegacyRecentResearch();
         localStorage.removeItem('sidebarFeatures');
         localStorage.removeItem('accentColor');
         localStorage.removeItem('theme');
