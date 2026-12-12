@@ -6,6 +6,7 @@ import { PreferencesProvider } from './context/PreferencesContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import AppUpdateNotifier from './components/common/AppUpdateNotifier';
+import SessionRevokedModal from './components/common/SessionRevokedModal';
 import ProtectedRoute from './routes/ProtectedRoute';
 import Layout from './components/layout/Layout';
 
@@ -129,6 +130,7 @@ export default function App() {
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
                 </Routes>
                 <AppUpdateNotifier />
+                <SessionRevokedModal />
               </BrowserRouter>
             </ErrorBoundary>
           </ConfirmProvider>

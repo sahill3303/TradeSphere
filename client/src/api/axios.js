@@ -28,8 +28,25 @@ api.interceptors.response.use(
     (error) => {
         if (error.response?.status === 401) {
             if (error.config?.url !== '/auth/login') {
+                const code = error.response?.data?.code;
+                const serverMsg = error.response?.data?.message;
                 localStorage.removeItem('token');
                 localStorage.removeItem('user');
+                localStorage.removeItem('ts_user_avatar');
+
+                if (code === 'SESSION_REVOKED') {
+                    const notice = serverMsg || "You've been logged out because another device signed out of all other sessions.";
+                    try {
+                        sessionStorage.setItem('ts_logged_out_warning', notice);
+                        sessionStorage.setItem('ts_logged_out_modal_pending', '1');
+                        localStorage.setItem('ts_session_revoked_flag', JSON.stringify({ msg: notice, ts: Date.now() }));
+                    } catch {
+                        // Ignore storage errors
+                    }
+                    window.dispatchEvent(new CustomEvent('ts-session-revoked', { detail: notice }));
+                    return Promise.reject(error);
+                }
+
                 window.location.href = '/login';
             }
         } else if (error.response?.status === 403) {

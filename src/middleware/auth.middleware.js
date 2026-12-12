@@ -34,7 +34,18 @@ export const verifyToken = async (req, res, next) => {
                 [decoded.sid, decoded.id]
             );
             if (sessRows.length > 0 && sessRows[0].is_revoked) {
-                return res.status(401).json({ message: 'This device session has been signed out.', code: 'SESSION_REVOKED' });
+                return res.status(401).json({ message: 'You have been logged out from another device.', code: 'SESSION_REVOKED' });
+            }
+            if (sessRows.length === 0) {
+                const [metaRows] = await db.query(
+                    'SELECT tokens_revoked_before FROM user_security_meta WHERE admin_id = ? LIMIT 1',
+                    [decoded.id]
+                );
+                const revokedBefore = Number(metaRows?.[0]?.tokens_revoked_before || 0);
+                const issuedAtMs = Number(decoded.iat || 0) * 1000;
+                if (revokedBefore > 0 && issuedAtMs < revokedBefore) {
+                    return res.status(401).json({ message: 'You have been logged out from another device.', code: 'SESSION_REVOKED' });
+                }
             }
         } else {
             const [metaRows] = await db.query(
@@ -44,7 +55,7 @@ export const verifyToken = async (req, res, next) => {
             const revokedBefore = Number(metaRows?.[0]?.tokens_revoked_before || 0);
             const issuedAtMs = Number(decoded.iat || 0) * 1000;
             if (revokedBefore > 0 && issuedAtMs < revokedBefore) {
-                return res.status(401).json({ message: 'Session signed out from another device.', code: 'SESSION_REVOKED' });
+                return res.status(401).json({ message: 'You have been logged out from another device.', code: 'SESSION_REVOKED' });
             }
         }
 

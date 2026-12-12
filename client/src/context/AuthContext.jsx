@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axios';
 import { clearLegacyRecentResearch } from '../utils/recentResearch';
 
@@ -6,6 +6,11 @@ const AuthContext = createContext(null);
 
 const AVATAR_CACHE_KEY = 'ts_user_avatar';
 const EMAIL_AVATAR_MAP_KEY = 'ts_known_email_avatars';
+const LOGGED_OUT_WARNING_KEY = 'ts_logged_out_warning';
+const LOGGED_OUT_MODAL_KEY = 'ts_logged_out_modal_pending';
+const REVOKED_FLAG_KEY = 'ts_session_revoked_flag';
+const SESSION_HEARTBEAT_MS = 20 * 1000;
+const SESSION_FOCUS_THROTTLE_MS = 5 * 1000;
 
 export function lookupAvatarByEmail(email) {
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -47,6 +52,43 @@ export function AuthProvider({ children }) {
     const [token, setToken] = useState(() => localStorage.getItem('token') || null);
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [sessionRevokedWarning, setSessionRevokedWarning] = useState(() => {
+        try {
+            return sessionStorage.getItem(LOGGED_OUT_WARNING_KEY) || '';
+        } catch {
+            return '';
+        }
+    });
+    const [sessionRevokedModalOpen, setSessionRevokedModalOpen] = useState(() => {
+        try {
+            return sessionStorage.getItem(LOGGED_OUT_MODAL_KEY) === '1';
+        } catch {
+            return false;
+        }
+    });
+    const lastHeartbeatRef = useRef(0);
+
+    const closeSessionRevokedModal = useCallback(() => {
+        setSessionRevokedModalOpen(false);
+        try {
+            sessionStorage.removeItem(LOGGED_OUT_MODAL_KEY);
+            localStorage.removeItem(REVOKED_FLAG_KEY);
+        } catch {
+            // Ignore storage errors
+        }
+    }, []);
+
+    const dismissSessionRevokedWarning = useCallback(() => {
+        setSessionRevokedWarning('');
+        setSessionRevokedModalOpen(false);
+        try {
+            sessionStorage.removeItem(LOGGED_OUT_WARNING_KEY);
+            sessionStorage.removeItem(LOGGED_OUT_MODAL_KEY);
+            localStorage.removeItem(REVOKED_FLAG_KEY);
+        } catch {
+            // Ignore storage errors
+        }
+    }, []);
 
     // Session restore on app load + cross-tab session synchronization
     useEffect(() => {
@@ -72,6 +114,21 @@ export function AuthProvider({ children }) {
         }
 
         const handleStorageSync = (e) => {
+            if (e.key === REVOKED_FLAG_KEY && e.newValue) {
+                try {
+                    const parsed = JSON.parse(e.newValue);
+                    const msg = parsed?.msg || "You've been logged out from another device.";
+                    sessionStorage.setItem(LOGGED_OUT_WARNING_KEY, msg);
+                    sessionStorage.setItem(LOGGED_OUT_MODAL_KEY, '1');
+                    setSessionRevokedWarning(msg);
+                    setSessionRevokedModalOpen(true);
+                    setToken(null);
+                    setUser(null);
+                } catch {
+                    // Ignore malformed storage payload
+                }
+                return;
+            }
             if (e.key !== 'token') return;
             const nextToken = e.newValue;
             if (!nextToken) {
@@ -88,13 +145,58 @@ export function AuthProvider({ children }) {
                 .catch(() => {});
         };
 
+        const handleSessionRevoked = (e) => {
+            const msg = e?.detail || "You've been logged out because all other devices were signed out.";
+            setSessionRevokedWarning(msg);
+            setSessionRevokedModalOpen(true);
+            setToken(null);
+            setUser(null);
+        };
+
         window.addEventListener('storage', handleStorageSync);
-        return () => window.removeEventListener('storage', handleStorageSync);
+        window.addEventListener('ts-session-revoked', handleSessionRevoked);
+        return () => {
+            window.removeEventListener('storage', handleStorageSync);
+            window.removeEventListener('ts-session-revoked', handleSessionRevoked);
+        };
     }, []);
+
+    // Lightweight heartbeat while signed in so another device clicking "Log Out Other Devices" triggers warning promptly
+    useEffect(() => {
+        if (!token) return undefined;
+
+        const verifyActiveSession = (force = false) => {
+            if (document.visibilityState !== 'visible') return;
+            const now = Date.now();
+            if (!force && now - lastHeartbeatRef.current < SESSION_FOCUS_THROTTLE_MS) return;
+            lastHeartbeatRef.current = now;
+            api.get('/auth/me').catch(() => {});
+        };
+
+        const intervalId = setInterval(() => verifyActiveSession(true), SESSION_HEARTBEAT_MS);
+        const onWake = () => verifyActiveSession(false);
+
+        window.addEventListener('focus', onWake);
+        document.addEventListener('visibilitychange', onWake);
+        return () => {
+            clearInterval(intervalId);
+            window.removeEventListener('focus', onWake);
+            document.removeEventListener('visibilitychange', onWake);
+        };
+    }, [token]);
 
     // Login
     const login = useCallback((newToken, adminData) => {
         localStorage.setItem('token', newToken);
+        try {
+            sessionStorage.removeItem(LOGGED_OUT_WARNING_KEY);
+            sessionStorage.removeItem(LOGGED_OUT_MODAL_KEY);
+            localStorage.removeItem(REVOKED_FLAG_KEY);
+        } catch {
+            // Ignore storage errors
+        }
+        setSessionRevokedWarning('');
+        setSessionRevokedModalOpen(false);
         clearLegacyRecentResearch();
         syncCachedAvatar(adminData?.preferences, adminData?.email);
         setToken(newToken);
@@ -154,7 +256,21 @@ export function AuthProvider({ children }) {
     }, []);
 
     return (
-        <AuthContext.Provider value={{ user, token, loading, login, logout, updateSessionToken, updateUserPreferences, updateUserProfile, markPasswordUpdated }}>
+        <AuthContext.Provider value={{
+            user,
+            token,
+            loading,
+            sessionRevokedWarning,
+            sessionRevokedModalOpen,
+            closeSessionRevokedModal,
+            dismissSessionRevokedWarning,
+            login,
+            logout,
+            updateSessionToken,
+            updateUserPreferences,
+            updateUserProfile,
+            markPasswordUpdated,
+        }}>
             {children}
         </AuthContext.Provider>
     );

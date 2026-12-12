@@ -1,8 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added Purple, White, and Pink accent color themes matching every button and card highlight",
-    "Added an easy Auto-Update toggle switch in the update prompt and Settings, plus your avatar during Sign In",
-    "Improved mobile layouts for Watchlist actions, Portfolio table view, Recent Trades, and floating + button spacing"
+    "Logged-out devices now receive a clear 'You've Been Logged Out' warning when signed out from all other devices"
   ]
 }

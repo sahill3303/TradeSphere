@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
 import { useAuth, lookupAvatarByEmail } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { AlertTriangle, XCircle, Mail } from 'lucide-react';
+import { AlertTriangle, XCircle, ShieldAlert, X } from 'lucide-react';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import AuthInfo from '../../components/auth/AuthInfo';
@@ -20,7 +20,7 @@ const TRADING_QUOTES = [
 ];
 
 export default function Login() {
-    const { login } = useAuth();
+    const { login, sessionRevokedWarning, dismissSessionRevokedWarning } = useAuth();
     const { setTheme, hydrateFromPreferences } = useTheme();
 
     useEffect(() => {
@@ -158,6 +158,41 @@ export default function Login() {
 
                     <h2 className="auth-card__title">Welcome back</h2>
                     <p className="auth-card__subtitle">Sign in to your trading dashboard</p>
+
+                    {sessionRevokedWarning && (
+                        <div
+                            role="alert"
+                            style={{
+                                marginBottom: 'var(--space-md)',
+                                border: '1px solid rgba(245, 158, 11, 0.5)',
+                                background: 'rgba(245, 158, 11, 0.12)',
+                                color: '#fbbf24',
+                                padding: '0.85rem 0.95rem',
+                                borderRadius: 'var(--radius-md)',
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: '0.6rem',
+                            }}
+                        >
+                            <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, fontSize: '0.86rem', marginBottom: '2px' }}>
+                                    You&apos;ve been logged out
+                                </div>
+                                <p style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.45, color: 'var(--color-text)' }}>
+                                    {sessionRevokedWarning}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={dismissSessionRevokedWarning}
+                                aria-label="Dismiss logout notice"
+                                style={{ background: 'transparent', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer', padding: '2px' }}
+                            >
+                                <X size={15} />
+                            </button>
+                        </div>
+                    )}
 
                     {error && (
                         <>
