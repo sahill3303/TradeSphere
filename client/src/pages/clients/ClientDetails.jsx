@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import api from '../../api/axios';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -34,9 +35,15 @@ export default function ClientDetails() {
     return (
         <div className="page">
             <div className="page__header">
-                <Button variant="secondary" onClick={() => navigate('/clients')}>
-                    ← Back
-                </Button>
+                <button
+                    type="button"
+                    onClick={() => navigate('/clients')}
+                    className="ts-back-icon-btn"
+                    title="Back to Accounts"
+                    aria-label="Back to Accounts"
+                >
+                    <ArrowLeft size={20} />
+                </button>
                 <h2 className="page__title">Account Details</h2>
             </div>
 

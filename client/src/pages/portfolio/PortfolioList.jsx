@@ -1957,7 +1957,7 @@ export default function PortfolioList() {
 
                                 return (
                                     <tr key={t.trade_id} style={{ position: 'relative', zIndex: openMenuTradeId === t.trade_id ? 100 : undefined }}>
-                                        <td>
+                                        <td data-label="Holding" className="portfolio-table-symbol-cell">
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                                 <StockLogo symbol={t.stock_name} size={30} />
                                                 <div>
@@ -1983,8 +1983,8 @@ export default function PortfolioList() {
                                                 </div>
                                             </div>
                                         </td>
-                                        <td>{formatCurrency(entry)}</td>
-                                        <td>
+                                        <td data-label="Avg Buy">{formatCurrency(entry)}</td>
+                                        <td data-label={activeTab === 'EXITED' ? 'Exit Price' : 'CMP'}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                                 <strong style={{ color: 'var(--color-text)' }}>
                                                     {formatCurrency(activeTab === 'EXITED' ? t.exit_price : cmp)}
@@ -1994,11 +1994,11 @@ export default function PortfolioList() {
                                                 )}
                                             </div>
                                         </td>
-                                        <td>{qty}</td>
-                                        <td>{formatCurrency(invested)}</td>
-                                        <td>{formatCurrency(activeTab === 'EXITED' ? (Number(t.exit_price || 0) * qty) : (cmp * qty))}</td>
-                                        <td>
-                                            <div style={{ color: isPos ? '#34d399' : '#f87171', fontWeight: 700 }}>
+                                        <td data-label="Qty">{qty}</td>
+                                        <td data-label="Invested">{formatCurrency(invested)}</td>
+                                        <td data-label={activeTab === 'EXITED' ? 'Realized Value' : 'Current Value'}>{formatCurrency(activeTab === 'EXITED' ? (Number(t.exit_price || 0) * qty) : (cmp * qty))}</td>
+                                        <td data-label="Gain / Loss">
+                                            <div style={{ color: isPos ? '#34d399' : '#f87171', fontWeight: 700, textAlign: 'right' }}>
                                                 {isPos ? '+' : ''}{formatCurrency(pnl)}
                                                 <span style={{ fontSize: '0.78rem', opacity: 0.85, marginLeft: '6px' }}>
                                                     ({isPos ? '+' : ''}{pnlPct.toFixed(2)}%)
@@ -2006,11 +2006,11 @@ export default function PortfolioList() {
                                             </div>
                                         </td>
                                         {activeTab === 'ACTIVE' && (
-                                            <td>
+                                            <td data-label="Weight">
                                                 <span className="holding-weight-badge">{weight.toFixed(1)}%</span>
                                             </td>
                                         )}
-                                        <td>
+                                        <td data-label="Target">
                                             {targetPrice > 0 ? (
                                                 <span style={{ color: '#38bdf8', fontSize: '0.85rem' }}>
                                                     ₹{targetPrice} {upsidePct && <span style={{ opacity: 0.8 }}>({upsidePct}%)</span>}
@@ -2019,7 +2019,7 @@ export default function PortfolioList() {
                                                 <span style={{ color: '#64748b' }}>—</span>
                                             )}
                                         </td>
-                                        <td style={{ textAlign: 'right' }}>
+                                        <td data-label="Actions" style={{ textAlign: 'right' }}>
                                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                                                 {t.status === 'OPEN' && (
                                                     <button

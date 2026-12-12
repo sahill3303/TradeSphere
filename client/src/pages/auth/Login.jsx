@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, lookupAvatarByEmail } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { AlertTriangle, XCircle, Mail } from 'lucide-react';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import AuthInfo from '../../components/auth/AuthInfo';
 import TS2Logo from '../../assets/TS2.png';
+import { resolveAvatarUrl } from '../../utils/profileAvatars';
 
 const TRADING_QUOTES = [
     { text: 'The goal of a successful trader is to make the best trades. Money is secondary.', author: 'Alexander Elder' },
@@ -93,8 +94,9 @@ export default function Login() {
         }
 
         const chosenQuote = TRADING_QUOTES[Math.floor(Math.random() * TRADING_QUOTES.length)];
+        const knownAvatar = lookupAvatarByEmail(email);
         setLoading(true);
-        setSignInPhase({ quote: chosenQuote });
+        setSignInPhase({ quote: chosenQuote, avatarId: knownAvatar });
         try {
             const minDelay = new Promise(resolve => setTimeout(resolve, 1400));
             const [{ data }] = await Promise.all([
@@ -104,6 +106,10 @@ export default function Login() {
                 }),
                 minDelay,
             ]);
+            if (data.admin?.preferences?.avatar && data.admin.preferences.avatar !== knownAvatar) {
+                setSignInPhase(prev => prev ? { ...prev, avatarId: data.admin.preferences.avatar } : prev);
+                await new Promise(resolve => setTimeout(resolve, 350));
+            }
             login(data.token, data.admin);
             if (data.admin?.preferences) {
                 hydrateFromPreferences(data.admin.preferences);
@@ -231,11 +237,30 @@ export default function Login() {
             {signInPhase && (
                 <div className="signin-overlay">
                     <div className="signin-modal-card">
-                        <img
-                            src={TS2Logo}
-                            alt="TradeSphere"
-                            style={{ width: '44px', height: '44px', objectFit: 'contain', marginBottom: '0.9rem' }}
-                        />
+                        {resolveAvatarUrl(signInPhase.avatarId) ? (
+                            <div style={{
+                                width: '78px',
+                                height: '78px',
+                                borderRadius: '50%',
+                                overflow: 'hidden',
+                                border: '2.5px solid var(--color-gold)',
+                                boxShadow: '0 6px 24px rgba(var(--color-accent-rgb, 212, 175, 55), 0.35)',
+                                marginBottom: '0.95rem',
+                                background: '#0b0e14',
+                            }}>
+                                <img
+                                    src={resolveAvatarUrl(signInPhase.avatarId)}
+                                    alt="Profile Avatar"
+                                    className="ts-avatar-img"
+                                />
+                            </div>
+                        ) : (
+                            <img
+                                src={TS2Logo}
+                                alt="TradeSphere"
+                                style={{ width: '44px', height: '44px', objectFit: 'contain', marginBottom: '0.9rem' }}
+                            />
+                        )}
 
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginBottom: '0.85rem' }}>
                             <span className="signin-spinner" />

@@ -1,7 +1,7 @@
 /* global __APP_BUILD_VERSION__ */
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, Sparkles, X, Zap } from 'lucide-react';
+import { RefreshCw, Sparkles, X } from 'lucide-react';
 
 const POLL_INTERVAL_MS = 60 * 1000;
 const FOCUS_THROTTLE_MS = 20 * 1000;
@@ -37,6 +37,18 @@ export default function AppUpdateNotifier() {
     const [popupOpen, setPopupOpen] = useState(false);
     const [updating, setUpdating] = useState(false);
     const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(readAutoUpdatePref);
+
+    const [autoUpdateDraft, setAutoUpdateDraft] = useState(readAutoUpdatePref);
+
+    const handleToggleAutoUpdateInPopup = () => {
+        const next = !autoUpdateDraft;
+        setAutoUpdateDraft(next);
+        try {
+            localStorage.setItem(AUTO_UPDATE_KEY, String(next));
+        } catch {
+            // Ignore storage errors
+        }
+    };
 
     const lastCheckRef = useRef(0);
     const promptedVersionRef = useRef(null);
@@ -306,13 +318,11 @@ export default function AppUpdateNotifier() {
                         </span>
                         <div>
                             <h3 id="app-update-modal-title" style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-text)' }}>
-                                New Update Available
+                                TradeSphere Update Ready
                             </h3>
-                            {formattedTime && (
-                                <span style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)' }}>
-                                    Released {formattedTime}
-                                </span>
-                            )}
+                            <span style={{ fontSize: '0.73rem', color: 'var(--color-text-dim)' }}>
+                                {formattedTime ? `Updated ${formattedTime} · Takes 2 seconds` : 'Takes 2 seconds · Your trades & session stay safe'}
+                            </span>
                         </div>
                     </div>
                     <button
@@ -352,50 +362,60 @@ export default function AppUpdateNotifier() {
                     </div>
                 )}
 
-                <button
-                    type="button"
-                    onClick={() => applyUpdate({ enableAutoUpdate: true })}
-                    disabled={updating}
+                <div
                     style={{
-                        width: '100%',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: '0.75rem',
-                        padding: '0.68rem 0.9rem',
-                        borderRadius: '10px',
-                        background: 'rgba(16, 185, 129, 0.1)',
-                        border: '1px solid rgba(16, 185, 129, 0.38)',
-                        color: 'var(--color-text)',
-                        cursor: updating ? 'not-allowed' : 'pointer',
-                        textAlign: 'left',
-                        transition: 'border-color 0.2s ease, background 0.2s ease',
+                        padding: '0.7rem 0.9rem',
+                        borderRadius: '11px',
+                        background: 'var(--color-surface-alt)',
+                        border: '1px solid var(--color-border)',
                     }}
                 >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
-                        <span style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '8px',
-                            background: 'rgba(16, 185, 129, 0.18)',
-                            color: '#10b981',
+                    <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                            Auto-Update Automatically
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', lineHeight: 1.35 }}>
+                            Turn on to install future updates silently with no popup.
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoUpdateDraft}
+                        aria-label="Toggle automatic silent updates"
+                        disabled={updating}
+                        onClick={handleToggleAutoUpdateInPopup}
+                        style={{
+                            position: 'relative',
+                            width: '46px',
+                            height: '26px',
+                            borderRadius: '999px',
+                            border: `1px solid ${autoUpdateDraft ? 'rgba(16, 185, 129, 0.7)' : 'var(--color-border)'}`,
+                            background: autoUpdateDraft ? 'rgba(16, 185, 129, 0.25)' : 'var(--color-surface)',
+                            padding: '2px',
+                            cursor: updating ? 'not-allowed' : 'pointer',
+                            flexShrink: 0,
                             display: 'inline-flex',
                             alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                        }}>
-                            <Zap size={14} />
-                        </span>
-                        <span>
-                            <span style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#10b981' }}>
-                                Auto-Update Silently (Don&apos;t Show Again)
-                            </span>
-                            <span style={{ display: 'block', fontSize: '0.71rem', color: 'var(--color-text-dim)' }}>
-                                Always load future updates automatically · Toggle anytime in Settings
-                            </span>
-                        </span>
-                    </span>
-                </button>
+                            transition: 'background 0.2s ease, border-color 0.2s ease',
+                        }}
+                    >
+                        <span
+                            style={{
+                                width: '20px',
+                                height: '20px',
+                                borderRadius: '50%',
+                                background: autoUpdateDraft ? '#10b981' : 'var(--color-text-muted)',
+                                transform: autoUpdateDraft ? 'translateX(20px)' : 'translateX(0)',
+                                transition: 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease',
+                            }}
+                        />
+                    </button>
+                </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', paddingTop: '0.15rem' }}>
                     <button
@@ -410,7 +430,7 @@ export default function AppUpdateNotifier() {
                     <button
                         type="button"
                         className="btn btn--primary"
-                        onClick={() => applyUpdate({ enableAutoUpdate: false })}
+                        onClick={() => applyUpdate({ enableAutoUpdate: autoUpdateDraft })}
                         disabled={updating}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', padding: '0.52rem 1.15rem' }}
                     >

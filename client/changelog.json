@@ -1,7 +1,8 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Isolated Research recent searches and default Charts symbol per user account so new accounts start clean with NIFTY 50",
-    "Refined the Auto-Update switch UI in Settings and the update prompt"
+    "Added Purple, White, and Pink accent color themes matching every button and card highlight",
+    "Added an easy Auto-Update toggle switch in the update prompt and Settings, plus your avatar during Sign In",
+    "Improved mobile layouts for Watchlist actions, Portfolio table view, Recent Trades, and floating + button spacing"
   ]
 }

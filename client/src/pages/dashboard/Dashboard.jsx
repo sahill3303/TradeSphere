@@ -1008,64 +1008,119 @@ export default function Dashboard() {
                         )}
 
                         {!tradesLoading && !tradesError && recentTrades.length > 0 && (
-                            <div className="table-container">
-                                <table className="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Symbol</th>
-                                            <th>Dir</th>
-                                            <th>P&L</th>
-                                            <th className="hide-col-mobile">Status</th>
-                                            <th className="hide-col-mobile">Date</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {recentTrades.map(t => {
-                                            const pnlPos = t.total_pnl > 0;
-                                            const pnlNeg = t.total_pnl < 0;
-                                            return (
-                                                <tr
-                                                    key={t.trade_id}
-                                                    className="dashboard-trade-row"
-                                                    onClick={() => navigate(`/trades/${t.trade_id}`)}
-                                                    title={`View ${t.stock_name} trade details`}
-                                                >
-                                                    <td style={{ fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.02em' }}>
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                            <StockLogo symbol={t.stock_name} size={24} />
-                                                            <span>{t.stock_name}</span>
-                                                        </div>
-                                                    </td>
-                                                    <td>
-                                                        <span style={{
-                                                            color: t.trade_type === 'LONG' ? 'var(--color-success)' : 'var(--color-danger)',
-                                                            fontWeight: 700, fontSize: '0.7rem',
-                                                            background: t.trade_type === 'LONG' ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
-                                                            padding: '0.15rem 0.4rem',
-                                                            borderRadius: '4px'
+                            <>
+                                <div className="table-container hide-mobile">
+                                    <table className="data-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Symbol</th>
+                                                <th>Dir</th>
+                                                <th>P&L</th>
+                                                <th>Status</th>
+                                                <th>Date</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {recentTrades.map(t => {
+                                                const pnlPos = t.total_pnl > 0;
+                                                const pnlNeg = t.total_pnl < 0;
+                                                return (
+                                                    <tr
+                                                        key={t.trade_id}
+                                                        className="dashboard-trade-row"
+                                                        onClick={() => navigate(`/trades/${t.trade_id}`)}
+                                                        title={`View ${t.stock_name} trade details`}
+                                                    >
+                                                        <td style={{ fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.02em' }}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                                <StockLogo symbol={t.stock_name} size={24} />
+                                                                <span>{t.stock_name}</span>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <span style={{
+                                                                color: t.trade_type === 'LONG' ? 'var(--color-success)' : 'var(--color-danger)',
+                                                                fontWeight: 700, fontSize: '0.7rem',
+                                                                background: t.trade_type === 'LONG' ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+                                                                padding: '0.15rem 0.4rem',
+                                                                borderRadius: '4px'
+                                                            }}>
+                                                                {t.trade_type === 'LONG' ? '▲ LONG' : '▼ SHORT'}
+                                                            </span>
+                                                        </td>
+                                                        <td style={{
+                                                            fontWeight: 700,
+                                                            fontSize: '0.8rem',
+                                                            color: pnlPos ? 'var(--color-success)' : pnlNeg ? 'var(--color-danger)' : 'inherit',
                                                         }}>
-                                                            {t.trade_type === 'LONG' ? '▲ LONG' : '▼ SHORT'}
-                                                        </span>
-                                                    </td>
-                                                    <td style={{
-                                                        fontWeight: 700,
-                                                        fontSize: '0.8rem',
-                                                        color: pnlPos ? 'var(--color-success)' : pnlNeg ? 'var(--color-danger)' : 'inherit',
+                                                            {t.status === 'OPEN' ? '—' : fmtLakhs(t.total_pnl)}
+                                                        </td>
+                                                        <td>
+                                                            <span className={`badge ${t.status === 'OPEN' ? 'badge--yellow' : 'badge--green'}`}>
+                                                                {t.status}
+                                                            </span>
+                                                        </td>
+                                                        <td style={{ color: 'var(--color-text-muted)' }}>{fmtDate(t.trade_date || t.created_at)}</td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div className="dashboard-recent-mobile-list show-mobile">
+                                    {recentTrades.map(t => {
+                                        const pnlPos = t.total_pnl > 0;
+                                        const pnlNeg = t.total_pnl < 0;
+                                        return (
+                                            <div
+                                                key={t.trade_id}
+                                                className="dashboard-recent-mobile-row"
+                                                role="button"
+                                                tabIndex={0}
+                                                onClick={() => navigate(`/trades/${t.trade_id}`)}
+                                                onKeyDown={(e) => handleCardKeyDown(e, `/trades/${t.trade_id}`)}
+                                            >
+                                                <div className="dashboard-recent-mobile-row__left">
+                                                    <StockLogo symbol={t.stock_name} size={32} />
+                                                    <div style={{ minWidth: 0 }}>
+                                                        <div className="dashboard-recent-mobile-row__title">
+                                                            <span>{t.stock_name}</span>
+                                                            <span style={{
+                                                                color: t.trade_type === 'LONG' ? 'var(--color-success)' : 'var(--color-danger)',
+                                                                fontWeight: 700,
+                                                                fontSize: '0.62rem',
+                                                                background: t.trade_type === 'LONG' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                                                                padding: '0.1rem 0.35rem',
+                                                                borderRadius: '4px',
+                                                            }}>
+                                                                {t.trade_type === 'LONG' ? '▲ LONG' : '▼ SHORT'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="dashboard-recent-mobile-row__sub">
+                                                            <span className={`badge ${t.status === 'OPEN' ? 'badge--yellow' : 'badge--green'}`} style={{ fontSize: '0.6rem', padding: '0.08rem 0.38rem' }}>
+                                                                {t.status}
+                                                            </span>
+                                                            <span>{fmtDate(t.trade_date || t.created_at)}</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="dashboard-recent-mobile-row__right">
+                                                    <span style={{
+                                                        fontWeight: 800,
+                                                        fontSize: '0.88rem',
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                        color: pnlPos ? 'var(--color-success)' : pnlNeg ? 'var(--color-danger)' : 'var(--color-text-dim)',
                                                     }}>
-                                                        {t.status === 'OPEN' ? '—' : fmtLakhs(t.total_pnl)}
-                                                    </td>
-                                                    <td className="hide-col-mobile">
-                                                        <span className={`badge ${t.status === 'OPEN' ? 'badge--yellow' : 'badge--green'}`}>
-                                                            {t.status}
-                                                        </span>
-                                                    </td>
-                                                    <td className="hide-col-mobile" style={{ color: 'var(--color-text-muted)' }}>{fmtDate(t.trade_date || t.created_at)}</td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
+                                                        {t.status === 'OPEN' ? 'OPEN' : fmtLakhs(t.total_pnl)}
+                                                    </span>
+                                                    <ChevronRight size={14} color="var(--color-text-dim)" />
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </>
                         )}
                     </div>
                 </div>

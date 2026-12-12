@@ -5,14 +5,38 @@ import { clearLegacyRecentResearch } from '../utils/recentResearch';
 const AuthContext = createContext(null);
 
 const AVATAR_CACHE_KEY = 'ts_user_avatar';
+const EMAIL_AVATAR_MAP_KEY = 'ts_known_email_avatars';
 
-function syncCachedAvatar(preferences) {
+export function lookupAvatarByEmail(email) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail) return null;
+    try {
+        const raw = localStorage.getItem(EMAIL_AVATAR_MAP_KEY);
+        const map = raw ? JSON.parse(raw) : {};
+        return typeof map[cleanEmail] === 'string' && map[cleanEmail] ? map[cleanEmail] : null;
+    } catch {
+        return null;
+    }
+}
+
+function syncCachedAvatar(preferences, email = null) {
     try {
         const av = preferences?.avatar;
         if (av && typeof av === 'string') {
             localStorage.setItem(AVATAR_CACHE_KEY, av);
         } else {
             localStorage.removeItem(AVATAR_CACHE_KEY);
+        }
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        if (cleanEmail) {
+            const raw = localStorage.getItem(EMAIL_AVATAR_MAP_KEY);
+            const map = raw ? JSON.parse(raw) : {};
+            if (av && typeof av === 'string') {
+                map[cleanEmail] = av;
+            } else {
+                delete map[cleanEmail];
+            }
+            localStorage.setItem(EMAIL_AVATAR_MAP_KEY, JSON.stringify(map));
         }
     } catch {
         // Ignore storage errors
@@ -34,7 +58,7 @@ export function AuthProvider({ children }) {
                 .then(({ data }) => {
                     setUser(data);
                     setToken(storedToken);
-                    syncCachedAvatar(data?.preferences);
+                    syncCachedAvatar(data?.preferences, data?.email);
                 })
                 .catch((err) => {
                     // Only clear session if server explicitly rejects token; keep on transient offline/timeouts
@@ -59,7 +83,7 @@ export function AuthProvider({ children }) {
             api.get('/auth/me')
                 .then(({ data }) => {
                     setUser(data);
-                    syncCachedAvatar(data?.preferences);
+                    syncCachedAvatar(data?.preferences, data?.email);
                 })
                 .catch(() => {});
         };
@@ -72,7 +96,7 @@ export function AuthProvider({ children }) {
     const login = useCallback((newToken, adminData) => {
         localStorage.setItem('token', newToken);
         clearLegacyRecentResearch();
-        syncCachedAvatar(adminData?.preferences);
+        syncCachedAvatar(adminData?.preferences, adminData?.email);
         setToken(newToken);
         setUser(adminData);
     }, []);
@@ -110,14 +134,18 @@ export function AuthProvider({ children }) {
 
     // Update local user state after preferences save (used by PreferencesContext)
     const updateUserPreferences = useCallback((preferences) => {
-        syncCachedAvatar(preferences);
-        setUser(prev => prev ? { ...prev, preferences } : prev);
+        setUser(prev => {
+            syncCachedAvatar(preferences, prev?.email);
+            return prev ? { ...prev, preferences } : prev;
+        });
     }, []);
 
     // Update full profile including name
     const updateUserProfile = useCallback((name, preferences) => {
-        syncCachedAvatar(preferences);
-        setUser(prev => prev ? { ...prev, name, preferences } : prev);
+        setUser(prev => {
+            syncCachedAvatar(preferences, prev?.email);
+            return prev ? { ...prev, name, preferences } : prev;
+        });
     }, []);
 
     // Mark temporary password as updated (clears must_reset_password prompt)

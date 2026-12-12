@@ -390,16 +390,22 @@ export default function OpenPaperTrade() {
     return (
         <div className="page paper-trade-container">
             {/* Header */}
-            <div className="page__header" style={{ alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <Button variant="secondary" onClick={() => navigate('/paper-trade')}>
-                        <ArrowLeft size={16} style={{ marginRight: '6px' }} /> Back to Dashboard
-                    </Button>
-                    <div>
-                        <h2 className="page__title" style={{ margin: 0, fontSize: '1.45rem' }}>
+            <div className="page__header open-trade-header" style={{ alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)' }}>
+                <div className="open-trade-header__left">
+                    <button
+                        type="button"
+                        onClick={() => navigate('/paper-trade')}
+                        className="ts-back-icon-btn"
+                        title="Back to Paper Trading"
+                        aria-label="Back to Paper Trading"
+                    >
+                        <ArrowLeft size={20} />
+                    </button>
+                    <div className="open-trade-header__titles">
+                        <h2 className="open-trade-header__title">
                             {isShortSell ? 'Execute Simulated Short Sell Position' : 'Execute Simulated Buy Position'}
                         </h2>
-                        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-text-dim)' }}>
+                        <p className="open-trade-header__subtitle">
                             Simulate institutional trading with leverage, margin accounting, and risk management
                         </p>
                     </div>
@@ -409,11 +415,11 @@ export default function OpenPaperTrade() {
                     <div style={{
                         padding: '0.45rem 0.85rem',
                         borderRadius: '8px',
-                        background: 'rgba(212, 175, 55, 0.12)',
-                        border: '1px solid rgba(212, 175, 55, 0.3)',
+                        background: 'var(--color-gold-soft)',
+                        border: '1px solid rgba(var(--color-accent-rgb, 212, 175, 55), 0.3)',
                         fontSize: '0.82rem',
                         fontWeight: 600,
-                        color: '#ffd700',
+                        color: 'var(--color-gold)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '0.4rem'

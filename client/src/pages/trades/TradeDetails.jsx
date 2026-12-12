@@ -375,10 +375,16 @@ export default function TradeDetails() {
     return (
         <div className="page" style={{ maxWidth: 1100, margin: '0 auto' }}>
             <div className="page__header" style={{ marginBottom: 'var(--space-lg)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}>
-                    <Button variant="secondary" onClick={() => navigate('/trades')}>
-                        <ArrowLeft size={16} style={{ marginRight: '6px' }} /> Back
-                    </Button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+                    <button
+                        type="button"
+                        onClick={() => navigate('/trades')}
+                        className="ts-back-icon-btn"
+                        title="Back to Trades"
+                        aria-label="Back to Trades"
+                    >
+                        <ArrowLeft size={20} />
+                    </button>
                     <StockLogo symbol={trade.stock_name} size={36} />
                     <h2 className="page__title" style={{ margin: 0 }}>{trade.stock_name}</h2>
                     <span className={`badge ${trade.status === 'OPEN' ? 'badge--yellow' : 'badge--green'}`} style={{ fontSize: '0.8rem' }}>

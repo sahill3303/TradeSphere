@@ -7,14 +7,10 @@ import api from '../../api/axios';
 import TS2Logo from '../../assets/TS2.png';
 import { AvatarPicker, UserAvatar } from '../../components/common/AvatarPicker';
 import { PROFILE_AVATARS, resolveAvatarUrl } from '../../utils/profileAvatars';
+import { ACCENT_COLORS } from '../../utils/accentPalettes';
 import './Welcome.css';
 
-const COLORS = [
-    { id: 'gold', hex: '#D4AF37', label: 'Classic Gold' },
-    { id: 'green', hex: '#22C55E', label: 'Bullish Green' },
-    { id: 'blue', hex: '#3B82F6', label: 'Pro Blue' },
-    { id: 'red', hex: '#EF4444', label: 'Bearish Red' },
-];
+const COLORS = ACCENT_COLORS;
 
 export default function Welcome() {
     const { user, updateUserPreferences } = useAuth();

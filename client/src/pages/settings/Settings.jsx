@@ -9,6 +9,7 @@ import {
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import api from '../../api/axios';
+import { ACCENT_COLORS } from '../../utils/accentPalettes';
 import './Settings.css';
 
 function formatLoginDateTime(value) {
@@ -273,12 +274,7 @@ export default function Settings() {
         }
     };
 
-    const colors = [
-        { id: 'gold', hex: '#D4AF37', label: 'Classic Gold' },
-        { id: 'green', hex: '#22C55E', label: 'Bullish Green' },
-        { id: 'blue', hex: '#3B82F6', label: 'Pro Blue' },
-        { id: 'red', hex: '#EF4444', label: 'Bearish Red' },
-    ];
+    const colors = ACCENT_COLORS;
 
     return (
         <div className="page settings-page">
@@ -329,18 +325,18 @@ export default function Settings() {
                         <div className="settings-item settings-item--nowrap">
                             <div className="settings-item-info">
                                 <h4>
-                                    Silent Auto-Updates
+                                    Auto-Update Automatically
                                     <span className={`settings-status-pill ${autoUpdateEnabled ? 'is-on' : 'is-off'}`}>
-                                        {autoUpdateEnabled ? 'Enabled' : 'Ask First'}
+                                        {autoUpdateEnabled ? 'ON' : 'OFF'}
                                     </span>
                                 </h4>
-                                <p>Automatically load new TradeSphere updates in the background without popup prompts.</p>
+                                <p>Install new updates automatically without showing the update popup.</p>
                             </div>
                             <button
                                 type="button"
                                 role="switch"
                                 aria-checked={autoUpdateEnabled}
-                                aria-label="Toggle silent auto-updates"
+                                aria-label="Toggle automatic updates"
                                 className={`settings-switch ${autoUpdateEnabled ? 'is-on' : ''}`}
                                 onClick={handleToggleAutoUpdate}
                             >
@@ -497,165 +493,165 @@ export default function Settings() {
 
                 {/* Column 2: Security Credentials */}
                 <div className="settings-column">
-                {/* Change Password / Security Section */}
-                <section className="settings-card">
-                    <div className="settings-card-header">
-                        <h3><Lock size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Security Settings</h3>
-                        <p>Change your password credentials securely.</p>
-                    </div>
-
-                    {pwdError && <div className="alert alert--error" style={{ padding: '0.65rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem' }}>{pwdError}</div>}
-                    {pwdSuccess && <div className="alert alert--success" style={{ padding: '0.65rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', backgroundColor: 'var(--color-success-soft)', color: 'var(--color-success)', border: '1px solid var(--color-success)' }}>{pwdSuccess}</div>}
-
-                    <form onSubmit={handlePwdSubmit} noValidate autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        <Input
-                            id="currentPassword"
-                            label="Current Password"
-                            type="password"
-                            value={pwdForm.currentPassword}
-                            onChange={(e) => setPwdForm(prev => ({ ...prev, currentPassword: e.target.value }))}
-                            placeholder="Enter current password"
-                            required
-                        />
-                        <Input
-                            id="newPassword"
-                            label="New Password"
-                            type="password"
-                            value={pwdForm.newPassword}
-                            onChange={(e) => setPwdForm(prev => ({ ...prev, newPassword: e.target.value }))}
-                            placeholder="Enter new password"
-                            required
-                        />
-                        
-                        {pwdForm.newPassword && (
-                            <div className="password-strength-container" style={{ marginTop: '-0.25rem', marginBottom: '0.5rem', fontSize: '0.78rem' }}>
-                                {/* Strength Bar */}
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
-                                    <span style={{ color: 'var(--color-text-muted)' }}>Strength:</span>
-                                    <span style={{ fontWeight: 600, color: getStrengthDetails(strengthScore).color }}>
-                                        {getStrengthDetails(strengthScore).label}
-                                    </span>
-                                </div>
-                                <div style={{ width: '100%', height: '4px', backgroundColor: 'var(--color-border)', borderRadius: '2px', overflow: 'hidden', marginBottom: '0.6rem' }}>
-                                    <div style={{
-                                        width: getStrengthDetails(strengthScore).width,
-                                        height: '100%',
-                                        backgroundColor: getStrengthDetails(strengthScore).color,
-                                        transition: 'width 0.3s ease, background-color 0.3s ease'
-                                    }} />
-                                </div>
-                                
-                                {/* Checklist */}
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', color: 'var(--color-text-muted)', paddingLeft: '0.2rem' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: passwordChecks.length ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
-                                        <span style={{ fontSize: '0.85rem' }}>{passwordChecks.length ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
-                                        <span>At least 8 characters</span>
-                                    </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: (passwordChecks.uppercase && passwordChecks.lowercase) ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
-                                        <span style={{ fontSize: '0.85rem' }}>{(passwordChecks.uppercase && passwordChecks.lowercase) ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
-                                        <span>Uppercase & lowercase letters</span>
-                                    </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: passwordChecks.number ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
-                                        <span style={{ fontSize: '0.85rem' }}>{passwordChecks.number ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
-                                        <span>At least one number</span>
-                                    </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: passwordChecks.specialChar ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
-                                        <span style={{ fontSize: '0.85rem' }}>{passwordChecks.specialChar ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
-                                        <span>At least one special character (@, $, !, %, *, ?, &)</span>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        <Input
-                            id="confirmPassword"
-                            label="Confirm New Password"
-                            type="password"
-                            value={pwdForm.confirmPassword}
-                            onChange={(e) => setPwdForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
-                            placeholder="Re-enter new password"
-                            required
-                        />
-                        <Button
-                            type="submit"
-                            variant="primary"
-                            disabled={pwdLoading}
-                            style={{ width: '100%', padding: '0.65rem', fontSize: '0.88rem', marginTop: '0.5rem' }}
-                        >
-                            {pwdLoading ? 'Updating Password...' : 'Update Password →'}
-                        </Button>
-                    </form>
-                </section>
-
-                {/* Deactivate Account Danger Zone */}
-                <section className="settings-card settings-danger-card">
-                    <div className="settings-card-header">
-                        <h3 style={{ color: 'var(--color-danger)' }}>
-                            <ShieldAlert size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Deactivate Account
-                        </h3>
-                        <p>
-                            Temporarily pause your TradeSphere account and immediately sign out all logged-in devices.
-                        </p>
-                    </div>
-
-                    {!showDeactivatePrompt ? (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                                You can request reactivation later by contacting TradeSphere support.
-                            </span>
-                            <button
-                                type="button"
-                                className="btn btn--danger btn--small"
-                                onClick={() => {
-                                    setDeactivateError('');
-                                    setShowDeactivatePrompt(true);
-                                }}
-                                style={{ fontWeight: 600 }}
-                            >
-                                Deactivate Account
-                            </button>
+                    {/* Change Password / Security Section */}
+                    <section className="settings-card">
+                        <div className="settings-card-header">
+                            <h3><Lock size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Security Settings</h3>
+                            <p>Change your password credentials securely.</p>
                         </div>
-                    ) : (
-                        <form onSubmit={handleDeactivateAccount} style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
-                            {deactivateError && (
-                                <div className="alert alert--error" style={{ padding: '0.55rem 0.7rem', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem' }}>
-                                    {deactivateError}
-                                </div>
-                            )}
+
+                        {pwdError && <div className="alert alert--error" style={{ padding: '0.65rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem' }}>{pwdError}</div>}
+                        {pwdSuccess && <div className="alert alert--success" style={{ padding: '0.65rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', backgroundColor: 'var(--color-success-soft)', color: 'var(--color-success)', border: '1px solid var(--color-success)' }}>{pwdSuccess}</div>}
+
+                        <form onSubmit={handlePwdSubmit} noValidate autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                             <Input
-                                id="deactivatePassword"
-                                label="Enter Password to Deactivate Account"
+                                id="currentPassword"
+                                label="Current Password"
                                 type="password"
-                                value={deactivatePassword}
-                                onChange={(e) => setDeactivatePassword(e.target.value)}
-                                placeholder="Enter your current password"
+                                value={pwdForm.currentPassword}
+                                onChange={(e) => setPwdForm(prev => ({ ...prev, currentPassword: e.target.value }))}
+                                placeholder="Enter current password"
                                 required
                             />
-                            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                            <Input
+                                id="newPassword"
+                                label="New Password"
+                                type="password"
+                                value={pwdForm.newPassword}
+                                onChange={(e) => setPwdForm(prev => ({ ...prev, newPassword: e.target.value }))}
+                                placeholder="Enter new password"
+                                required
+                            />
+
+                            {pwdForm.newPassword && (
+                                <div className="password-strength-container" style={{ marginTop: '-0.25rem', marginBottom: '0.5rem', fontSize: '0.78rem' }}>
+                                    {/* Strength Bar */}
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                                        <span style={{ color: 'var(--color-text-muted)' }}>Strength:</span>
+                                        <span style={{ fontWeight: 600, color: getStrengthDetails(strengthScore).color }}>
+                                            {getStrengthDetails(strengthScore).label}
+                                        </span>
+                                    </div>
+                                    <div style={{ width: '100%', height: '4px', backgroundColor: 'var(--color-border)', borderRadius: '2px', overflow: 'hidden', marginBottom: '0.6rem' }}>
+                                        <div style={{
+                                            width: getStrengthDetails(strengthScore).width,
+                                            height: '100%',
+                                            backgroundColor: getStrengthDetails(strengthScore).color,
+                                            transition: 'width 0.3s ease, background-color 0.3s ease'
+                                        }} />
+                                    </div>
+
+                                    {/* Checklist */}
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', color: 'var(--color-text-muted)', paddingLeft: '0.2rem' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: passwordChecks.length ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
+                                            <span style={{ fontSize: '0.85rem' }}>{passwordChecks.length ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
+                                            <span>At least 8 characters</span>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: (passwordChecks.uppercase && passwordChecks.lowercase) ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
+                                            <span style={{ fontSize: '0.85rem' }}>{(passwordChecks.uppercase && passwordChecks.lowercase) ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
+                                            <span>Uppercase & lowercase letters</span>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: passwordChecks.number ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
+                                            <span style={{ fontSize: '0.85rem' }}>{passwordChecks.number ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
+                                            <span>At least one number</span>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: passwordChecks.specialChar ? 'var(--color-success)' : 'var(--color-text-dim)', transition: 'color 0.2s' }}>
+                                            <span style={{ fontSize: '0.85rem' }}>{passwordChecks.specialChar ? <CheckCircle size={14} color="var(--color-success)" /> : <Circle size={14} color="var(--color-text-dim)" />}</span>
+                                            <span>At least one special character (@, $, !, %, *, ?, &)</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            <Input
+                                id="confirmPassword"
+                                label="Confirm New Password"
+                                type="password"
+                                value={pwdForm.confirmPassword}
+                                onChange={(e) => setPwdForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                                placeholder="Re-enter new password"
+                                required
+                            />
+                            <Button
+                                type="submit"
+                                variant="primary"
+                                disabled={pwdLoading}
+                                style={{ width: '100%', padding: '0.65rem', fontSize: '0.88rem', marginTop: '0.5rem' }}
+                            >
+                                {pwdLoading ? 'Updating Password...' : 'Update Password →'}
+                            </Button>
+                        </form>
+                    </section>
+
+                    {/* Deactivate Account Danger Zone */}
+                    <section className="settings-card settings-danger-card">
+                        <div className="settings-card-header">
+                            <h3 style={{ color: 'var(--color-danger)' }}>
+                                <ShieldAlert size={20} style={{ marginRight: '8px', verticalAlign: 'middle' }} /> Deactivate Account
+                            </h3>
+                            <p>
+                                Temporarily pause your TradeSphere account and immediately sign out all logged-in devices.
+                            </p>
+                        </div>
+
+                        {!showDeactivatePrompt ? (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+                                    You can request reactivation later by contacting TradeSphere support.
+                                </span>
                                 <button
                                     type="button"
-                                    className="btn btn--ghost btn--small"
-                                    onClick={() => {
-                                        setShowDeactivatePrompt(false);
-                                        setDeactivatePassword('');
-                                        setDeactivateError('');
-                                    }}
-                                    disabled={deactivateLoading}
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
                                     className="btn btn--danger btn--small"
-                                    disabled={deactivateLoading}
-                                    style={{ fontWeight: 700 }}
+                                    onClick={() => {
+                                        setDeactivateError('');
+                                        setShowDeactivatePrompt(true);
+                                    }}
+                                    style={{ fontWeight: 600 }}
                                 >
-                                    {deactivateLoading ? 'Deactivating...' : 'Confirm Deactivate'}
+                                    Deactivate Account
                                 </button>
                             </div>
-                        </form>
-                    )}
-                </section>
+                        ) : (
+                            <form onSubmit={handleDeactivateAccount} style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                                {deactivateError && (
+                                    <div className="alert alert--error" style={{ padding: '0.55rem 0.7rem', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem' }}>
+                                        {deactivateError}
+                                    </div>
+                                )}
+                                <Input
+                                    id="deactivatePassword"
+                                    label="Enter Password to Deactivate Account"
+                                    type="password"
+                                    value={deactivatePassword}
+                                    onChange={(e) => setDeactivatePassword(e.target.value)}
+                                    placeholder="Enter your current password"
+                                    required
+                                />
+                                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                                    <button
+                                        type="button"
+                                        className="btn btn--ghost btn--small"
+                                        onClick={() => {
+                                            setShowDeactivatePrompt(false);
+                                            setDeactivatePassword('');
+                                            setDeactivateError('');
+                                        }}
+                                        disabled={deactivateLoading}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        className="btn btn--danger btn--small"
+                                        disabled={deactivateLoading}
+                                        style={{ fontWeight: 700 }}
+                                    >
+                                        {deactivateLoading ? 'Deactivating...' : 'Confirm Deactivate'}
+                                    </button>
+                                </div>
+                            </form>
+                        )}
+                    </section>
                 </div>
             </div>
         </div>

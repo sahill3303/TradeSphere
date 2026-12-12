@@ -519,9 +519,15 @@ export default function OpenTrade() {
             {/* Top Header */}
             <div className="open-trade-header">
                 <div className="open-trade-header__left">
-                    <Button variant="secondary" onClick={() => navigate(backDestination)}>
-                        <ArrowLeft size={16} style={{ marginRight: '6px' }} /> Back
-                    </Button>
+                    <button
+                        type="button"
+                        onClick={() => navigate(backDestination)}
+                        className="ts-back-icon-btn"
+                        title="Go Back"
+                        aria-label="Go Back"
+                    >
+                        <ArrowLeft size={20} />
+                    </button>
                     <div className="open-trade-header__titles">
                         <h2 className="open-trade-header__title">
                             {isLongTerm 

@@ -549,14 +549,14 @@
   font-weight: 600;
   color: var(--color-gold);
   background: var(--color-gold-soft);
-  border: 1px solid rgba(212, 175, 55, 0.28);
+  border: 1px solid rgba(var(--color-accent-rgb, 212, 175, 55), 0.32);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .watchlist-trade-btn:hover {
   background: var(--color-gold);
-  color: #0b0e14;
+  color: var(--color-btn-text);
 }
 
 .watchlist-delete-btn {
@@ -698,14 +698,14 @@
 }
 
 [data-theme='light'] .watchlist-trade-btn {
-  color: #B45309;
-  background: #FEF3C7;
-  border-color: #F59E0B;
+  color: var(--color-gold-dark);
+  background: var(--color-gold-soft);
+  border-color: rgba(var(--color-accent-rgb, 217, 119, 6), 0.45);
 }
 
 [data-theme='light'] .watchlist-trade-btn:hover {
-  background: linear-gradient(135deg, #FBBF24 0%, #F59E0B 100%);
-  color: #1C1404;
+  background: linear-gradient(135deg, var(--color-accent-light, var(--color-gold)) 0%, var(--color-gold) 100%);
+  color: var(--color-btn-text);
 }
 
 .text-right { text-align: right !important; }
@@ -1165,9 +1165,29 @@
   .watchlist-mobile-row__actions {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
-    flex-wrap: wrap;
-    padding-left: 2.35rem;
+    gap: 0.34rem;
+    flex-wrap: nowrap;
+    padding-left: 0;
+    width: 100%;
+  }
+
+  .watchlist-mobile-row__actions .watchlist-chart-btn,
+  .watchlist-mobile-row__actions .watchlist-research-btn,
+  .watchlist-mobile-row__actions .watchlist-trade-btn {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    font-size: 0.69rem;
+    padding: 0.34rem 0.42rem;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .watchlist-mobile-row__actions .watchlist-delete-btn {
+    flex-shrink: 0;
+    padding: 0.34rem 0.5rem;
+    min-width: 30px;
+    height: 28px;
   }
 
   .watchlist-chart-modal {
