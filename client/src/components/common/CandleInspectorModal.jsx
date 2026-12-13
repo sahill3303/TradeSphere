@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
     X, ChevronLeft, ChevronRight, TrendingUp, TrendingDown,
@@ -91,6 +91,21 @@ export default function CandleInspectorModal({
     onClose,
 }) {
     const candles = useMemo(() => chartData?.candles || [], [chartData]);
+    const [isMobile, setIsMobile] = useState(() =>
+        typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+    );
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+        const mq = window.matchMedia('(max-width: 768px)');
+        const sync = () => setIsMobile(mq.matches || window.innerWidth <= 768);
+        mq.addEventListener('change', sync);
+        window.addEventListener('resize', sync);
+        return () => {
+            mq.removeEventListener('change', sync);
+            window.removeEventListener('resize', sync);
+        };
+    }, []);
     const c = candleIndex != null && candleIndex >= 0 && candleIndex < candles.length
         ? candles[candleIndex]
         : null;
@@ -433,7 +448,7 @@ export default function CandleInspectorModal({
                         </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '0.5rem' : '0.4rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
                         <button
                             type="button"
                             disabled={candleIndex <= 0}
@@ -443,18 +458,18 @@ export default function CandleInspectorModal({
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px',
-                                padding: '0.38rem 0.6rem',
+                                padding: isMobile ? '0.48rem 0.72rem' : '0.38rem 0.6rem',
                                 borderRadius: '8px',
                                 border: '1px solid var(--color-border)',
                                 background: 'var(--color-surface-alt)',
                                 color: 'var(--color-text)',
-                                fontSize: '0.75rem',
+                                fontSize: isMobile ? '0.8rem' : '0.75rem',
                                 fontWeight: 600,
                                 cursor: candleIndex <= 0 ? 'not-allowed' : 'pointer',
                                 opacity: candleIndex <= 0 ? 0.45 : 1,
                             }}
                         >
-                            <ChevronLeft size={14} /> Prev
+                            <ChevronLeft size={isMobile ? 16 : 14} /> Prev
                         </button>
                         <button
                             type="button"
@@ -465,37 +480,39 @@ export default function CandleInspectorModal({
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px',
-                                padding: '0.38rem 0.6rem',
+                                padding: isMobile ? '0.48rem 0.72rem' : '0.38rem 0.6rem',
                                 borderRadius: '8px',
                                 border: '1px solid var(--color-border)',
                                 background: 'var(--color-surface-alt)',
                                 color: 'var(--color-text)',
-                                fontSize: '0.75rem',
+                                fontSize: isMobile ? '0.8rem' : '0.75rem',
                                 fontWeight: 600,
                                 cursor: candleIndex >= candles.length - 1 ? 'not-allowed' : 'pointer',
                                 opacity: candleIndex >= candles.length - 1 ? 0.45 : 1,
                             }}
                         >
-                            Next <ChevronRight size={14} />
+                            Next <ChevronRight size={isMobile ? 16 : 14} />
                         </button>
                         <button
                             type="button"
                             onClick={onClose}
                             aria-label="Close candle inspector"
+                            title="Close"
                             style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                border: '1px solid var(--color-border)',
-                                background: 'var(--color-surface-alt)',
-                                color: 'var(--color-text)',
+                                width: isMobile ? '46px' : '34px',
+                                height: isMobile ? '46px' : '34px',
+                                borderRadius: isMobile ? '12px' : '8px',
+                                border: isMobile ? '1.5px solid rgba(239, 68, 68, 0.55)' : '1px solid var(--color-border)',
+                                background: isMobile ? 'rgba(239, 68, 68, 0.16)' : 'var(--color-surface-alt)',
+                                color: isMobile ? '#f87171' : 'var(--color-text)',
                                 cursor: 'pointer',
+                                flexShrink: 0,
                             }}
                         >
-                            <X size={16} />
+                            <X size={isMobile ? 26 : 17} strokeWidth={isMobile ? 2.6 : 2} />
                         </button>
                     </div>
                 </div>
@@ -1025,6 +1042,31 @@ export default function CandleInspectorModal({
                         </div>
                     </div>
                 </div>
+
+                {isMobile && (
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        style={{
+                            marginTop: '1rem',
+                            width: '100%',
+                            minHeight: '48px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                            borderRadius: '12px',
+                            border: '1.5px solid rgba(239, 68, 68, 0.5)',
+                            background: 'rgba(239, 68, 68, 0.14)',
+                            color: '#f87171',
+                            fontSize: '0.95rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                        }}
+                    >
+                        <X size={22} strokeWidth={2.6} /> Close Candle Overview
+                    </button>
+                )}
             </div>
         </div>,
         document.body

@@ -1,6 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Zoomed Candle Inspector now plots a 41-bar (-20 to +20 candles) price action window with Swing High/Low pivots, EMA curve, S&R window guides, and overlaid pattern trendlines around the selected candle"
+    "Candle Inspector now opens strictly when you click directly on a candle's body or wick (desktop) or click-and-hold a candle (mobile), ignoring background whitespace clicks",
+    "Added a large close cross button in mobile view on the zoomed Candle Inspector popup for effortless closing"
   ]
 }

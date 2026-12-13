@@ -1175,14 +1175,122 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const bumpTick = () => setRenderTick(t => t + 1);
         chart.timeScale().subscribeVisibleLogicalRangeChange(bumpTick);
         chart.timeScale().subscribeVisibleTimeRangeChange(bumpTick);
+
+        const findHitCandleAtPoint = (x, y) => {
+            if (x == null || y == null || isNaN(x) || isNaN(y)) return null;
+            const pane0H = chart.paneSize?.(0)?.height;
+            const plotH = pane0H && pane0H > 40 ? pane0H : Math.max(120, effectiveHeight - 28);
+            const plotW = chart.timeScale?.()?.width?.() || el.clientWidth;
+            if (x < 0 || x > plotW || y < 0 || y > plotH) return null;
+
+            const logical = chart.timeScale().coordinateToLogical(x);
+            if (logical == null || isNaN(logical)) return null;
+            const idx = Math.round(logical);
+            if (idx < 0 || idx >= chartData.candles.length) return null;
+
+            const barX = chart.timeScale().logicalToCoordinate(idx);
+            if (barX == null || isNaN(barX) || Math.abs(x - barX) > 14) return null;
+
+            const bar = chartData.candles[idx];
+            if (chartType === 'area') {
+                const yClose = mainSeries.priceToCoordinate(Number(bar.close));
+                if (yClose == null || isNaN(yClose)) return null;
+                return Math.abs(y - yClose) <= 16 ? idx : null;
+            }
+
+            const yHigh = mainSeries.priceToCoordinate(Number(bar.high));
+            const yLow = mainSeries.priceToCoordinate(Number(bar.low));
+            if (yHigh == null || yLow == null || isNaN(yHigh) || isNaN(yLow)) return null;
+            const minY = Math.min(yHigh, yLow) - 8;
+            const maxY = Math.max(yHigh, yLow) + 8;
+            return y >= minY && y <= maxY ? idx : null;
+        };
+
+        let holdTimer = null;
+        let holdOrigin = null;
+        let holdOpened = false;
+
+        const clearHold = () => {
+            if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = null;
+            }
+            holdOrigin = null;
+        };
+
+        const startHoldCheck = (clientX, clientY, requireHold) => {
+            if (!requireHold) return;
+            if (activeToolRef.current !== 'pan' || dragStateRef.current || recentDrawingClickRef.current) return;
+            const rect = el.getBoundingClientRect();
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+            const hitIdx = findHitCandleAtPoint(x, y);
+            if (hitIdx === null) return;
+
+            clearHold();
+            holdOpened = false;
+            holdOrigin = { x: clientX, y: clientY };
+            holdTimer = setTimeout(() => {
+                holdTimer = null;
+                holdOpened = true;
+                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                    try { navigator.vibrate(14); } catch { /* ignore */ }
+                }
+                setInspectedCandleIdx(hitIdx);
+                setTimeout(() => { holdOpened = false; }, 350);
+            }, 420);
+        };
+
+        const onPointerDown = (e) => {
+            const isMobileOrTouch = window.innerWidth <= 768 || e.pointerType === 'touch';
+            if (isMobileOrTouch && (e.pointerType === 'touch' || e.button === 0)) {
+                startHoldCheck(e.clientX, e.clientY, true);
+            }
+        };
+        const onPointerMove = (e) => {
+            if (!holdTimer || !holdOrigin) return;
+            if (Math.hypot(e.clientX - holdOrigin.x, e.clientY - holdOrigin.y) > 10) {
+                clearHold();
+            }
+        };
+        const onTouchStart = (e) => {
+            if (window.innerWidth > 768) return;
+            if (!e.touches || e.touches.length !== 1) {
+                clearHold();
+                return;
+            }
+            if (!holdTimer) {
+                startHoldCheck(e.touches[0].clientX, e.touches[0].clientY, true);
+            }
+        };
+        const onTouchMove = (e) => {
+            if (!holdTimer || !holdOrigin || !e.touches || e.touches.length !== 1) {
+                clearHold();
+                return;
+            }
+            if (Math.hypot(e.touches[0].clientX - holdOrigin.x, e.touches[0].clientY - holdOrigin.y) > 10) {
+                clearHold();
+            }
+        };
+
+        el.addEventListener('pointerdown', onPointerDown, true);
+        el.addEventListener('pointermove', onPointerMove, true);
+        el.addEventListener('pointerup', clearHold, true);
+        el.addEventListener('pointercancel', clearHold, true);
+        el.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+        el.addEventListener('touchmove', onTouchMove, { capture: true, passive: true });
+        el.addEventListener('touchend', clearHold, true);
+        el.addEventListener('touchcancel', clearHold, true);
+
         chart.subscribeClick((param) => {
             setSelectedId(null);
-            if (activeToolRef.current !== 'pan' || dragStateRef.current) return;
-            if (Date.now() - recentDrawingClickRef.current < 260) return;
-            if (!param || !param.time) return;
-            const clicked = candleMap.get(String(param.time));
-            if (clicked && typeof clicked.index === 'number') {
-                setInspectedCandleIdx(clicked.index);
+            if (activeToolRef.current !== 'pan' || dragStateRef.current || recentDrawingClickRef.current) return;
+            // Mobile mode (<=768px) opens Candle Overview ONLY on click-and-hold, never on normal tap
+            if (window.innerWidth <= 768 || holdOpened) return;
+            if (!param || !param.point) return;
+            const hitIdx = findHitCandleAtPoint(param.point.x, param.point.y);
+            if (hitIdx !== null) {
+                setInspectedCandleIdx(hitIdx);
             }
         });
 
@@ -1198,6 +1306,15 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const syncTimer = setTimeout(bumpTick, 80);
 
         return () => {
+            clearHold();
+            el.removeEventListener('pointerdown', onPointerDown, true);
+            el.removeEventListener('pointermove', onPointerMove, true);
+            el.removeEventListener('pointerup', clearHold, true);
+            el.removeEventListener('pointercancel', clearHold, true);
+            el.removeEventListener('touchstart', onTouchStart, true);
+            el.removeEventListener('touchmove', onTouchMove, true);
+            el.removeEventListener('touchend', clearHold, true);
+            el.removeEventListener('touchcancel', clearHold, true);
             cancelAnimationFrame(rafId);
             clearTimeout(syncTimer);
             resizeObserver.disconnect();
@@ -2662,7 +2779,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                 </button>
                             )}
                             <span style={{ marginLeft: 'auto', fontSize: '0.68rem', color: 'var(--color-text-dim)' }}>
-                                Tip: Click any candle for zoomed view
+                                {isCompactScreen ? 'Tip: Press & hold a candle to inspect' : 'Tip: Click directly on any candle to inspect'}
                             </span>
                         </div>
 
