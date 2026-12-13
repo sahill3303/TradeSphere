@@ -1,0 +1,282 @@
+/* Desktop-only Excel Spreadsheet Mode for Bulk Trade Entry & Quick Management */
+.excel-sheet-shell {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+
+.excel-sheet-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.75rem 1rem;
+    background: var(--color-surface-alt);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.excel-sheet-tabs {
+    display: inline-flex;
+    align-items: center;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+}
+
+.excel-sheet-tab {
+    border: none;
+    background: transparent;
+    color: var(--color-text-muted);
+    padding: 0.38rem 0.78rem;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s ease;
+    font-family: inherit;
+}
+
+.excel-sheet-tab.active {
+    background: var(--color-gold);
+    color: #0b0e14;
+    font-weight: 700;
+}
+
+.excel-sheet-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.excel-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0.42rem 0.75rem;
+    border-radius: 7px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.excel-btn:hover:not(:disabled) {
+    border-color: var(--color-gold);
+    color: var(--color-gold);
+}
+
+.excel-btn--primary {
+    background: var(--color-gold);
+    border-color: var(--color-gold);
+    color: #0b0e14 !important;
+    font-weight: 700;
+}
+
+.excel-btn--primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+    color: #0b0e14 !important;
+}
+
+.excel-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.excel-hint-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    padding: 0.45rem 1rem;
+    background: rgba(var(--color-accent-rgb, 212, 175, 55), 0.08);
+    border-bottom: 1px solid var(--color-border);
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+.excel-grid-scroll {
+    width: 100%;
+    max-height: 62vh;
+    overflow: auto;
+    position: relative;
+}
+
+.excel-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 0.8rem;
+}
+
+.excel-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: var(--color-surface-alt);
+    color: var(--color-text-muted);
+    font-size: 0.71rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 0.5rem 0.45rem;
+    border-right: 1px solid var(--color-border);
+    border-bottom: 2px solid var(--color-border);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.excel-table tbody td {
+    border-right: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-border);
+    padding: 0;
+    vertical-align: middle;
+    background: var(--color-surface);
+}
+
+.excel-table tbody tr:nth-child(even) td {
+    background: rgba(148, 163, 184, 0.03);
+}
+
+.excel-table tbody tr.is-dirty td:first-child {
+    box-shadow: inset 3px 0 0 var(--color-gold);
+}
+
+.excel-row-num {
+    text-align: center !important;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--color-text-dim);
+    background: var(--color-surface-alt) !important;
+    user-select: none;
+}
+
+.excel-cell-input,
+.excel-cell-select {
+    width: 100%;
+    height: 34px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--color-text);
+    font-size: 0.8rem;
+    font-family: inherit;
+    padding: 0 0.45rem;
+    box-sizing: border-box;
+}
+
+.excel-cell-input:focus,
+.excel-cell-select:focus {
+    background: rgba(var(--color-accent-rgb, 212, 175, 55), 0.09);
+    box-shadow: inset 0 0 0 2px var(--color-gold);
+}
+
+.excel-cell-input--num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.excel-cell-input--symbol {
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.excel-cell-input:disabled,
+.excel-cell-select:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+}
+
+.excel-cell-select option {
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+
+.excel-cell-pnl {
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 0.5rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.excel-row-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 4px;
+}
+
+.excel-icon-btn {
+    border: none;
+    background: transparent;
+    color: var(--color-text-dim);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.excel-icon-btn:hover {
+    color: var(--color-gold);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.excel-icon-btn--danger:hover {
+    color: #f87171;
+    background: rgba(248, 113, 113, 0.12);
+}
+
+.excel-sheet-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    background: var(--color-surface-alt);
+    border-top: 1px solid var(--color-border);
+    font-size: 0.8rem;
+}
+
+.excel-stats-group {
+    display: flex;
+    align-items: center;
+    gap: 1.15rem;
+    flex-wrap: wrap;
+    color: var(--color-text-muted);
+}
+
+.excel-stats-group strong {
+    color: var(--color-text);
+}
+
+.excel-paste-box {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--color-border);
+    background: rgba(56, 189, 248, 0.05);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}

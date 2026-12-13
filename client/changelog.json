@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Mobile feature tour now blinks the sidebar menu button 2 seconds after onboarding and starts only when you open the sidebar",
-    "Added smooth auto-scrolling on both mobile and desktop sidebar tours so the last features (Research, Notes, Your Accounts) remain clearly visible above the info card"
+    "Added Desktop Excel Sheet Mode in Trades so you can batch-enter multiple old closed or new open trades, paste rows from Excel/CSV, and close multiple active trades with notes",
+    "Upgraded Trade Lifecycle Log & Partial Exit flow: clear step-by-step audit trail across Initial Buy, Partial Profit/Loss Booking, Pyramiding/Adding Shares (with live Avg price updates), Full Exit, and moving remaining shares directly to Long-Term Portfolio"
   ]
 }

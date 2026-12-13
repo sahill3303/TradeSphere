@@ -290,6 +290,46 @@ export const runMigrations = async () => {
         `);
         console.log('✅ Trade transactions & paper trade transactions tables verified.');
 
+        // 8b. Ensure trade lifecycle columns on trades and trade_transactions
+        try {
+            const [tradeCols] = await db.query(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trades'`
+            );
+            const tradeColNames = tradeCols.map(c => c.COLUMN_NAME.toLowerCase());
+            if (!tradeColNames.includes('parent_trade_id')) {
+                await db.query(`ALTER TABLE trades ADD COLUMN parent_trade_id INT DEFAULT NULL`);
+            }
+            if (!tradeColNames.includes('root_trade_id')) {
+                await db.query(`ALTER TABLE trades ADD COLUMN root_trade_id INT DEFAULT NULL, ADD INDEX idx_trades_root (root_trade_id)`);
+            }
+
+            const [txCols] = await db.query(
+                `SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trade_transactions'`
+            );
+            const txColNames = txCols.map(c => c.COLUMN_NAME.toLowerCase());
+            const typeCol = txCols.find(c => c.COLUMN_NAME.toLowerCase() === 'type');
+            if (typeCol && typeCol.CHARACTER_MAXIMUM_LENGTH && Number(typeCol.CHARACTER_MAXIMUM_LENGTH) < 32) {
+                await db.query(`ALTER TABLE trade_transactions MODIFY COLUMN type VARCHAR(32) NOT NULL`);
+            }
+            if (!txColNames.includes('qty_before')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_before INT DEFAULT NULL`);
+            }
+            if (!txColNames.includes('qty_after')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_after INT DEFAULT NULL`);
+            }
+            if (!txColNames.includes('avg_price_before')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_before DECIMAL(15,2) DEFAULT NULL`);
+            }
+            if (!txColNames.includes('avg_price_after')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_after DECIMAL(15,2) DEFAULT NULL`);
+            }
+            if (!txColNames.includes('related_trade_id')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN related_trade_id INT DEFAULT NULL`);
+            }
+        } catch (lifecycleErr) {
+            console.error('trade lifecycle schema notice:', lifecycleErr.message);
+        }
+
         // 9. Verify Chart Drawings & Account Workspace Preferences Table
         await db.query(`
             CREATE TABLE IF NOT EXISTS chart_drawings (

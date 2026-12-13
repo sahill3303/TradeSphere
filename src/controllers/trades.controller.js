@@ -12,6 +12,92 @@ function isValidYear(dateStr) {
     return year >= 2000 && year <= 2099;
 }
 
+let lifecycleSchemaReadyPromise = null;
+async function ensureTradeLifecycleSchema() {
+    if (!lifecycleSchemaReadyPromise) {
+        lifecycleSchemaReadyPromise = (async () => {
+            const [tradeCols] = await db.query(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trades'`
+            );
+            const tradeColNames = tradeCols.map(c => c.COLUMN_NAME.toLowerCase());
+            if (!tradeColNames.includes('parent_trade_id')) {
+                await db.query(`ALTER TABLE trades ADD COLUMN parent_trade_id INT DEFAULT NULL`);
+            }
+            if (!tradeColNames.includes('root_trade_id')) {
+                await db.query(`ALTER TABLE trades ADD COLUMN root_trade_id INT DEFAULT NULL, ADD INDEX idx_trades_root (root_trade_id)`);
+            }
+
+            const [txCols] = await db.query(
+                `SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trade_transactions'`
+            );
+            const txColNames = txCols.map(c => c.COLUMN_NAME.toLowerCase());
+            const typeCol = txCols.find(c => c.COLUMN_NAME.toLowerCase() === 'type');
+            if (typeCol && typeCol.CHARACTER_MAXIMUM_LENGTH && Number(typeCol.CHARACTER_MAXIMUM_LENGTH) < 32) {
+                await db.query(`ALTER TABLE trade_transactions MODIFY COLUMN type VARCHAR(32) NOT NULL`);
+            }
+            if (!txColNames.includes('qty_before')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_before INT DEFAULT NULL`);
+            }
+            if (!txColNames.includes('qty_after')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_after INT DEFAULT NULL`);
+            }
+            if (!txColNames.includes('avg_price_before')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_before DECIMAL(15,2) DEFAULT NULL`);
+            }
+            if (!txColNames.includes('avg_price_after')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_after DECIMAL(15,2) DEFAULT NULL`);
+            }
+            if (!txColNames.includes('related_trade_id')) {
+                await db.query(`ALTER TABLE trade_transactions ADD COLUMN related_trade_id INT DEFAULT NULL`);
+            }
+        })().catch((err) => {
+            lifecycleSchemaReadyPromise = null;
+            console.error('ensureTradeLifecycleSchema error:', err.message);
+        });
+    }
+    return lifecycleSchemaReadyPromise;
+}
+
+async function recordTradeTransaction({
+    trade_id,
+    admin_id,
+    type,
+    quantity,
+    price,
+    pnl = null,
+    transaction_date,
+    notes = null,
+    qty_before = null,
+    qty_after = null,
+    avg_price_before = null,
+    avg_price_after = null,
+    related_trade_id = null,
+}) {
+    await ensureTradeLifecycleSchema();
+    const safeDate = transaction_date || new Date().toISOString().split('T')[0];
+    await db.query(
+        `INSERT INTO trade_transactions (
+            trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes,
+            qty_before, qty_after, avg_price_before, avg_price_after, related_trade_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+            trade_id,
+            admin_id,
+            type,
+            quantity,
+            price,
+            pnl,
+            safeDate,
+            notes,
+            qty_before,
+            qty_after,
+            avg_price_before,
+            avg_price_after,
+            related_trade_id,
+        ]
+    );
+}
+
 // 🔹 OPEN TRADE
 export const openTrade = async (req, res) => {
     try {
@@ -72,20 +158,20 @@ export const openTrade = async (req, res) => {
 
         // Record initial execution transaction in trade_transactions
         try {
-            await db.query(
-                `INSERT INTO trade_transactions (
-                    trade_id, admin_id, type, quantity, price, transaction_date, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                [
-                    trade_id,
-                    adminId,
-                    trade_type === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
-                    quantity,
-                    entry_price,
-                    trade_date || new Date().toISOString().split('T')[0],
-                    entry_notes || 'Initial Position Execution'
-                ]
-            );
+            await recordTradeTransaction({
+                trade_id,
+                admin_id: adminId,
+                type: trade_type === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
+                quantity,
+                price: entry_price,
+                transaction_date: trade_date || new Date().toISOString().split('T')[0],
+                notes: entry_notes || 'Initial Position Execution',
+                qty_before: 0,
+                qty_after: Number(quantity),
+                avg_price_before: 0,
+                avg_price_after: Number(entry_price),
+                related_trade_id: trade_id,
+            });
         } catch (trxErr) {
             console.error('Failed to record initial trade transaction:', trxErr);
         }
@@ -153,6 +239,8 @@ export const exitTrade = async (req, res) => {
     try {
         const { trade_id } = req.params;
 
+        await ensureTradeLifecycleSchema();
+
         const {
             exit_price,
             exit_nifty_mood,
@@ -161,7 +249,8 @@ export const exitTrade = async (req, res) => {
             conclusion,
             exit_notes,
             exit_date,
-            quantity: exitQuantity
+            quantity: exitQuantity,
+            move_remaining_to_portfolio = false
         } = req.body;
 
         if (!exit_price) {
@@ -224,7 +313,16 @@ export const exitTrade = async (req, res) => {
             : (exit_reason || null);
 
         if (isPartial) {
-            const remainingQuantity = trade.quantity - finalQuantity;
+            const remainingQuantity = Number(trade.quantity) - finalQuantity;
+            const qtyBefore = Number(trade.quantity);
+            const avgBefore = Number(trade.entry_price);
+            const rootId = trade.root_trade_id || trade.trade_id;
+            const moveRemToPortfolio = Boolean(move_remaining_to_portfolio) && remainingQuantity > 0;
+
+            // Ensure original root trade has root_trade_id set
+            if (!trade.root_trade_id) {
+                await db.query(`UPDATE trades SET root_trade_id = ? WHERE trade_id = ?`, [rootId, trade_id]);
+            }
 
             // 1. Create a new CLOSED trade record for the exited portion
             const [insertResult] = await db.query(
@@ -234,9 +332,9 @@ export const exitTrade = async (req, res) => {
                     entry_nifty_mood, entry_notes, trade_date, status,
                     exit_price, exit_nifty_mood, exit_reason, exit_emotion,
                     conclusion, exit_notes, total_pnl, exit_date, closed_at,
-                    admin_id, created_at
+                    admin_id, created_at, parent_trade_id, root_trade_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?)`,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)`,
                 [
                     trade.stock_name,
                     trade.trade_type,
@@ -260,7 +358,9 @@ export const exitTrade = async (req, res) => {
                     pnl,
                     actualExitDate,
                     req.user.id,
-                    trade.created_at || new Date()
+                    trade.created_at || new Date(),
+                    Number(trade_id),
+                    rootId
                 ]
             );
 
@@ -297,50 +397,95 @@ export const exitTrade = async (req, res) => {
             }
 
             // Add note on closed trade record
-            const closedPartialNote = `⚡ Partial Exit Booked: ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). Reason: ${effectiveExitReason}.${finalNotes ? ` Notes: "${finalNotes}"` : ''} (Original position was ${trade.quantity} qty)`;
+            const closedPartialNote = `⚡ Partial Exit Booked: ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). Reason: ${effectiveExitReason}.${finalNotes ? ` Notes: "${finalNotes}"` : ''} (From ${qtyBefore} qty; ${remainingQuantity} qty ${moveRemToPortfolio ? 'moved to Long-Term Portfolio' : 'kept running'})`;
             await db.query(
                 `INSERT INTO trade_notes (trade_id, note_text)
                  VALUES (?, ?)`,
                 [newClosedTradeId, closedPartialNote]
             );
 
-            // 2. Keep the original trade OPEN with the remaining quantity
-            await db.query(
-                `UPDATE trades
-                 SET quantity = ?
-                 WHERE trade_id = ? AND admin_id = ?`,
-                [remainingQuantity, trade_id, req.user.id]
-            );
+            // 2. Keep remaining shares OPEN (either still in Trades or moved to Long-Term Portfolio)
+            if (moveRemToPortfolio) {
+                await db.query(
+                    `UPDATE trades
+                     SET quantity = ?, mode = 'LONG TERM', leverage = 1
+                     WHERE trade_id = ? AND admin_id = ?`,
+                    [remainingQuantity, trade_id, req.user.id]
+                );
+            } else {
+                await db.query(
+                    `UPDATE trades
+                     SET quantity = ?
+                     WHERE trade_id = ? AND admin_id = ?`,
+                    [remainingQuantity, trade_id, req.user.id]
+                );
+            }
 
-            // Add note on open trade record
-            const openPartialNote = `⚡ Partial Profit/Loss Booked: Sold ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). ${remainingQuantity} qty remaining in position. Reason: ${effectiveExitReason}.${finalNotes ? ` Notes: "${finalNotes}"` : ''}`;
+            // Add note on continuing trade/portfolio record
+            const openPartialNote = moveRemToPortfolio
+                ? `⚡ Partial Exit Booked: Sold ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). Moved remaining ${remainingQuantity} qty @ Avg ₹${avgBefore.toFixed(2)} to Long-Term Portfolio.${finalNotes ? ` Notes: "${finalNotes}"` : ''}`
+                : `⚡ Partial Profit/Loss Booked: Sold ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). ${remainingQuantity} qty remaining in position. Reason: ${effectiveExitReason}.${finalNotes ? ` Notes: "${finalNotes}"` : ''}`;
             await db.query(
                 `INSERT INTO trade_notes (trade_id, note_text)
                  VALUES (?, ?)`,
                 [trade_id, openPartialNote]
             );
 
-            // Record transaction in trade_transactions
+            // Record transaction(s) in trade_transactions anchored on rootId
             try {
-                await db.query(
-                    `INSERT INTO trade_transactions (
-                        trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes
-                    ) VALUES (?, ?, 'PARTIAL_EXIT', ?, ?, ?, ?, ?)`,
-                    [trade_id, req.user.id, finalQuantity, exit_price, pnl, actualExitDate, effectiveExitReason || 'Partial Exit Booked']
-                );
+                await recordTradeTransaction({
+                    trade_id: rootId,
+                    admin_id: req.user.id,
+                    type: 'PARTIAL_EXIT',
+                    quantity: finalQuantity,
+                    price: exit_price,
+                    pnl,
+                    transaction_date: actualExitDate,
+                    notes: finalNotes || effectiveExitReason || 'Partial Exit Booked',
+                    qty_before: qtyBefore,
+                    qty_after: remainingQuantity,
+                    avg_price_before: avgBefore,
+                    avg_price_after: avgBefore,
+                    related_trade_id: newClosedTradeId,
+                });
+
+                if (moveRemToPortfolio) {
+                    await recordTradeTransaction({
+                        trade_id: rootId,
+                        admin_id: req.user.id,
+                        type: 'MOVE_TO_PORTFOLIO',
+                        quantity: remainingQuantity,
+                        price: avgBefore,
+                        pnl: null,
+                        transaction_date: actualExitDate,
+                        notes: `Kept remaining ${remainingQuantity} shares after partial booking and moved them from ${trade.mode} to Long-Term Portfolio`,
+                        qty_before: remainingQuantity,
+                        qty_after: remainingQuantity,
+                        avg_price_before: avgBefore,
+                        avg_price_after: avgBefore,
+                        related_trade_id: Number(trade_id),
+                    });
+                }
             } catch (tErr) {
                 console.error('Failed to record partial exit transaction:', tErr);
             }
 
             return res.json({
-                message: `Partially exited ${finalQuantity} qty. ${remainingQuantity} qty remaining.`,
+                message: moveRemToPortfolio
+                    ? `Booked ${finalQuantity} qty and moved remaining ${remainingQuantity} qty to Long-Term Portfolio.`
+                    : `Partially exited ${finalQuantity} qty. ${remainingQuantity} qty remaining.`,
                 is_partial: true,
+                moved_remaining_to_portfolio: moveRemToPortfolio,
                 exited_trade_id: newClosedTradeId,
                 remaining_quantity: remainingQuantity,
                 exited_quantity: finalQuantity,
                 total_pnl: pnl
             });
         }
+
+        const rootId = trade.root_trade_id || Number(trade_id);
+        const qtyBefore = Number(trade.quantity);
+        const avgBefore = Number(trade.entry_price);
 
         // Full exit: close original trade
         await db.query(
@@ -354,6 +499,7 @@ export const exitTrade = async (req, res) => {
                  total_pnl = ?,
                  exit_date = ?,
                  quantity = ?,
+                 root_trade_id = COALESCE(root_trade_id, ?),
                  status = 'CLOSED',
                  closed_at = NOW()
              WHERE trade_id = ? AND admin_id = ?`,
@@ -367,19 +513,29 @@ export const exitTrade = async (req, res) => {
                 pnl,
                 actualExitDate,
                 finalQuantity,
+                rootId,
                 trade_id,
                 req.user.id
             ]
         );
 
-        // Record full exit in trade_transactions
+        // Record full exit in trade_transactions anchored on rootId
         try {
-            await db.query(
-                `INSERT INTO trade_transactions (
-                    trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes
-                ) VALUES (?, ?, 'FULL_EXIT', ?, ?, ?, ?, ?)`,
-                [trade_id, req.user.id, finalQuantity, exit_price, pnl, actualExitDate, exit_reason || 'Position Exited']
-            );
+            await recordTradeTransaction({
+                trade_id: rootId,
+                admin_id: req.user.id,
+                type: 'FULL_EXIT',
+                quantity: finalQuantity,
+                price: exit_price,
+                pnl,
+                transaction_date: actualExitDate,
+                notes: finalNotes || exit_reason || 'Full Position Exited',
+                qty_before: qtyBefore,
+                qty_after: 0,
+                avg_price_before: avgBefore,
+                avg_price_after: avgBefore,
+                related_trade_id: Number(trade_id),
+            });
         } catch (tErr) {
             console.error('Failed to record full exit transaction:', tErr);
         }
@@ -403,9 +559,10 @@ export const exitTrade = async (req, res) => {
 // 🔹 ADD QUANTITY TO OPEN TRADE (PARTIAL BUYING / PYRAMIDING)
 export const addTradeQuantity = async (req, res) => {
     try {
+        await ensureTradeLifecycleSchema();
         const adminId = req.user.id;
         const { trade_id } = req.params;
-        const { quantity, price, trade_date, notes } = req.body;
+        const { quantity, price, trade_date, execution_date, notes } = req.body;
 
         const addQty = Number(quantity);
         const addPrice = Number(price);
@@ -433,29 +590,39 @@ export const addTradeQuantity = async (req, res) => {
         const currentPrice = Number(trade.entry_price);
         const newTotalQty = currentQty + addQty;
         const newWeightedAvg = Number((((currentQty * currentPrice) + (addQty * addPrice)) / newTotalQty).toFixed(2));
+        const rootId = trade.root_trade_id || Number(trade_id);
 
-        // Update trade quantity & entry price
+        // Update trade quantity & weighted entry price
         await db.query(
-            `UPDATE trades SET quantity = ?, entry_price = ? WHERE trade_id = ? AND admin_id = ?`,
-            [newTotalQty, newWeightedAvg, trade_id, adminId]
+            `UPDATE trades SET quantity = ?, entry_price = ?, root_trade_id = COALESCE(root_trade_id, ?) WHERE trade_id = ? AND admin_id = ?`,
+            [newTotalQty, newWeightedAvg, rootId, trade_id, adminId]
         );
 
-        const trxDate = trade_date || new Date().toISOString().split('T')[0];
+        const trxDate = trade_date || execution_date || new Date().toISOString().split('T')[0];
 
-        // Insert into trade_transactions
-        await db.query(
-            `INSERT INTO trade_transactions (
-                trade_id, admin_id, type, quantity, price, transaction_date, notes
-            ) VALUES (?, ?, 'ADD_BUY', ?, ?, ?, ?)`,
-            [trade_id, adminId, addQty, addPrice, trxDate, notes || `Added ${addQty} shares @ ₹${addPrice.toFixed(2)}`]
-        );
+        // Insert into trade_transactions anchored on rootId
+        await recordTradeTransaction({
+            trade_id: rootId,
+            admin_id: adminId,
+            type: 'ADD_BUY',
+            quantity: addQty,
+            price: addPrice,
+            pnl: null,
+            transaction_date: trxDate,
+            notes: notes ? notes.trim() : `Added ${addQty} shares @ ₹${addPrice.toFixed(2)} (Avg ₹${currentPrice.toFixed(2)} → ₹${newWeightedAvg.toFixed(2)})`,
+            qty_before: currentQty,
+            qty_after: newTotalQty,
+            avg_price_before: currentPrice,
+            avg_price_after: newWeightedAvg,
+            related_trade_id: Number(trade_id),
+        });
 
         // Add audit note to trade_notes
         await db.query(
             `INSERT INTO trade_notes (trade_id, note_text) VALUES (?, ?)`,
             [
                 trade_id,
-                `⚡ Added ${addQty} shares @ ₹${addPrice.toFixed(2)} on ${trxDate}. Position enlarged from ${currentQty} to ${newTotalQty} shares. New weighted average entry price: ₹${newWeightedAvg.toFixed(2)}.${notes ? ` Notes: "${notes}"` : ''}`
+                `⚡ Added ${addQty} shares @ ₹${addPrice.toFixed(2)} on ${trxDate}. Position updated: ${currentQty} → ${newTotalQty} shares. Weighted Avg Entry: ₹${currentPrice.toFixed(2)} → ₹${newWeightedAvg.toFixed(2)}.${notes ? ` Notes: "${notes.trim()}"` : ''}`
             ]
         );
 
@@ -471,9 +638,10 @@ export const addTradeQuantity = async (req, res) => {
     }
 };
 
-// 🔹 GET TRADE TRANSACTION TRANCHES / LEDGER
+// 🔹 GET TRADE TRANSACTION TRANCHES / LIFECYCLE LEDGER
 export const getTradeTransactions = async (req, res) => {
     try {
+        await ensureTradeLifecycleSchema();
         const adminId = req.user.id;
         const { trade_id } = req.params;
 
@@ -486,9 +654,24 @@ export const getTradeTransactions = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Trade not found' });
         }
 
+        const rootId = trade.root_trade_id || trade.trade_id;
+
+        // Fetch all sibling slices/positions sharing the same root lineage
+        const [siblings] = await db.query(
+            `SELECT trade_id, stock_name, mode, trade_type, status, quantity, entry_price, exit_price, total_pnl, trade_date, exit_date, parent_trade_id, root_trade_id, created_at, closed_at
+             FROM trades
+             WHERE admin_id = ? AND is_deleted = FALSE AND (trade_id = ? OR root_trade_id = ?)
+             ORDER BY created_at ASC, trade_id ASC`,
+            [adminId, rootId, rootId]
+        );
+
+        const siblingIds = siblings.length > 0 ? siblings.map(s => s.trade_id) : [Number(trade_id)];
+
         const [rows] = await db.query(
-            `SELECT * FROM trade_transactions WHERE trade_id = ? ORDER BY transaction_date ASC, id ASC`,
-            [trade_id]
+            `SELECT * FROM trade_transactions
+             WHERE admin_id = ? AND (trade_id IN (?) OR related_trade_id IN (?))
+             ORDER BY transaction_date ASC, created_at ASC, id ASC`,
+            [adminId, siblingIds, siblingIds]
         );
 
         let transactions = rows;
@@ -501,8 +684,13 @@ export const getTradeTransactions = async (req, res) => {
                 quantity: trade.quantity,
                 price: trade.entry_price,
                 pnl: null,
+                qty_before: 0,
+                qty_after: trade.quantity,
+                avg_price_before: 0,
+                avg_price_after: trade.entry_price,
+                related_trade_id: trade.trade_id,
                 transaction_date: trade.trade_date || trade.created_at,
-                notes: 'Initial position entry',
+                notes: trade.entry_notes || 'Initial position entry',
                 created_at: trade.created_at
             }];
             if (trade.status === 'CLOSED') {
@@ -514,16 +702,67 @@ export const getTradeTransactions = async (req, res) => {
                     quantity: trade.quantity,
                     price: trade.exit_price,
                     pnl: trade.total_pnl,
+                    qty_before: trade.quantity,
+                    qty_after: 0,
+                    avg_price_before: trade.entry_price,
+                    avg_price_after: trade.entry_price,
+                    related_trade_id: trade.trade_id,
                     transaction_date: trade.exit_date || trade.closed_at,
-                    notes: trade.exit_reason || 'Exit',
+                    notes: trade.exit_notes || trade.exit_reason || 'Full Position Exit',
                     created_at: trade.closed_at
                 });
             }
         }
 
+        // Compute aggregate lifecycle metrics
+        let totalBoughtQty = 0;
+        let totalBoughtCost = 0;
+        let totalSoldQty = 0;
+        let totalSoldValue = 0;
+        let totalRealizedPnl = 0;
+        let movedToPortfolioQty = 0;
+
+        for (const tx of transactions) {
+            const q = Number(tx.quantity) || 0;
+            const p = Number(tx.price) || 0;
+            if (tx.type === 'INITIAL_BUY' || tx.type === 'INITIAL_SHORT' || tx.type === 'ADD_BUY') {
+                totalBoughtQty += q;
+                totalBoughtCost += q * p;
+            } else if (tx.type === 'PARTIAL_EXIT' || tx.type === 'FULL_EXIT') {
+                totalSoldQty += q;
+                totalSoldValue += q * p;
+                if (tx.pnl !== null && tx.pnl !== undefined) {
+                    totalRealizedPnl += Number(tx.pnl) || 0;
+                }
+            } else if (tx.type === 'MOVE_TO_PORTFOLIO') {
+                movedToPortfolioQty += q;
+            }
+        }
+
+        const openTradingQty = siblings
+            .filter(s => s.status === 'OPEN' && String(s.mode || '').toUpperCase().replace(/\s+/g, '') !== 'LONGTERM')
+            .reduce((acc, s) => acc + (Number(s.quantity) || 0), 0);
+        const portfolioOpenQty = siblings
+            .filter(s => s.status === 'OPEN' && String(s.mode || '').toUpperCase().replace(/\s+/g, '') === 'LONGTERM')
+            .reduce((acc, s) => acc + (Number(s.quantity) || 0), 0);
+
         res.json({
             success: true,
             trade,
+            root_trade_id: rootId,
+            siblings,
+            summary: {
+                totalBoughtQty,
+                avgBuyPrice: totalBoughtQty > 0 ? Number((totalBoughtCost / totalBoughtQty).toFixed(2)) : Number(trade.entry_price),
+                totalSoldQty,
+                avgSellPrice: totalSoldQty > 0 ? Number((totalSoldValue / totalSoldQty).toFixed(2)) : null,
+                totalRealizedPnl: Number(totalRealizedPnl.toFixed(2)),
+                movedToPortfolioQty: portfolioOpenQty > 0 ? portfolioOpenQty : movedToPortfolioQty,
+                openTradingQty,
+                portfolioOpenQty,
+                currentWeightedAvg: Number(trade.entry_price),
+                lineageCount: siblings.length,
+            },
             transactions
         });
     } catch (error) {
@@ -683,7 +922,13 @@ export const getTradeById = async (req, res) => {
 export const updateTrade = async (req, res) => {
     try {
         const { trade_id } = req.params;
-        const updates = req.body;
+        const rawUpdates = req.body || {};
+        const updates = {
+            ...rawUpdates,
+            strategy: rawUpdates.strategy !== undefined ? rawUpdates.strategy : rawUpdates.setup_strategy,
+            entry_notes: rawUpdates.entry_notes !== undefined ? rawUpdates.entry_notes : rawUpdates.notes,
+            conviction_level: rawUpdates.conviction_level !== undefined ? rawUpdates.conviction_level : rawUpdates.conviction_rating,
+        };
 
         // Check trade exists
         const [[trade]] = await db.query(
@@ -1119,19 +1364,145 @@ export const removeTradeFromAllLists = async (req, res) => {
     }
 };
 
-// 🔹 MOVE TRADE TO PORTFOLIO (Switch to LONG TERM conviction holding)
+// 🔹 MOVE TRADE TO PORTFOLIO (Switch full or partial qty to LONG TERM conviction holding)
 export const moveToPortfolio = async (req, res) => {
     try {
+        await ensureTradeLifecycleSchema();
+        const adminId = req.user.id;
         const { trade_id } = req.params;
-        const [result] = await db.query(
-            `UPDATE trades 
-             SET mode = 'LONG TERM', leverage = 1 
-             WHERE trade_id = ? AND admin_id = ? AND is_deleted = FALSE`,
-            [trade_id, req.user.id]
+        const { move_quantity, notes, move_date } = req.body || {};
+
+        const [[trade]] = await db.query(
+            `SELECT * FROM trades WHERE trade_id = ? AND admin_id = ? AND is_deleted = FALSE`,
+            [trade_id, adminId]
         );
 
-        if (result.affectedRows === 0) {
+        if (!trade) {
             return res.status(404).json({ message: "Trade not found" });
+        }
+
+        const totalQty = Number(trade.quantity);
+        const avgEntry = Number(trade.entry_price);
+        const reqMoveQty = move_quantity ? Number(move_quantity) : totalQty;
+        if (isNaN(reqMoveQty) || reqMoveQty <= 0 || reqMoveQty > totalQty) {
+            return res.status(400).json({ message: `Move quantity must be between 1 and ${totalQty}` });
+        }
+
+        const rootId = trade.root_trade_id || Number(trade_id);
+        const transferDate = move_date || new Date().toISOString().split('T')[0];
+
+        if (reqMoveQty < totalQty) {
+            const remainingOpenQty = totalQty - reqMoveQty;
+
+            if (!trade.root_trade_id) {
+                await db.query(`UPDATE trades SET root_trade_id = ? WHERE trade_id = ?`, [rootId, trade_id]);
+            }
+
+            // Reduce open trade qty
+            await db.query(
+                `UPDATE trades SET quantity = ? WHERE trade_id = ? AND admin_id = ?`,
+                [remainingOpenQty, trade_id, adminId]
+            );
+
+            // Create Long-Term Portfolio holding for moved portion
+            const [insertRes] = await db.query(
+                `INSERT INTO trades (
+                    stock_name, trade_type, mode, leverage, entry_price,
+                    quantity, target, stop_loss, strategy, conviction_level,
+                    entry_nifty_mood, entry_notes, trade_date, status,
+                    admin_id, created_at, parent_trade_id, root_trade_id
+                )
+                VALUES (?, ?, 'LONG TERM', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)`,
+                [
+                    trade.stock_name,
+                    trade.trade_type,
+                    trade.entry_price,
+                    reqMoveQty,
+                    trade.target,
+                    trade.stop_loss,
+                    trade.strategy,
+                    trade.conviction_level,
+                    trade.entry_nifty_mood,
+                    trade.entry_notes,
+                    trade.trade_date,
+                    adminId,
+                    trade.created_at || new Date(),
+                    Number(trade_id),
+                    rootId,
+                ]
+            );
+            const newPortfolioId = insertRes.insertId;
+
+            const [clients] = await db.query(`SELECT client_id FROM trade_clients WHERE trade_id = ?`, [trade_id]);
+            if (clients.length > 0) {
+                await db.query(`INSERT INTO trade_clients (trade_id, client_id) VALUES ?`, [clients.map(c => [newPortfolioId, c.client_id])]);
+            }
+
+            const [existingNotes] = await db.query(`SELECT note_text, created_at FROM trade_notes WHERE trade_id = ?`, [trade_id]);
+            if (existingNotes.length > 0) {
+                await db.query(
+                    `INSERT INTO trade_notes (trade_id, note_text, created_at) VALUES ?`,
+                    [existingNotes.map(n => [newPortfolioId, n.note_text, n.created_at])]
+                );
+            }
+
+            const transferNote = `📦 Partial Transfer to Long-Term Portfolio: Moved ${reqMoveQty} qty @ Avg ₹${avgEntry.toFixed(2)} to Portfolio (${remainingOpenQty} qty left in ${trade.mode}).${notes ? ` Notes: "${notes.trim()}"` : ''}`;
+            await db.query(`INSERT INTO trade_notes (trade_id, note_text) VALUES ?`, [[[trade_id, transferNote], [newPortfolioId, transferNote]]]);
+
+            await recordTradeTransaction({
+                trade_id: rootId,
+                admin_id: adminId,
+                type: 'MOVE_TO_PORTFOLIO',
+                quantity: reqMoveQty,
+                price: avgEntry,
+                pnl: null,
+                transaction_date: transferDate,
+                notes: notes ? notes.trim() : `Moved ${reqMoveQty} shares to Long-Term Portfolio (${remainingOpenQty} kept in ${trade.mode})`,
+                qty_before: totalQty,
+                qty_after: remainingOpenQty,
+                avg_price_before: avgEntry,
+                avg_price_after: avgEntry,
+                related_trade_id: newPortfolioId,
+            });
+
+            return res.json({
+                success: true,
+                partial: true,
+                portfolio_trade_id: newPortfolioId,
+                moved_quantity: reqMoveQty,
+                remaining_quantity: remainingOpenQty,
+                message: `Moved ${reqMoveQty} shares to Long-Term Portfolio. ${remainingOpenQty} shares remain active.`
+            });
+        }
+
+        await db.query(
+            `UPDATE trades 
+             SET mode = 'LONG TERM', leverage = 1, root_trade_id = COALESCE(root_trade_id, ?)
+             WHERE trade_id = ? AND admin_id = ? AND is_deleted = FALSE`,
+            [rootId, trade_id, adminId]
+        );
+
+        const transferNote = `📦 Moved to Long-Term Portfolio: ${totalQty} shares @ Avg ₹${avgEntry.toFixed(2)} transitioned from ${trade.mode} to LONG TERM holding.${notes ? ` Notes: "${notes.trim()}"` : ''}`;
+        await db.query(`INSERT INTO trade_notes (trade_id, note_text) VALUES (?, ?)`, [trade_id, transferNote]);
+
+        try {
+            await recordTradeTransaction({
+                trade_id: rootId,
+                admin_id: adminId,
+                type: 'MOVE_TO_PORTFOLIO',
+                quantity: totalQty,
+                price: avgEntry,
+                pnl: null,
+                transaction_date: transferDate,
+                notes: notes ? notes.trim() : `Moved entire remaining ${totalQty} shares from ${trade.mode} to Long-Term Portfolio`,
+                qty_before: totalQty,
+                qty_after: totalQty,
+                avg_price_before: avgEntry,
+                avg_price_after: avgEntry,
+                related_trade_id: Number(trade_id),
+            });
+        } catch (tErr) {
+            console.error('Failed to record MOVE_TO_PORTFOLIO transaction:', tErr);
         }
 
         res.json({ success: true, message: "Trade successfully moved to Long-Term Portfolio" });
@@ -1294,6 +1665,27 @@ Cost Basis: ₹${oldInvested.toLocaleString('en-IN', { maximumFractionDigits: 2 
             [trade_id, auditNote]
         );
 
+        try {
+            const rootId = trade.root_trade_id || Number(trade_id);
+            await recordTradeTransaction({
+                trade_id: rootId,
+                admin_id: adminId,
+                type: 'CORPORATE_ACTION',
+                quantity: newQty,
+                price: newPrice,
+                pnl: null,
+                transaction_date: dateStr,
+                notes: `${actionLabel}${notes ? `: ${notes.trim()}` : ''}`,
+                qty_before: oldQty,
+                qty_after: newQty,
+                avg_price_before: oldPrice,
+                avg_price_after: newPrice,
+                related_trade_id: Number(trade_id),
+            });
+        } catch (tErr) {
+            console.error('Failed to record corporate action transaction:', tErr);
+        }
+
         res.json({
             success: true,
             message: `${actionLabel} applied successfully`,
@@ -1313,5 +1705,267 @@ Cost Basis: ₹${oldInvested.toLocaleString('en-IN', { maximumFractionDigits: 2 
     } catch (error) {
         console.error("applyCorporateAction error:", error);
         res.status(500).json({ success: false, message: "Failed to apply corporate action", error: error.message });
+    }
+};
+
+// 🔹 BULK SYNC TRADES (Desktop Excel Spreadsheet Mode — batch create open/closed & close/update existing)
+export const bulkSyncTrades = async (req, res) => {
+    try {
+        await ensureTradeLifecycleSchema();
+        const adminId = req.user.id;
+        const { creates = [], updates = [] } = req.body || {};
+
+        if (!Array.isArray(creates) || !Array.isArray(updates) || (creates.length === 0 && updates.length === 0)) {
+            return res.status(400).json({ success: false, message: 'No spreadsheet changes to save.' });
+        }
+
+        // Load user's valid clients once for ownership validation & default fallback
+        const [ownedClients] = await db.query(
+            `SELECT client_id FROM clients WHERE admin_id = ? AND is_deleted = FALSE AND status = 'ACTIVE'`,
+            [adminId]
+        );
+        const ownedClientSet = new Set(ownedClients.map(c => Number(c.client_id)));
+        const fallbackClientId = ownedClients.length > 0 ? Number(ownedClients[0].client_id) : null;
+
+        let createdCount = 0;
+        let updatedCount = 0;
+        let closedCount = 0;
+        const rowErrors = [];
+
+        // 1. Batch Create Open or Already-Closed Historical Trades
+        for (let i = 0; i < creates.length; i++) {
+            const row = creates[i];
+            const stockName = String(row.stock_name || '').trim().toUpperCase();
+            const entryPrice = Number(row.entry_price);
+            const quantity = Number(row.quantity);
+            const tradeType = String(row.trade_type || 'LONG').toUpperCase() === 'SHORT' ? 'SHORT' : 'LONG';
+            const modeRaw = String(row.mode || 'SWING').trim().toUpperCase().replace(/\s+/g, ' ');
+            const mode = modeRaw === 'LONGTERM' ? 'LONG TERM' : (['INTRADAY', 'SWING', 'MTF', 'LONG TERM'].includes(modeRaw) ? modeRaw : 'SWING');
+            const leverage = mode === 'LONG TERM' || mode === 'SWING' ? 1 : (Number(row.leverage) || 1);
+            const status = String(row.status || 'OPEN').toUpperCase() === 'CLOSED' ? 'CLOSED' : 'OPEN';
+            const tradeDate = row.trade_date || new Date().toISOString().split('T')[0];
+
+            if (!stockName || isNaN(entryPrice) || entryPrice <= 0 || isNaN(quantity) || quantity <= 0) {
+                rowErrors.push(`New Row #${i + 1}: Valid Symbol, Entry Price, and Quantity are required.`);
+                continue;
+            }
+            if (!isValidYear(tradeDate)) {
+                rowErrors.push(`New Row #${i + 1} (${stockName}): Invalid Entry Date year.`);
+                continue;
+            }
+
+            let exitPrice = row.exit_price !== '' && row.exit_price !== null && row.exit_price !== undefined ? Number(row.exit_price) : null;
+            let exitDate = row.exit_date || null;
+            let totalPnl = null;
+
+            if (status === 'CLOSED') {
+                if (!exitPrice || isNaN(exitPrice) || exitPrice <= 0) {
+                    rowErrors.push(`New Row #${i + 1} (${stockName}): Exit Price is required for CLOSED trades.`);
+                    continue;
+                }
+                if (exitDate && !isValidYear(exitDate)) {
+                    rowErrors.push(`New Row #${i + 1} (${stockName}): Invalid Exit Date year.`);
+                    continue;
+                }
+                if (!exitDate) exitDate = tradeDate;
+                totalPnl = tradeType === 'SHORT'
+                    ? Number(((entryPrice - exitPrice) * quantity).toFixed(2))
+                    : Number(((exitPrice - entryPrice) * quantity).toFixed(2));
+            }
+
+            const clientIds = Array.isArray(row.client_ids)
+                ? row.client_ids.map(Number).filter(cid => ownedClientSet.has(cid))
+                : [];
+            const effectiveClientIds = clientIds.length > 0 ? clientIds : (fallbackClientId ? [fallbackClientId] : []);
+            if (effectiveClientIds.length === 0) {
+                rowErrors.push(`New Row #${i + 1} (${stockName}): Please create at least one Active Demat Account first.`);
+                continue;
+            }
+
+            const target = row.target !== '' && row.target !== null && row.target !== undefined ? Number(row.target) : null;
+            const stopLoss = row.stop_loss !== '' && row.stop_loss !== null && row.stop_loss !== undefined ? Number(row.stop_loss) : null;
+            const entryNotes = row.entry_notes ? String(row.entry_notes).trim() : null;
+            const exitNotes = row.exit_notes ? String(row.exit_notes).trim() : null;
+            const exitReason = row.exit_reason ? String(row.exit_reason).trim() : (status === 'CLOSED' ? 'TARGET_HIT' : null);
+
+            const [insertResult] = await db.query(
+                `INSERT INTO trades (
+                    stock_name, trade_type, mode, leverage, entry_price,
+                    quantity, target, stop_loss, strategy, entry_notes,
+                    trade_date, status, exit_price, exit_reason,
+                    conclusion, exit_notes, total_pnl, exit_date, closed_at, admin_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    stockName,
+                    tradeType,
+                    mode,
+                    leverage,
+                    entryPrice,
+                    Math.round(quantity),
+                    target,
+                    stopLoss,
+                    row.strategy || null,
+                    entryNotes,
+                    tradeDate,
+                    status,
+                    status === 'CLOSED' ? exitPrice : null,
+                    status === 'CLOSED' ? exitReason : null,
+                    status === 'CLOSED' ? exitNotes : null,
+                    status === 'CLOSED' ? exitNotes : null,
+                    totalPnl,
+                    status === 'CLOSED' ? exitDate : null,
+                    status === 'CLOSED' ? new Date() : null,
+                    adminId,
+                ]
+            );
+
+            const newTradeId = insertResult.insertId;
+            await db.query(
+                `INSERT INTO trade_clients (trade_id, client_id) VALUES ?`,
+                [effectiveClientIds.map(cid => [newTradeId, cid])]
+            );
+
+            await recordTradeTransaction({
+                trade_id: newTradeId,
+                admin_id: adminId,
+                type: tradeType === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
+                quantity: Math.round(quantity),
+                price: entryPrice,
+                pnl: null,
+                transaction_date: tradeDate,
+                notes: entryNotes || 'Added via Excel Sheet Mode',
+                qty_before: 0,
+                qty_after: Math.round(quantity),
+                avg_price_before: 0,
+                avg_price_after: entryPrice,
+                related_trade_id: newTradeId,
+            });
+
+            if (status === 'CLOSED') {
+                await recordTradeTransaction({
+                    trade_id: newTradeId,
+                    admin_id: adminId,
+                    type: 'FULL_EXIT',
+                    quantity: Math.round(quantity),
+                    price: exitPrice,
+                    pnl: totalPnl,
+                    transaction_date: exitDate,
+                    notes: exitNotes || exitReason || 'Historical Exit (Excel Sheet)',
+                    qty_before: Math.round(quantity),
+                    qty_after: 0,
+                    avg_price_before: entryPrice,
+                    avg_price_after: entryPrice,
+                    related_trade_id: newTradeId,
+                });
+                closedCount++;
+            }
+            createdCount++;
+        }
+
+        // 2. Batch Update / Close Existing Open Trades from Sheet
+        for (let i = 0; i < updates.length; i++) {
+            const row = updates[i];
+            const tradeId = Number(row.trade_id);
+            if (!tradeId) continue;
+
+            const [[existing]] = await db.query(
+                `SELECT * FROM trades WHERE trade_id = ? AND admin_id = ? AND is_deleted = FALSE`,
+                [tradeId, adminId]
+            );
+            if (!existing) continue;
+
+            const entryPrice = row.entry_price !== undefined ? Number(row.entry_price) : Number(existing.entry_price);
+            const quantity = row.quantity !== undefined ? Math.round(Number(row.quantity)) : Number(existing.quantity);
+            const tradeType = row.trade_type ? (String(row.trade_type).toUpperCase() === 'SHORT' ? 'SHORT' : 'LONG') : existing.trade_type;
+            const target = row.target === '' || row.target === null ? null : (row.target !== undefined ? Number(row.target) : existing.target);
+            const stopLoss = row.stop_loss === '' || row.stop_loss === null ? null : (row.stop_loss !== undefined ? Number(row.stop_loss) : existing.stop_loss);
+            const tradeDate = row.trade_date !== undefined ? row.trade_date : existing.trade_date;
+            const entryNotes = row.entry_notes !== undefined ? (row.entry_notes ? String(row.entry_notes).trim() : null) : existing.entry_notes;
+            const nextStatus = row.status ? String(row.status).toUpperCase() : existing.status;
+
+            if (isNaN(entryPrice) || entryPrice <= 0 || isNaN(quantity) || quantity <= 0) {
+                rowErrors.push(`Existing Trade (${existing.stock_name}): Entry Price and Qty must be positive.`);
+                continue;
+            }
+            if (tradeDate && !isValidYear(tradeDate)) {
+                rowErrors.push(`Existing Trade (${existing.stock_name}): Invalid Entry Date.`);
+                continue;
+            }
+
+            if (nextStatus === 'CLOSED') {
+                const exitPrice = row.exit_price !== '' && row.exit_price !== null && row.exit_price !== undefined
+                    ? Number(row.exit_price)
+                    : Number(existing.exit_price);
+                if (!exitPrice || isNaN(exitPrice) || exitPrice <= 0) {
+                    rowErrors.push(`Existing Trade (${existing.stock_name}): Exit Price is required to close.`);
+                    continue;
+                }
+                const exitDate = row.exit_date || new Date().toISOString().split('T')[0];
+                if (!isValidYear(exitDate)) {
+                    rowErrors.push(`Existing Trade (${existing.stock_name}): Invalid Exit Date.`);
+                    continue;
+                }
+                const exitNotes = row.exit_notes !== undefined ? (row.exit_notes ? String(row.exit_notes).trim() : null) : existing.exit_notes;
+                const exitReason = row.exit_reason || existing.exit_reason || 'TARGET_HIT';
+                const pnl = tradeType === 'SHORT'
+                    ? Number(((entryPrice - exitPrice) * quantity).toFixed(2))
+                    : Number(((exitPrice - entryPrice) * quantity).toFixed(2));
+                const rootId = existing.root_trade_id || tradeId;
+
+                await db.query(
+                    `UPDATE trades
+                     SET entry_price = ?, quantity = ?, target = ?, stop_loss = ?, trade_date = ?,
+                         entry_notes = ?, status = 'CLOSED', exit_price = ?, exit_date = ?,
+                         exit_reason = ?, exit_notes = ?, conclusion = ?, total_pnl = ?,
+                         root_trade_id = COALESCE(root_trade_id, ?), closed_at = COALESCE(closed_at, NOW())
+                     WHERE trade_id = ? AND admin_id = ?`,
+                    [entryPrice, quantity, target, stopLoss, tradeDate, entryNotes, exitPrice, exitDate, exitReason, exitNotes, exitNotes, pnl, rootId, tradeId, adminId]
+                );
+
+                if (existing.status === 'OPEN') {
+                    await recordTradeTransaction({
+                        trade_id: rootId,
+                        admin_id: adminId,
+                        type: 'FULL_EXIT',
+                        quantity,
+                        price: exitPrice,
+                        pnl,
+                        transaction_date: exitDate,
+                        notes: exitNotes || exitReason || 'Closed via Excel Sheet Mode',
+                        qty_before: Number(existing.quantity),
+                        qty_after: 0,
+                        avg_price_before: Number(existing.entry_price),
+                        avg_price_after: entryPrice,
+                        related_trade_id: tradeId,
+                    });
+                    closedCount++;
+                }
+            } else {
+                await db.query(
+                    `UPDATE trades
+                     SET entry_price = ?, quantity = ?, target = ?, stop_loss = ?, trade_date = ?, entry_notes = ?
+                     WHERE trade_id = ? AND admin_id = ?`,
+                    [entryPrice, quantity, target, stopLoss, tradeDate, entryNotes, tradeId, adminId]
+                );
+            }
+            updatedCount++;
+        }
+
+        if (rowErrors.length > 0 && createdCount === 0 && updatedCount === 0) {
+            return res.status(400).json({ success: false, message: rowErrors[0], errors: rowErrors });
+        }
+
+        res.json({
+            success: true,
+            createdCount,
+            updatedCount,
+            closedCount,
+            errors: rowErrors,
+            message: `Saved ${createdCount} new trade(s) and updated ${updatedCount} trade(s)${closedCount ? ` (${closedCount} closed)` : ''}.`
+        });
+    } catch (error) {
+        console.error('bulkSyncTrades error:', error);
+        res.status(500).json({ success: false, message: 'Bulk spreadsheet sync failed', error: error.message });
     }
 };

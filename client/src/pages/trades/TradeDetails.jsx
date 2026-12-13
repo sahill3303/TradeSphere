@@ -7,6 +7,7 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import { LoadingState } from '../../components/common/Skeleton';
 import StockLogo from '../../components/common/StockLogo';
+import TradeLifecycleLog from '../../components/trades/TradeLifecycleLog';
 
 const NIFTY_MOODS = ['BULLISH', 'BEARISH', 'SIDEWAYS', 'VOLATILE', 'NEUTRAL'];
 const EXIT_REASONS = ['PARTIAL_PROFIT', 'TARGET_1', 'TARGET_2', 'PARTIAL_SL', 'TRAILING_SL', 'RISK_REDUCTION', 'TARGET_HIT', 'SL_HIT', 'MANUAL', 'EOD', 'NEWS', 'OTHER'];
@@ -58,6 +59,7 @@ export default function TradeDetails() {
         conclusion: '',
         exit_notes: '',
         exit_date: new Date().toISOString().split('T')[0],
+        move_remaining_to_portfolio: false,
     });
     const [exitSubmitting, setExitSubmitting] = useState(false);
     const [exitError, setExitError] = useState('');
@@ -175,6 +177,7 @@ export default function TradeDetails() {
                 conclusion: finalNotes,
                 exit_notes: finalNotes,
                 exit_date: actualExitDate,
+                move_remaining_to_portfolio: isPartial ? Boolean(exitForm.move_remaining_to_portfolio) : false,
             });
             if (data.is_partial) {
                 setTrade(prev => ({
@@ -829,6 +832,37 @@ export default function TradeDetails() {
                                 required={Number(exitForm.quantity) > 0 && Number(exitForm.quantity) < trade.quantity}
                             />
                         </div>
+                        {Number(exitForm.quantity) > 0 && Number(exitForm.quantity) < trade.quantity && (
+                            <label
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: '0.6rem',
+                                    padding: '0.6rem 0.8rem',
+                                    borderRadius: '8px',
+                                    border: `1px solid ${exitForm.move_remaining_to_portfolio ? 'var(--color-gold)' : 'var(--color-border)'}`,
+                                    background: exitForm.move_remaining_to_portfolio ? 'rgba(212, 175, 55, 0.12)' : 'var(--color-surface-alt)',
+                                    cursor: 'pointer',
+                                    marginTop: 'var(--space-sm)',
+                                    fontSize: '0.82rem'
+                                }}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={Boolean(exitForm.move_remaining_to_portfolio)}
+                                    onChange={(e) => setExitForm(prev => ({ ...prev, move_remaining_to_portfolio: e.target.checked }))}
+                                    style={{ marginTop: '2px', accentColor: 'var(--color-gold)' }}
+                                />
+                                <div>
+                                    <div style={{ fontWeight: 700, color: 'var(--color-text)' }}>
+                                        Keep remaining {trade.quantity - Number(exitForm.quantity)} shares &amp; move to Long-Term Portfolio
+                                    </div>
+                                    <div style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)', marginTop: '2px' }}>
+                                        Books {exitForm.quantity} qty as a closed execution and moves remaining {trade.quantity - Number(exitForm.quantity)} shares directly to Portfolio with full lifecycle tracking.
+                                    </div>
+                                </div>
+                            </label>
+                        )}
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-sm)', marginTop: 'var(--space-md)' }}>
                             <Button type="button" variant="secondary" onClick={() => setShowExitForm(false)} disabled={exitSubmitting}>Cancel</Button>
                             <Button type="submit" variant="danger" disabled={exitSubmitting}>{exitSubmitting ? 'Closing…' : 'Confirm Exit & Lock P&L'}</Button>
@@ -919,6 +953,17 @@ export default function TradeDetails() {
                     )}
                 </Card>
             </div>
+
+            {/* ── Position Lifecycle Log ─────────────────────────────────────── */}
+            <Card style={{ marginBottom: 'var(--space-lg)' }}>
+                <h3 className="detail-card__title">Position Lifecycle &amp; Tranche Log</h3>
+                <TradeLifecycleLog
+                    key={`${trade.trade_id}-${trade.quantity}-${trade.entry_price}-${trade.status}-${trade.mode}`}
+                    tradeId={trade.trade_id}
+                    initialTrade={trade}
+                    onSelectSibling={(siblingId) => navigate(`/trades/${siblingId}`)}
+                />
+            </Card>
 
             {/* ── Trade Notes ────────────────────────────────────────────────── */}
             <Card>

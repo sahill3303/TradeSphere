@@ -21,7 +21,8 @@ import {
     moveToTrades,
     applyCorporateAction,
     addTradeQuantity,
-    getTradeTransactions
+    getTradeTransactions,
+    bulkSyncTrades
 } from '../controllers/trades.controller.js';
 
 const router = express.Router();
@@ -38,7 +39,8 @@ router.delete('/lists/:list_id/trades', removeTradesFromList);
 router.delete('/:trade_id/list', removeTradeFromAllLists);
 router.delete('/trades/:trade_id/list', removeTradeFromAllLists);
 
-// 🔹 OPEN TRADE
+// 🔹 OPEN TRADE & BULK EXCEL SYNC
+router.post('/bulk', bulkSyncTrades);
 router.post('/', openTrade);
 
 // 🔹 ADD QUANTITY (PARTIAL BUYING) & GET TRANSACTIONS (LEDGER)

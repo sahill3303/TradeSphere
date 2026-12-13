@@ -5,7 +5,7 @@ import {
     Shield, ScrollText, Globe, Rocket, Plus, RefreshCw, X,
     LayoutGrid, Table as TableIcon, Layers, Pencil, Check,
     MoreVertical, Tag, CheckSquare, PieChart, Split, Sparkles,
-    History, Edit3, Loader2
+    History, Edit3, Loader2, FileSpreadsheet
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
@@ -16,6 +16,8 @@ import { Skeleton, KpiSkeleton, CardSkeleton, TableSkeleton, LoadingBanner } fro
 import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
 import StockLogo from '../../components/common/StockLogo';
+import TradeLifecycleLog from '../../components/trades/TradeLifecycleLog';
+import TradeSpreadsheetMode from '../../components/trades/TradeSpreadsheetMode';
 import './PaperTrade.css';
 import './TradesList.css';
 
@@ -161,7 +163,23 @@ export default function TradesList() {
             setActiveTab(param);
         }
     }, [searchParams]);
-    const [portfolioViewMode, setPortfolioViewMode] = useState('cards'); // 'cards' | 'table'
+    const [portfolioViewMode, setPortfolioViewMode] = useState('cards'); // 'cards' | 'table' | 'excel'
+    const [isDesktop, setIsDesktop] = useState(() =>
+        typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+    );
+    const effectiveViewMode = (portfolioViewMode === 'excel' && !isDesktop) ? 'cards' : portfolioViewMode;
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+        const mq = window.matchMedia('(min-width: 1024px)');
+        const sync = () => setIsDesktop(mq.matches || window.innerWidth >= 1024);
+        mq.addEventListener('change', sync);
+        window.addEventListener('resize', sync);
+        return () => {
+            mq.removeEventListener('change', sync);
+            window.removeEventListener('resize', sync);
+        };
+    }, []);
 
     const [trades, setTrades] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -266,7 +284,8 @@ export default function TradesList() {
         exit_reason: 'TARGET_HIT',
         exit_date: new Date().toISOString().split('T')[0],
         quantity: '',
-        exit_notes: ''
+        exit_notes: '',
+        move_remaining_to_portfolio: false
     });
 
     // Add Quantity (Partial Buying / Averaging) state
@@ -295,10 +314,14 @@ export default function TradesList() {
 
     // Tranche Ledger & Execution History state
     const [ledgerModalTrade, setLedgerModalTrade] = useState(null);
-    const [ledgerTransactions, setLedgerTransactions] = useState([]);
-    const [loadingLedger, setLoadingLedger] = useState(false);
+
+    // Partial / Full Move to Portfolio Modal state
+    const [movePortfolioModal, setMovePortfolioModal] = useState(null);
+    const [movePortfolioForm, setMovePortfolioForm] = useState({ quantity: '', notes: '' });
+    const [movePortfolioSubmitting, setMovePortfolioSubmitting] = useState(false);
 
     // Account presence guard before opening a trade
+    const [activeClients, setActiveClients] = useState([]);
     const [hasActiveAccount, setHasActiveAccount] = useState(null);
     const [checkingAccount, setCheckingAccount] = useState(false);
     const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
@@ -361,6 +384,7 @@ export default function TradesList() {
         api.get('/clients')
             .then(res => {
                 const active = (res.data?.data || []).filter(c => c.status === 'ACTIVE');
+                setActiveClients(active);
                 setHasActiveAccount(active.length > 0);
             })
             .catch(() => setHasActiveAccount(true));
@@ -912,24 +936,42 @@ export default function TradesList() {
         }
     };
 
-    // Move trade to dedicated Investment Portfolio
-    const handleMoveToPortfolio = async (trade) => {
-        const ok = await confirmAction({
-            title: 'Move to Portfolio',
-            message: `Move "${trade.stock_name}" from active trades to your Long-Term Portfolio? It will be managed under the Portfolio section.`,
-            confirmLabel: 'Move to Portfolio',
-            variant: 'primary',
+    // Move trade (full or partial qty) to dedicated Investment Portfolio
+    const handleMoveToPortfolio = (trade) => {
+        setMovePortfolioForm({
+            quantity: trade.quantity,
+            notes: ''
         });
-        if (!ok) return;
+        setMovePortfolioModal(trade);
+    };
 
+    const handleMoveToPortfolioSubmit = async (e) => {
+        e.preventDefault();
+        if (!movePortfolioModal) return;
+        const maxQty = Number(movePortfolioModal.quantity) || 0;
+        const moveQty = Number(movePortfolioForm.quantity);
+        if (isNaN(moveQty) || moveQty <= 0 || moveQty > maxQty) {
+            confirmAction({
+                title: 'Invalid Quantity',
+                message: `Please enter a quantity between 1 and ${maxQty}.`,
+                variant: 'danger',
+                alertOnly: true
+            });
+            return;
+        }
+
+        setMovePortfolioSubmitting(true);
         try {
-            await api.patch(`/trades/${trade.trade_id}/to-portfolio`);
-            // Optimistically update local state so it immediately transitions out of active trades
-            setTrades(prev => prev.map(t => t.trade_id === trade.trade_id ? { ...t, mode: 'LONG TERM', holding_type: 'INVESTMENT' } : t));
+            const { data } = await api.patch(`/trades/${movePortfolioModal.trade_id}/to-portfolio`, {
+                move_quantity: moveQty,
+                notes: movePortfolioForm.notes ? movePortfolioForm.notes.trim() : null,
+            });
+            const movedStockName = movePortfolioModal.stock_name;
+            setMovePortfolioModal(null);
             await Promise.all([fetchTrades(), fetchTradeLists()]);
             await confirmAction({
                 title: 'Moved to Portfolio',
-                message: `"${trade.stock_name}" has been successfully moved to your Long-Term Portfolio! It will now be tracked under the Portfolio section.`,
+                message: data?.message || `"${movedStockName}" has been moved to your Long-Term Portfolio!`,
                 variant: 'primary',
                 alertOnly: true,
                 confirmLabel: 'Got it'
@@ -941,6 +983,8 @@ export default function TradesList() {
                 variant: 'danger',
                 alertOnly: true
             });
+        } finally {
+            setMovePortfolioSubmitting(false);
         }
     };
 
@@ -959,7 +1003,8 @@ export default function TradesList() {
             exit_reason: 'TARGET_HIT',
             exit_date: new Date().toISOString().split('T')[0],
             quantity: trade.quantity,
-            exit_notes: ''
+            exit_notes: '',
+            move_remaining_to_portfolio: false
         });
         setExitTradeModal(trade);
     };
@@ -1009,7 +1054,8 @@ export default function TradesList() {
                 exit_reason: isPartial ? (exitForm.exit_reason || 'PARTIAL_PROFIT') : exitForm.exit_reason,
                 exit_date: exitForm.exit_date,
                 exit_notes: exitForm.exit_notes ? exitForm.exit_notes.trim() : null,
-                quantity: qty
+                quantity: qty,
+                move_remaining_to_portfolio: isPartial ? Boolean(exitForm.move_remaining_to_portfolio) : false
             });
             setExitTradeModal(null);
             await fetchTrades();
@@ -1060,6 +1106,7 @@ export default function TradesList() {
             const { data } = await api.post(`/trades/${addModalTrade.trade_id}/add-quantity`, {
                 quantity: addQty,
                 price: addPrice,
+                trade_date: addForm.execution_date,
                 execution_date: addForm.execution_date,
                 notes: addForm.notes
             });
@@ -1127,9 +1174,9 @@ export default function TradesList() {
                 trade_date: editForm.trade_date || null,
                 target: editForm.target !== '' ? Number(editForm.target) : null,
                 stop_loss: editForm.stop_loss !== '' ? Number(editForm.stop_loss) : null,
-                conviction_rating: Number(editForm.conviction_rating),
-                setup_strategy: editForm.setup_strategy,
-                notes: editForm.notes
+                conviction_level: Number(editForm.conviction_rating),
+                strategy: editForm.setup_strategy,
+                entry_notes: editForm.notes
             });
             setEditModalTrade(null);
             await fetchTrades();
@@ -1146,20 +1193,8 @@ export default function TradesList() {
     };
 
     // Open Order History & Tranche Ledger Modal
-    const handleOpenLedgerModal = async (trade) => {
+    const handleOpenLedgerModal = (trade) => {
         setLedgerModalTrade(trade);
-        setLoadingLedger(true);
-        setLedgerTransactions([]);
-        try {
-            const { data } = await api.get(`/trades/${trade.trade_id}/transactions`);
-            if (data.success && data.data) {
-                setLedgerTransactions(data.data);
-            }
-        } catch (err) {
-            console.error('Failed to load transaction history:', err);
-        } finally {
-            setLoadingLedger(false);
-        }
     };
 
     // Delete Trade (Soft Delete)
@@ -1552,7 +1587,7 @@ export default function TradesList() {
                         <div className="view-mode-toggle">
                             <button
                                 type="button"
-                                className={`view-mode-btn ${portfolioViewMode === 'cards' ? 'active' : ''}`}
+                                className={`view-mode-btn ${effectiveViewMode === 'cards' ? 'active' : ''}`}
                                 onClick={() => setPortfolioViewMode('cards')}
                                 title="Cards view"
                             >
@@ -1560,12 +1595,22 @@ export default function TradesList() {
                             </button>
                             <button
                                 type="button"
-                                className={`view-mode-btn ${portfolioViewMode === 'table' ? 'active' : ''}`}
+                                className={`view-mode-btn ${effectiveViewMode === 'table' ? 'active' : ''}`}
                                 onClick={() => setPortfolioViewMode('table')}
                                 title="Table view"
                             >
                                 <TableIcon size={14} /> Table
                             </button>
+                            {isDesktop && (
+                                <button
+                                    type="button"
+                                    className={`view-mode-btn ${effectiveViewMode === 'excel' ? 'active' : ''}`}
+                                    onClick={() => setPortfolioViewMode('excel')}
+                                    title="Desktop Excel Sheet Mode — Bulk add old/new trades & close multiple positions"
+                                >
+                                    <FileSpreadsheet size={14} /> Excel Sheet
+                                </button>
+                            )}
                         </div>
 
                         <div style={{ fontSize: '0.85rem', color: '#64748b', display: 'flex', alignItems: 'center' }}>
@@ -1602,7 +1647,7 @@ export default function TradesList() {
 
                 {/* Content Rendering */}
                 {loading ? (
-                    portfolioViewMode === 'cards' ? (
+                    effectiveViewMode === 'cards' ? (
                         <CardSkeleton
                             count={6}
                             caption={
@@ -1628,6 +1673,15 @@ export default function TradesList() {
                             subcaption="Synchronizing live CMP, P&L, stop-loss and target triggers"
                         />
                     )
+                ) : effectiveViewMode === 'excel' ? (
+                    <TradeSpreadsheetMode
+                        openTrades={trades.filter(t => t.status === 'OPEN' && !isInvestment(t))}
+                        clients={activeClients}
+                        onNeedAccount={() => setShowAccountRequiredModal(true)}
+                        onSynced={async () => {
+                            await Promise.all([fetchTrades(), fetchTradeLists()]);
+                        }}
+                    />
                 ) : filteredTrades.length === 0 ? (
                     (() => {
                         const isFirstTimeUser = !trades.some(t => !isInvestment(t));
@@ -1688,7 +1742,7 @@ export default function TradesList() {
                             </div>
                         );
                     })()
-                ) : portfolioViewMode === 'cards' ? (
+                ) : effectiveViewMode === 'cards' ? (
                     /* Cards Breakdown View across all sections */
                     <div className="portfolio-grid">
                         {sortedTrades.map(t => {
@@ -2842,6 +2896,38 @@ export default function TradesList() {
                                 );
                             })()}
 
+                            {Number(exitForm.quantity) > 0 && Number(exitForm.quantity) < exitTradeModal.quantity && (
+                                <label
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'flex-start',
+                                        gap: '0.6rem',
+                                        padding: '0.6rem 0.8rem',
+                                        borderRadius: '8px',
+                                        border: `1px solid ${exitForm.move_remaining_to_portfolio ? 'var(--color-gold)' : 'var(--color-border)'}`,
+                                        background: exitForm.move_remaining_to_portfolio ? 'rgba(212, 175, 55, 0.12)' : 'var(--color-surface-alt)',
+                                        cursor: 'pointer',
+                                        marginBottom: '0.85rem',
+                                        fontSize: '0.82rem'
+                                    }}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(exitForm.move_remaining_to_portfolio)}
+                                        onChange={(e) => setExitForm(prev => ({ ...prev, move_remaining_to_portfolio: e.target.checked }))}
+                                        style={{ marginTop: '2px', accentColor: 'var(--color-gold)' }}
+                                    />
+                                    <div>
+                                        <div style={{ fontWeight: 700, color: 'var(--color-text)' }}>
+                                            Keep remaining {exitTradeModal.quantity - Number(exitForm.quantity)} shares &amp; move to Long-Term Portfolio
+                                        </div>
+                                        <div style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)', marginTop: '2px' }}>
+                                            Books {exitForm.quantity} qty as a closed profit/loss execution and moves the remaining {exitTradeModal.quantity - Number(exitForm.quantity)} shares directly to Portfolio with full audit trail.
+                                        </div>
+                                    </div>
+                                </label>
+                            )}
+
                             {/* Exit Notes */}
                             <div className="form-field-group" style={{ marginBottom: '0.85rem' }}>
                                 <label className="form-label">
@@ -3127,136 +3213,132 @@ export default function TradesList() {
                 </div>
             )}
 
-            {/* ── Order History & Tranche Ledger Modal ── */}
+            {/* ── Order History & Position Lifecycle Timeline Modal ── */}
             {ledgerModalTrade && (
                 <div className="paper-modal-overlay" onClick={() => setLedgerModalTrade(null)}>
-                    <div className="paper-modal-box" style={{ maxWidth: '780px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+                    <div className="paper-modal-box" style={{ maxWidth: '820px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
                         <div className="modal-header">
                             <div>
                                 <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <StockLogo symbol={ledgerModalTrade.stock_name} size={26} /> Order History & Tranches ({ledgerModalTrade.stock_name})
+                                    <StockLogo symbol={ledgerModalTrade.stock_name} size={26} /> Complete Trade Lifecycle Log ({ledgerModalTrade.stock_name})
                                 </h3>
                                 <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '0.25rem 0 0' }}>
-                                    {formatTradeType(ledgerModalTrade.mode)} • {ledgerModalTrade.mode === 'SHORT' ? 'SHORT' : 'LONG'} • Status: <strong style={{ color: ledgerModalTrade.status === 'OPEN' ? '#34d399' : '#94a3b8' }}>{ledgerModalTrade.status}</strong>
+                                    {formatTradeType(ledgerModalTrade.mode)} • {ledgerModalTrade.trade_type === 'SHORT' ? 'SHORT' : 'LONG'} • Status: <strong style={{ color: ledgerModalTrade.status === 'OPEN' ? '#34d399' : '#94a3b8' }}>{ledgerModalTrade.status}</strong>
                                 </p>
                             </div>
                             <button className="btn-close-pad" onClick={() => setLedgerModalTrade(null)}><X size={16} /></button>
                         </div>
 
-                        {/* Top Tranche Summary Strip */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
-                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
-                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Current Remaining Qty</div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--color-text)' }}>
-                                    {ledgerModalTrade.quantity} shares
-                                </div>
-                            </div>
-                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
-                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Weighted Avg Entry</div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#ffd700' }}>
-                                    ₹{Number(ledgerModalTrade.entry_price).toFixed(2)}
-                                </div>
-                            </div>
-                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--color-border)' }}>
-                                <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Current CMP</div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#38bdf8' }}>
-                                    ₹{(prices[ledgerModalTrade.stock_name] || Number(ledgerModalTrade.entry_price)).toFixed(2)}
-                                </div>
-                            </div>
-                        </div>
+                        <TradeLifecycleLog
+                            tradeId={ledgerModalTrade.trade_id}
+                            initialTrade={ledgerModalTrade}
+                            cmp={prices[ledgerModalTrade.stock_name]}
+                            onSelectSibling={(siblingId) => {
+                                const match = trades.find(t => Number(t.trade_id) === Number(siblingId));
+                                if (match) {
+                                    setLedgerModalTrade(match);
+                                } else {
+                                    setLedgerModalTrade(prev => (prev ? { ...prev, trade_id: siblingId } : null));
+                                }
+                            }}
+                        />
 
-                        {/* Transactions Table */}
-                        <div style={{ maxHeight: '350px', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px' }}>
-                            {loadingLedger ? (
-                                <div style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>
-                                    Loading tranche executions...
-                                </div>
-                            ) : ledgerTransactions.length === 0 ? (
-                                <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8' }}>
-                                    <div style={{ marginBottom: '0.5rem', fontWeight: 600 }}>Initial Trade Record:</div>
-                                    <div>{ledgerModalTrade.quantity} shares @ ₹{Number(ledgerModalTrade.entry_price).toFixed(2)} executed on {fmtDate(ledgerModalTrade.trade_date || ledgerModalTrade.created_at)}</div>
-                                </div>
-                            ) : (
-                                <table className="paper-table" style={{ margin: 0 }}>
-                                    <thead>
-                                        <tr style={{ background: 'rgba(0,0,0,0.3)' }}>
-                                            <th>Date</th>
-                                            <th>Action Type</th>
-                                            <th>Tranche Qty</th>
-                                            <th>Executed Price</th>
-                                            <th>Tranche Value</th>
-                                            <th>Realized P&L</th>
-                                            <th>Notes / Rationale</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {ledgerTransactions.map((tx, idx) => {
-                                            const isAdd = tx.action_type === 'ADD_BUY' || tx.action_type === 'INITIAL_ENTRY';
-                                            const txVal = Number(tx.price) * Number(tx.quantity);
-                                            const hasPnl = tx.realized_pnl !== null && tx.realized_pnl !== undefined;
-                                            const pnlVal = hasPnl ? Number(tx.realized_pnl) : 0;
-
-                                            return (
-                                                <tr key={tx.transaction_id || idx}>
-                                                    <td style={{ fontSize: '0.82rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>
-                                                        {tx.execution_date ? fmtDate(tx.execution_date) : '—'}
-                                                    </td>
-                                                    <td>
-                                                        {tx.action_type === 'INITIAL_ENTRY' && (
-                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                                                                Initial Entry
-                                                            </span>
-                                                        )}
-                                                        {tx.action_type === 'ADD_BUY' && (
-                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', border: '1px solid rgba(52, 211, 153, 0.3)' }}>
-                                                                + Added Qty
-                                                            </span>
-                                                        )}
-                                                        {tx.action_type === 'PARTIAL_EXIT' && (
-                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-                                                                ✂ Partial Booking
-                                                            </span>
-                                                        )}
-                                                        {tx.action_type === 'FULL_EXIT' && (
-                                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.3)' }}>
-                                                                Full Exit
-                                                            </span>
-                                                        )}
-                                                    </td>
-                                                    <td style={{ fontWeight: 700, color: isAdd ? '#34d399' : '#f87171' }}>
-                                                        {isAdd ? '+' : '-'}{tx.quantity} shares
-                                                    </td>
-                                                    <td style={{ fontWeight: 600 }}>
-                                                        ₹{Number(tx.price).toFixed(2)}
-                                                    </td>
-                                                    <td style={{ color: '#cbd5e1' }}>
-                                                        ₹{txVal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                                    </td>
-                                                    <td>
-                                                        {hasPnl ? (
-                                                            <span style={{ fontWeight: 700, color: pnlVal >= 0 ? '#34d399' : '#f87171' }}>
-                                                                {pnlVal >= 0 ? '+' : ''}₹{pnlVal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                                            </span>
-                                                        ) : (
-                                                            <span style={{ color: '#64748b' }}>—</span>
-                                                        )}
-                                                    </td>
-                                                    <td style={{ fontSize: '0.82rem', color: '#94a3b8', maxWidth: '200px' }}>
-                                                        {tx.notes || '—'}
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            )}
-                        </div>
-
-                        <div className="modal-footer" style={{ marginTop: '1.25rem' }}>
+                        <div className="modal-footer" style={{ marginTop: '1.15rem' }}>
                             <button type="button" className="btn-paper-action btn-secondary" onClick={() => setLedgerModalTrade(null)}>
-                                Close Ledger
+                                Close Log
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Move Partial / Full Shares to Long-Term Portfolio Modal ── */}
+            {movePortfolioModal && (
+                <div className="paper-modal-overlay" onClick={() => setMovePortfolioModal(null)}>
+                    <div className="paper-modal-box" style={{ maxWidth: '460px', width: '94%' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-header" style={{ marginBottom: '0.85rem' }}>
+                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                                <PieChart size={18} style={{ color: 'var(--color-gold)' }} /> Move {movePortfolioModal.stock_name} to Portfolio
+                            </h3>
+                            <button className="btn-close-pad" onClick={() => setMovePortfolioModal(null)}><X size={16} /></button>
+                        </div>
+
+                        <form onSubmit={handleMoveToPortfolioSubmit}>
+                            <div className="exit-summary-strip" style={{ marginBottom: '0.9rem' }}>
+                                <div>
+                                    <span style={{ color: '#94a3b8' }}>Available Qty: </span>
+                                    <strong>{movePortfolioModal.quantity} shares</strong>
+                                </div>
+                                <div>
+                                    <span style={{ color: '#94a3b8' }}>Avg Entry: </span>
+                                    <strong style={{ color: 'var(--color-gold)' }}>₹{Number(movePortfolioModal.entry_price).toFixed(2)}</strong>
+                                </div>
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '0.85rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                                    <label className="form-label" style={{ margin: 0 }}>Quantity to Move *</label>
+                                    <div style={{ display: 'flex', gap: '0.25rem' }}>
+                                        {[25, 50, 100].map(pct => (
+                                            <button
+                                                key={pct}
+                                                type="button"
+                                                onClick={() => setMovePortfolioForm(prev => ({
+                                                    ...prev,
+                                                    quantity: Math.max(1, Math.round((Number(movePortfolioModal.quantity) * pct) / 100))
+                                                }))}
+                                                style={{
+                                                    fontSize: '0.72rem',
+                                                    padding: '0.15rem 0.45rem',
+                                                    borderRadius: '4px',
+                                                    border: '1px solid var(--color-border)',
+                                                    background: 'var(--color-surface-alt)',
+                                                    color: 'var(--color-text)',
+                                                    cursor: 'pointer',
+                                                    fontWeight: 600
+                                                }}
+                                            >
+                                                {pct === 100 ? 'All' : `${pct}%`}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max={movePortfolioModal.quantity}
+                                    className="form-input"
+                                    value={movePortfolioForm.quantity}
+                                    onChange={(e) => setMovePortfolioForm(prev => ({ ...prev, quantity: e.target.value }))}
+                                    required
+                                />
+                                {Number(movePortfolioForm.quantity) > 0 && Number(movePortfolioForm.quantity) < Number(movePortfolioModal.quantity) && (
+                                    <span style={{ fontSize: '0.75rem', color: '#38bdf8', marginTop: '4px', display: 'block' }}>
+                                        Remaining {Number(movePortfolioModal.quantity) - Number(movePortfolioForm.quantity)} shares will stay open in {formatTradeType(movePortfolioModal.mode)}.
+                                    </span>
+                                )}
+                            </div>
+
+                            <div className="form-field-group" style={{ marginBottom: '1rem' }}>
+                                <label className="form-label">Reason / Thesis Note (Optional)</label>
+                                <textarea
+                                    className="form-input"
+                                    rows={2}
+                                    value={movePortfolioForm.notes}
+                                    onChange={(e) => setMovePortfolioForm(prev => ({ ...prev, notes: e.target.value }))}
+                                    placeholder="e.g. Booked main swing target; keeping core position for long-term compounding..."
+                                />
+                            </div>
+
+                            <div className="modal-footer" style={{ gap: '0.6rem' }}>
+                                <button type="button" className="btn-paper-action btn-secondary" onClick={() => setMovePortfolioModal(null)}>
+                                    Cancel
+                                </button>
+                                <button type="submit" className="btn-paper-action" style={{ background: 'var(--color-gold)', color: '#0b0e14', fontWeight: 700 }} disabled={movePortfolioSubmitting}>
+                                    {movePortfolioSubmitting ? 'Moving...' : 'Confirm Move to Portfolio'}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}
