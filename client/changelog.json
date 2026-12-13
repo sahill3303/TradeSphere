@@ -1,7 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added Desktop Excel Sheet Mode in Trades so you can batch-enter multiple old closed or new open trades, paste rows from Excel/CSV, and close multiple active trades with notes",
-    "Upgraded Trade Lifecycle Log & Partial Exit flow: clear step-by-step audit trail across Initial Buy, Partial Profit/Loss Booking, Pyramiding/Adding Shares (with live Avg price updates), Full Exit, and moving remaining shares directly to Long-Term Portfolio"
+    "Click any candle with the Pointer tool on any timeframe (5m, 15m, 1h, 1D, 1W, 1M) to open a zoomed Candle Inspector with pattern detection, wick/body anatomy, surrounding 5-bar zoom, volume ratio, turnover, and EMA/SMA/RSI stats"
   ]
 }

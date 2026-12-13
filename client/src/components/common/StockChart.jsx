@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
+import CandleInspectorModal from './CandleInspectorModal';
 
 const TIMEFRAMES = [
     { key: '5m', label: '5m' },
@@ -367,6 +368,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [hoverPoint, setHoverPoint] = useState(null);
+    const [inspectedCandleIdx, setInspectedCandleIdx] = useState(null);
     const [cursorPreview, setCursorPreview] = useState(null); // { pt, snapped: bool, x, y }
     const [dragPreview, setDragPreview] = useState(null); // { x, y, price, label, snapped }
     const [measureResult, setMeasureResult] = useState(null);
@@ -392,6 +394,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const barStepSecRef = useRef(86400);
     const calendarStepSecRef = useRef(86400);
     const dragStateRef = useRef(null);
+    const recentDrawingClickRef = useRef(false);
+    const activeToolRef = useRef(activeTool);
     const draftStartPxRef = useRef(null);
     const lastBrushPxRef = useRef(null);
     const historyPastRef = useRef([]);
@@ -423,6 +427,10 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     useEffect(() => {
         activeContextRef.current = { symbol: canonicalSymbol, userId, isAuthenticated };
     }, [canonicalSymbol, userId, isAuthenticated]);
+
+    useEffect(() => {
+        activeToolRef.current = activeTool;
+    }, [activeTool]);
 
     const [isCompactScreen, setIsCompactScreen] = useState(
         () => (typeof window !== 'undefined' ? window.innerWidth <= 640 : false)
@@ -829,6 +837,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         setLoading(true);
         setError('');
         setHoverPoint(null);
+        setInspectedCandleIdx(null);
 
         api.get(`/screener/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(timeframe)}`)
             .then(({ data }) => {
@@ -880,6 +889,20 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             rsiMa: rsiMaData,
         };
     }, [chartData, enabledIndicators, indicatorParams]);
+
+    // Ensure Candle Inspector always has EMA / SMA / RSI readings even when indicators are toggled off
+    const inspectorIndicators = useMemo(() => {
+        if (inspectedCandleIdx == null || !chartData?.candles?.length) return null;
+        const candles = chartData.candles;
+        const pEma = Math.max(1, Math.round(Number(indicatorParams?.ema?.period) || 20));
+        const p200 = Math.max(1, Math.round(Number(indicatorParams?.sma200?.period) || 200));
+        const pRsi = Math.max(2, Math.round(Number(indicatorParams?.rsi14?.period) || 14));
+        return {
+            ema: computedIndicators?.ema?.length ? computedIndicators.ema : computeEMA(candles, pEma),
+            sma200: computedIndicators?.sma200?.length ? computedIndicators.sma200 : computeSMA(candles, p200),
+            rsi14: computedIndicators?.rsi14?.length ? computedIndicators.rsi14 : computeRSI(candles, pRsi),
+        };
+    }, [inspectedCandleIdx, chartData, indicatorParams, computedIndicators]);
 
     // Build / update Lightweight Charts instance
     useEffect(() => {
@@ -1116,6 +1139,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                 String(c.time),
                 {
                     ...c,
+                    index: idx,
                     prevClose: idx > 0 ? chartData.candles[idx - 1].close : c.open,
                 },
             ])
@@ -1132,7 +1156,16 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const bumpTick = () => setRenderTick(t => t + 1);
         chart.timeScale().subscribeVisibleLogicalRangeChange(bumpTick);
         chart.timeScale().subscribeVisibleTimeRangeChange(bumpTick);
-        chart.subscribeClick(() => setSelectedId(null));
+        chart.subscribeClick((param) => {
+            setSelectedId(null);
+            if (activeToolRef.current !== 'pan' || dragStateRef.current) return;
+            if (recentDrawingClickRef.current) return;
+            if (!param || !param.time) return;
+            const clicked = candleMap.get(String(param.time));
+            if (clicked && typeof clicked.index === 'number') {
+                setInspectedCandleIdx(clicked.index);
+            }
+        });
 
         const resizeObserver = new ResizeObserver((entries) => {
             if (entries[0] && containerRef.current) {
@@ -1489,6 +1522,10 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const startShapeDrag = (e, drawing, handleKey) => {
         e.stopPropagation();
         e.preventDefault();
+        recentDrawingClickRef.current = true;
+        setTimeout(() => {
+            recentDrawingClickRef.current = false;
+        }, 260);
         setSelectedId(drawing.id);
 
         const coords = getLocalCoords(e);
@@ -3608,6 +3645,20 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                     )}
                 </div>
             </div>
+
+            {/* Zoomed Candle Overview Modal when clicking any bar in Pointer mode */}
+            {inspectedCandleIdx != null && chartData && (
+                <CandleInspectorModal
+                    symbol={symbol}
+                    timeframe={timeframe}
+                    chartData={chartData}
+                    candleIndex={inspectedCandleIdx}
+                    indicatorSeries={inspectorIndicators}
+                    indicatorParams={indicatorParams}
+                    onSelectIndex={(nextIdx) => setInspectedCandleIdx(nextIdx)}
+                    onClose={() => setInspectedCandleIdx(null)}
+                />
+            )}
         </div>
     );
 }
