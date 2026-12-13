@@ -64,7 +64,7 @@ export function normalizeSymbol(rawSymbol) {
     let sym = String(rawSymbol).trim();
     try {
         sym = decodeURIComponent(sym);
-    } catch (_) {}
+    } catch (_) { }
     sym = sym.toUpperCase();
 
     if (SYMBOL_MAP[sym]) return sym;
@@ -236,7 +236,7 @@ async function fetchFromYahooFinance(sym) {
                     previousClose: Number(prevClose).toFixed(2),
                 };
             }
-        } catch (_) {}
+        } catch (_) { }
     }
     return null;
 }
@@ -310,7 +310,7 @@ async function fetchFromScreener(sym) {
                             }
                         }
                     }
-                } catch (_) {}
+                } catch (_) { }
             }
 
             if (currentPrice !== null && !isNaN(currentPrice) && currentPrice > 0) {
@@ -324,7 +324,7 @@ async function fetchFromScreener(sym) {
                 };
             }
         }
-    } catch (_) {}
+    } catch (_) { }
     return null;
 }
 
@@ -785,34 +785,6 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
                 }
             }
 
-            // Merge split trailing weekly/monthly bar emitted by Yahoo for the current incomplete period
-            if ((rangeKey === '1W' || rangeKey === '1M') && candles.length >= 2) {
-                const prevBar = candles[candles.length - 2];
-                const tailBar = candles[candles.length - 1];
-                const samePeriod = rangeKey === '1M'
-                    ? String(prevBar.time).slice(0, 7) === String(tailBar.time).slice(0, 7)
-                    : (() => {
-                        const getMondayKey = (iso) => {
-                            const d = new Date(`${iso}T00:00:00Z`);
-                            const offset = (d.getUTCDay() + 6) % 7;
-                            d.setUTCDate(d.getUTCDate() - offset);
-                            return d.toISOString().slice(0, 10);
-                        };
-                        return getMondayKey(prevBar.time) === getMondayKey(tailBar.time);
-                    })();
-                if (samePeriod) {
-                    candles[candles.length - 2] = {
-                        time: prevBar.time,
-                        open: prevBar.open,
-                        high: Number(Math.max(prevBar.high, tailBar.high).toFixed(2)),
-                        low: Number(Math.min(prevBar.low, tailBar.low).toFixed(2)),
-                        close: tailBar.close,
-                        volume: (prevBar.volume || 0) + (tailBar.volume || 0),
-                    };
-                    candles.pop();
-                }
-            }
-
             // Align historical candles with split/demerger corporate actions cleanly
             const screenerPoints = await screenerPromise;
             if (screenerPoints.length > 0) {
@@ -910,7 +882,7 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
 
             chartCache.set(cacheKey, { data: payload, timestamp: Date.now() });
             return payload;
-        } catch (_) {}
+        } catch (_) { }
     }
     return null;
 }

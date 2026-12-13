@@ -44,3 +44,4 @@ export function useScrollLock(isLocked) {
         };
     }, [isLocked]);
 }
+
