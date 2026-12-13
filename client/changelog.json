@@ -1,7 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added automatic Price Action & Chart Pattern detection across every timeframe (Double Bottom/Top, Ascending/Descending/Symmetrical Triangles, Channels, Consolidation Boxes, Breakouts, HH/HL Structure, plus 1-to-3 bar candlestick patterns)",
-    "Click any pattern pill on the chart to highlight its trendlines and open key candles, or view surrounding chart patterns inside the zoomed Candle Inspector popup"
+    "Zoomed Candle Inspector now plots a 41-bar (-20 to +20 candles) price action window with Swing High/Low pivots, EMA curve, S&R window guides, and overlaid pattern trendlines around the selected candle"
   ]
 }

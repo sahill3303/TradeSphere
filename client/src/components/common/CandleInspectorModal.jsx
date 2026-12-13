@@ -190,18 +190,76 @@ export default function CandleInspectorModal({
         const surroundingEnd = Math.min(candles.length - 1, Math.max(candleIndex, candleIndex + 4));
         const chartPatterns = detectPriceActionPatterns(candles, timeframe, surroundingEnd);
 
-        // 5-bar neighborhood window [-2, +2]
-        const winStart = Math.max(0, candleIndex - 2);
-        const winEnd = Math.min(candles.length - 1, candleIndex + 2);
+        // -20 to +20 bars zoomed price-action window (up to 41 bars)
+        const winStart = Math.max(0, candleIndex - 20);
+        const winEnd = Math.min(candles.length - 1, candleIndex + 20);
+        const windowCandles = candles.slice(winStart, winEnd + 1);
+        const timeToGlobalIdx = new Map();
+        candles.forEach((bar, bIdx) => timeToGlobalIdx.set(String(bar.time), bIdx));
+
+        const emaLookup = new Map();
+        if (Array.isArray(indicatorSeries?.ema)) {
+            for (const pt of indicatorSeries.ema) {
+                emaLookup.set(String(pt.time), Number(pt.value));
+            }
+        }
+
         const windowBars = [];
-        let winHigh = -Infinity;
-        let winLow = Infinity;
+        let rawWinHigh = -Infinity;
+        let rawWinLow = Infinity;
         for (let i = winStart; i <= winEnd; i++) {
             const b = candles[i];
-            if (Number(b.high) > winHigh) winHigh = Number(b.high);
-            if (Number(b.low) < winLow) winLow = Number(b.low);
-            windowBars.push({ bar: b, idx: i, isTarget: i === candleIndex });
+            const bh = Number(b.high);
+            const bl = Number(b.low);
+            if (bh > rawWinHigh) rawWinHigh = bh;
+            if (bl < rawWinLow) rawWinLow = bl;
+            const emaPoint = emaLookup.get(String(b.time));
+            if (emaPoint != null && isFinite(emaPoint)) {
+                if (emaPoint > rawWinHigh) rawWinHigh = emaPoint;
+                if (emaPoint < rawWinLow) rawWinLow = emaPoint;
+            }
+            windowBars.push({ bar: b, idx: i, isTarget: i === candleIndex, ema: emaPoint ?? null });
         }
+
+        const winPad = Math.max(0.01, (rawWinHigh - rawWinLow) * 0.06);
+        const winHigh = rawWinHigh + winPad;
+        const winLow = Math.max(0, rawWinLow - winPad);
+
+        // Identify local swing highs/lows inside [-20..+20] window for visual structure markers
+        const winSwings = [];
+        const pivotLookback = windowBars.length >= 16 ? 3 : 2;
+        for (let k = pivotLookback; k < windowBars.length - pivotLookback; k++) {
+            const curH = Number(windowBars[k].bar.high);
+            const curL = Number(windowBars[k].bar.low);
+            let isSH = true;
+            let isSL = true;
+            for (let m = 1; m <= pivotLookback; m++) {
+                if (Number(windowBars[k - m].bar.high) > curH || Number(windowBars[k + m].bar.high) >= curH) isSH = false;
+                if (Number(windowBars[k - m].bar.low) < curL || Number(windowBars[k + m].bar.low) <= curL) isSL = false;
+            }
+            if (isSH) winSwings.push({ localPos: k, type: 'SH', price: curH });
+            if (isSL) winSwings.push({ localPos: k, type: 'SL', price: curL });
+        }
+
+        // Local [-20..+20] patterns + overall chart patterns mapped into this window
+        const localWindowPatterns = windowCandles.length >= 15
+            ? detectPriceActionPatterns(windowCandles, timeframe)
+            : [];
+        const drawingPatterns = (localWindowPatterns.length > 0 ? localWindowPatterns : chartPatterns)
+            .filter(p => Array.isArray(p.lines) && p.lines.length > 0)
+            .slice(0, 3)
+            .map(pat => ({
+                ...pat,
+                mappedLines: pat.lines
+                    .map(ln => {
+                        const i1 = timeToGlobalIdx.get(String(ln.p1.time));
+                        const i2 = timeToGlobalIdx.get(String(ln.p2.time));
+                        if (i1 == null || i2 == null) return null;
+                        return { ...ln, i1, i2 };
+                    })
+                    .filter(Boolean),
+            }))
+            .filter(p => p.mappedLines.length > 0);
 
         // Plain-English Takeaway
         const parts = [];
@@ -236,7 +294,8 @@ export default function CandleInspectorModal({
             emaVal, emaDistPct, smaVal, smaDistPct, rsiVal, rsiZone,
             pattern,
             chartPatterns,
-            windowBars, winHigh, winLow,
+            windowBars, winStart, winEnd, rawWinHigh, rawWinLow, winHigh, winLow,
+            winSwings, drawingPatterns,
             takeaway: `${parts.join(', ')}.`,
         };
     }, [c, candleIndex, candles, timeframe, indicatorSeries, indicatorParams]);
@@ -257,9 +316,17 @@ export default function CandleInspectorModal({
     const bodyBotY = Math.max(yOpen, yClose);
     const bodyHeight = Math.max(3, bodyBotY - bodyTopY);
 
-    // 5-bar neighborhood projection (viewBox 0 0 240 155)
+    // -20 to +20 bars zoomed price-action window projection (viewBox 0 0 460 192)
     const winSpan = Math.max(0.0001, stats.winHigh - stats.winLow);
-    const mapWinY = (price) => 16 + ((stats.winHigh - price) / winSpan) * 116;
+    const mapWinY = (price) => 18 + ((stats.winHigh - price) / winSpan) * 148;
+    const winPlotLeft = 8;
+    const winPlotWidth = 444;
+    const winStepX = winPlotWidth / Math.max(1, stats.windowBars.length);
+    const mapWinXByGlobalIdx = (gIdx) => winPlotLeft + (gIdx - stats.winStart) * winStepX + winStepX / 2;
+    const emaPolylinePoints = stats.windowBars
+        .map((wb, i) => (wb.ema != null ? `${(winPlotLeft + i * winStepX + winStepX / 2).toFixed(1)},${mapWinY(wb.ema).toFixed(1)}` : null))
+        .filter(Boolean)
+        .join(' ');
 
     return createPortal(
         <div
@@ -283,7 +350,7 @@ export default function CandleInspectorModal({
                 aria-label={`${symbol} ${timeframe} Candle Inspector`}
                 style={{
                     width: '100%',
-                    maxWidth: '780px',
+                    maxWidth: '900px',
                     maxHeight: '92dvh',
                     overflowY: 'auto',
                     background: 'var(--color-surface)',
@@ -433,10 +500,10 @@ export default function CandleInspectorModal({
                     </div>
                 </div>
 
-                {/* Zoomed Visual Anatomy + 5-Bar Context Preview */}
+                {/* Zoomed Visual Anatomy + 41-Bar (-20/+20) Price Action Analysis */}
                 <div style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
                     gap: '0.85rem',
                     marginBottom: '1rem',
                 }}>
@@ -518,7 +585,7 @@ export default function CandleInspectorModal({
                         </div>
                     </div>
 
-                    {/* Right: Zoomed 5-Candle Window Context */}
+                    {/* Right: Zoomed Previous 20 & Next 20 Candles Price Action Drawings */}
                     <div style={{
                         background: 'var(--color-surface-alt)',
                         border: '1px solid var(--color-border)',
@@ -528,16 +595,82 @@ export default function CandleInspectorModal({
                         flexDirection: 'column',
                         justifyContent: 'space-between',
                     }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px', marginBottom: '0.4rem' }}>
                             <span style={{ fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-dim)' }}>
-                                Zoomed Surrounding Bars (Tap to Jump)
+                                Price Action Window (−{candleIndex - stats.winStart} / +{stats.winEnd - candleIndex} Bars · Tap Bar)
                             </span>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--color-gold)' }}>
-                                {fmtPrice(stats.winLow)} – {fmtPrice(stats.winHigh)}
+                            <span style={{ fontSize: '0.7rem', color: 'var(--color-gold)', fontWeight: 600 }}>
+                                L {fmtPrice(stats.rawWinLow)} – H {fmtPrice(stats.rawWinHigh)}
                             </span>
                         </div>
 
-                        <svg width="100%" height="148" viewBox="0 0 260 148">
+                        <svg width="100%" height="192" viewBox="0 0 460 192" style={{ display: 'block' }}>
+                            <defs>
+                                <clipPath id="ciWindowPlotClip">
+                                    <rect x={winPlotLeft} y={8} width={winPlotWidth} height={162} />
+                                </clipPath>
+                            </defs>
+
+                            {/* Window High / Low S&R Guides */}
+                            <line
+                                x1={winPlotLeft}
+                                y1={mapWinY(stats.rawWinHigh)}
+                                x2={winPlotLeft + winPlotWidth}
+                                y2={mapWinY(stats.rawWinHigh)}
+                                stroke="#ef4444"
+                                strokeOpacity="0.45"
+                                strokeDasharray="4 4"
+                            />
+                            <text x={winPlotLeft + 4} y={Math.max(14, mapWinY(stats.rawWinHigh) - 3)} fill="#ef4444" fontSize="8.5" fontWeight="700">
+                                Window High {fmtPrice(stats.rawWinHigh)}
+                            </text>
+
+                            <line
+                                x1={winPlotLeft}
+                                y1={mapWinY(stats.rawWinLow)}
+                                x2={winPlotLeft + winPlotWidth}
+                                y2={mapWinY(stats.rawWinLow)}
+                                stroke="#10b981"
+                                strokeOpacity="0.45"
+                                strokeDasharray="4 4"
+                            />
+                            <text x={winPlotLeft + 4} y={Math.min(168, mapWinY(stats.rawWinLow) + 10)} fill="#10b981" fontSize="8.5" fontWeight="700">
+                                Window Low {fmtPrice(stats.rawWinLow)}
+                            </text>
+
+                            {/* Auto-detected Price Action Pattern Trendlines */}
+                            <g clipPath="url(#ciWindowPlotClip)" style={{ pointerEvents: 'none' }}>
+                                {stats.drawingPatterns.map(pat => (
+                                    <g key={`ci-pat-${pat.id}`}>
+                                        {pat.mappedLines.map((ln, lIdx) => (
+                                            <line
+                                                key={lIdx}
+                                                x1={mapWinXByGlobalIdx(ln.i1)}
+                                                y1={mapWinY(ln.price != null ? ln.price : ln.p1.price)}
+                                                x2={mapWinXByGlobalIdx(ln.i2)}
+                                                y2={mapWinY(ln.p2.price)}
+                                                stroke={ln.color || '#f59e0b'}
+                                                strokeWidth="1.75"
+                                                strokeDasharray={ln.dashed ? '4 3' : undefined}
+                                                strokeOpacity="0.9"
+                                            />
+                                        ))}
+                                    </g>
+                                ))}
+
+                                {/* EMA Curve across the 41-bar window */}
+                                {emaPolylinePoints && (
+                                    <polyline
+                                        fill="none"
+                                        stroke={indicatorParams?.ema?.color || '#2962ff'}
+                                        strokeWidth="1.6"
+                                        strokeOpacity="0.9"
+                                        points={emaPolylinePoints}
+                                    />
+                                )}
+                            </g>
+
+                            {/* Candlesticks [-20 .. +20] */}
                             {stats.windowBars.map((wb, i) => {
                                 const b = wb.bar;
                                 const bo = Number(b.open);
@@ -545,15 +678,15 @@ export default function CandleInspectorModal({
                                 const bl = Number(b.low);
                                 const bc = Number(b.close);
                                 const col = bc >= bo ? '#10b981' : '#ef4444';
-                                const count = stats.windowBars.length;
-                                const stepX = 240 / Math.max(1, count);
-                                const cx = 10 + stepX * i + stepX / 2;
+                                const cx = winPlotLeft + winStepX * i + winStepX / 2;
+                                const bodyW = Math.max(3.5, Math.min(9.5, winStepX * 0.56));
                                 const yH = mapWinY(bh);
                                 const yL = mapWinY(bl);
                                 const yO = mapWinY(bo);
                                 const yC = mapWinY(bc);
                                 const topB = Math.min(yO, yC);
-                                const hB = Math.max(3, Math.abs(yO - yC));
+                                const hB = Math.max(2.5, Math.abs(yO - yC));
+                                const spotW = Math.max(10, winStepX + 2);
 
                                 return (
                                     <g
@@ -561,42 +694,112 @@ export default function CandleInspectorModal({
                                         onClick={() => onSelectIndex(wb.idx)}
                                         style={{ cursor: 'pointer' }}
                                     >
+                                        <title>{`${formatCandleTimestamp(b.time, Boolean(chartData?.intraday))} · O ${fmtPrice(bo)} · H ${fmtPrice(bh)} · L ${fmtPrice(bl)} · C ${fmtPrice(bc)}`}</title>
                                         {wb.isTarget && (
-                                            <rect
-                                                x={cx - 18}
-                                                y={6}
-                                                width="36"
-                                                height="128"
-                                                rx="6"
-                                                fill="rgba(212, 175, 55, 0.14)"
-                                                stroke="var(--color-gold)"
-                                                strokeWidth="1.2"
-                                            />
+                                            <>
+                                                <rect
+                                                    x={cx - spotW / 2}
+                                                    y={8}
+                                                    width={spotW}
+                                                    height={162}
+                                                    rx="4"
+                                                    fill="rgba(212, 175, 55, 0.16)"
+                                                    stroke="var(--color-gold)"
+                                                    strokeWidth="1.2"
+                                                />
+                                                <line
+                                                    x1={cx}
+                                                    y1={8}
+                                                    x2={cx}
+                                                    y2={170}
+                                                    stroke="var(--color-gold)"
+                                                    strokeDasharray="2 3"
+                                                    strokeOpacity="0.65"
+                                                />
+                                            </>
                                         )}
-                                        <line x1={cx} y1={yH} x2={cx} y2={yL} stroke={col} strokeWidth={wb.isTarget ? 2.5 : 1.8} />
+                                        <line x1={cx} y1={yH} x2={cx} y2={yL} stroke={col} strokeWidth={wb.isTarget ? 2 : 1.2} />
                                         <rect
-                                            x={cx - 9}
+                                            x={cx - bodyW / 2}
                                             y={topB}
-                                            width="18"
+                                            width={bodyW}
                                             height={hB}
-                                            rx="2"
+                                            rx="1.5"
                                             fill={col}
-                                            fillOpacity={wb.isTarget ? 1 : 0.62}
+                                            fillOpacity={wb.isTarget ? 1 : 0.78}
                                         />
-                                        <text
-                                            x={cx}
-                                            y="144"
-                                            textAnchor="middle"
-                                            fontSize="8.5"
-                                            fontWeight={wb.isTarget ? '700' : '500'}
-                                            fill={wb.isTarget ? 'var(--color-gold)' : '#94a3b8'}
-                                        >
-                                            {wb.isTarget ? 'THIS BAR' : (wb.idx < candleIndex ? `${wb.idx - candleIndex}` : `+${wb.idx - candleIndex}`)}
+                                    </g>
+                                );
+                            })}
+
+                            {/* Swing High & Swing Low Pivot Dots */}
+                            {stats.winSwings.map((sw, sIdx) => {
+                                const wb = stats.windowBars[sw.localPos];
+                                if (!wb) return null;
+                                const cx = winPlotLeft + winStepX * sw.localPos + winStepX / 2;
+                                const cy = sw.type === 'SH'
+                                    ? Math.max(13, mapWinY(sw.price) - 5)
+                                    : Math.min(165, mapWinY(sw.price) + 9);
+                                const swCol = sw.type === 'SH' ? '#ef4444' : '#10b981';
+                                return (
+                                    <g key={`sw-${sIdx}`} style={{ pointerEvents: 'none' }}>
+                                        <circle cx={cx} cy={sw.type === 'SH' ? mapWinY(sw.price) - 2 : mapWinY(sw.price) + 2} r="2.4" fill={swCol} />
+                                        <text x={cx} y={cy} textAnchor="middle" fontSize="7.5" fontWeight="800" fill={swCol}>
+                                            {sw.type}
                                         </text>
                                     </g>
                                 );
                             })}
+
+                            {/* Bottom Time Axis Strip */}
+                            <line x1={winPlotLeft} y1={171} x2={winPlotLeft + winPlotWidth} y2={171} stroke="var(--color-border)" />
+                            {stats.windowBars.length > 0 && (
+                                <>
+                                    <text x={winPlotLeft + 2} y="184" fontSize="8" fill="#94a3b8" textAnchor="start">
+                                        {candleIndex > stats.winStart ? `-${candleIndex - stats.winStart}` : 'Start'}
+                                    </text>
+                                    <text x={mapWinXByGlobalIdx(candleIndex)} y="184" fontSize="8.5" fontWeight="800" fill="var(--color-gold)" textAnchor="middle">
+                                        SELECTED BAR
+                                    </text>
+                                    <text x={winPlotLeft + winPlotWidth - 2} y="184" fontSize="8" fill="#94a3b8" textAnchor="end">
+                                        {stats.winEnd > candleIndex ? `+${stats.winEnd - candleIndex}` : 'Latest'}
+                                    </text>
+                                </>
+                            )}
                         </svg>
+
+                        {/* Mini Legend */}
+                        <div style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '0.65rem',
+                            fontSize: '0.69rem',
+                            color: 'var(--color-text-dim)',
+                            marginTop: '0.35rem',
+                            paddingTop: '0.35rem',
+                            borderTop: '1px solid var(--color-border)',
+                        }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: 'rgba(212,175,55,0.4)', border: '1px solid var(--color-gold)' }} />
+                                Selected Candle
+                            </span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <span style={{ width: '10px', height: '2px', background: indicatorParams?.ema?.color || '#2962ff' }} />
+                                EMA ({indicatorParams?.ema?.period || 20})
+                            </span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
+                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#ef4444' }} />
+                                Swing Pivots (SH/SL)
+                            </span>
+                            {stats.drawingPatterns.length > 0 && (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--color-gold)' }}>
+                                    <span style={{ width: '10px', height: '2px', background: '#f59e0b' }} />
+                                    {stats.drawingPatterns.map(p => p.shortName).join(' · ')}
+                                </span>
+                            )}
+                        </div>
                     </div>
                 </div>
 
