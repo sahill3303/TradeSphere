@@ -1058,8 +1058,7 @@ export default function TradesList() {
                 move_remaining_to_portfolio: isPartial ? Boolean(exitForm.move_remaining_to_portfolio) : false
             });
             setExitTradeModal(null);
-            await fetchTrades();
-            await fetchTradeLists();
+            await Promise.all([fetchTrades(), fetchTradeLists()]);
         } catch (err) {
             confirmAction({
                 title: 'Exit Failed',
@@ -1112,8 +1111,7 @@ export default function TradesList() {
             });
             if (data.success) {
                 setAddModalTrade(null);
-                await fetchTrades();
-                await fetchTradeLists();
+                await Promise.all([fetchTrades(), fetchTradeLists()]);
             }
         } catch (err) {
             confirmAction({
@@ -2954,9 +2952,10 @@ export default function TradesList() {
                                     type="submit"
                                     className="btn-paper-action btn-exit-trade"
                                     disabled={exitSubmitting}
-                                    style={{ padding: '0.65rem 1.25rem' }}
+                                    style={{ padding: '0.65rem 1.25rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                                 >
-                                    {exitSubmitting ? 'Closing...' : Number(exitForm.quantity) < exitTradeModal.quantity ? 'Lock In Partial Booking' : 'Confirm Exit & Lock P&L'}
+                                    {exitSubmitting && <Loader2 size={14} className="spin" />}
+                                    <span>{exitSubmitting ? 'Closing...' : Number(exitForm.quantity) < exitTradeModal.quantity ? 'Lock In Partial Booking' : 'Confirm Exit & Lock P&L'}</span>
                                 </button>
                             </div>
                         </form>

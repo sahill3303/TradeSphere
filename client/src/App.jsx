@@ -7,6 +7,7 @@ import { ConfirmProvider } from './context/ConfirmContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import AppUpdateNotifier from './components/common/AppUpdateNotifier';
 import SessionRevokedModal from './components/common/SessionRevokedModal';
+import SubmitLoaderOverlay from './components/common/SubmitLoaderOverlay';
 import ProtectedRoute from './routes/ProtectedRoute';
 import Layout from './components/layout/Layout';
 
@@ -131,6 +132,7 @@ export default function App() {
                 </Routes>
                 <AppUpdateNotifier />
                 <SessionRevokedModal />
+                <SubmitLoaderOverlay />
               </BrowserRouter>
             </ErrorBoundary>
           </ConfirmProvider>

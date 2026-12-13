@@ -193,15 +193,13 @@ export const openTrade = async (req, res) => {
 
         const trade_id = result.insertId;
 
-        // Map and insert clients
+        const openPostTasks = [];
         if (client_ids && client_ids.length > 0) {
             const values = client_ids.map(cid => [trade_id, cid]);
-            await db.query(`INSERT INTO trade_clients (trade_id, client_id) VALUES ?`, [values]);
+            openPostTasks.push(db.query(`INSERT INTO trade_clients (trade_id, client_id) VALUES ?`, [values]));
         }
-
-        // Record initial execution transaction in trade_transactions
-        try {
-            await recordTradeTransaction({
+        openPostTasks.push(
+            recordTradeTransaction({
                 trade_id,
                 admin_id: adminId,
                 type: trade_type === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
@@ -214,10 +212,9 @@ export const openTrade = async (req, res) => {
                 avg_price_before: 0,
                 avg_price_after: Number(entry_price),
                 related_trade_id: trade_id,
-            });
-        } catch (trxErr) {
-            console.error('Failed to record initial trade transaction:', trxErr);
-        }
+            }).catch(trxErr => console.error('Failed to record initial trade transaction:', trxErr))
+        );
+        await Promise.all(openPostTasks);
 
         res.status(201).json({
             message: "Trade opened successfully",
@@ -356,162 +353,125 @@ export const exitTrade = async (req, res) => {
             : (exit_reason || null);
 
         if (isPartial) {
+            const caps = await ensureTradeLifecycleSchema();
             const remainingQuantity = Number(trade.quantity) - finalQuantity;
             const qtyBefore = Number(trade.quantity);
             const avgBefore = Number(trade.entry_price);
-            const rootId = trade.root_trade_id || trade.trade_id;
+            const rootId = trade.root_trade_id || Number(trade.trade_id);
             const moveRemToPortfolio = Boolean(move_remaining_to_portfolio) && remainingQuantity > 0;
 
-            // Ensure original root trade has root_trade_id set
-            if (!trade.root_trade_id) {
-                await db.query(`UPDATE trades SET root_trade_id = ? WHERE trade_id = ?`, [rootId, trade_id]);
+            const insertColumns = [
+                'stock_name', 'trade_type', 'mode', 'leverage', 'entry_price',
+                'quantity', 'target', 'stop_loss', 'strategy', 'conviction_level',
+                'entry_nifty_mood', 'entry_notes', 'trade_date', 'status',
+                'exit_price', 'exit_nifty_mood', 'exit_reason', 'exit_emotion',
+                'conclusion', 'exit_notes', 'total_pnl', 'exit_date', 'closed_at',
+                'admin_id', 'created_at'
+            ];
+            const insertParams = [
+                trade.stock_name,
+                trade.trade_type,
+                trade.mode,
+                trade.leverage || 1,
+                trade.entry_price,
+                finalQuantity,
+                trade.target,
+                trade.stop_loss,
+                trade.strategy,
+                trade.conviction_level,
+                trade.entry_nifty_mood,
+                trade.entry_notes,
+                trade.trade_date,
+                exit_price,
+                exit_nifty_mood || null,
+                effectiveExitReason,
+                exit_emotion || null,
+                finalNotes,
+                finalNotes,
+                pnl,
+                actualExitDate,
+                req.user.id,
+                trade.created_at || new Date()
+            ];
+            let valuesPlaceholders = `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?`;
+            if (caps?.hasRootTradeId) {
+                insertColumns.push('parent_trade_id', 'root_trade_id');
+                valuesPlaceholders += ', ?, ?';
+                insertParams.push(Number(trade_id), rootId);
             }
 
-            // 1. Create a new CLOSED trade record for the exited portion
-            const [insertResult] = await db.query(
-                `INSERT INTO trades (
-                    stock_name, trade_type, mode, leverage, entry_price,
-                    quantity, target, stop_loss, strategy, conviction_level,
-                    entry_nifty_mood, entry_notes, trade_date, status,
-                    exit_price, exit_nifty_mood, exit_reason, exit_emotion,
-                    conclusion, exit_notes, total_pnl, exit_date, closed_at,
-                    admin_id, created_at, parent_trade_id, root_trade_id
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)`,
-                [
-                    trade.stock_name,
-                    trade.trade_type,
-                    trade.mode,
-                    trade.leverage || 1,
-                    trade.entry_price,
-                    finalQuantity,
-                    trade.target,
-                    trade.stop_loss,
-                    trade.strategy,
-                    trade.conviction_level,
-                    trade.entry_nifty_mood,
-                    trade.entry_notes,
-                    trade.trade_date,
-                    exit_price,
-                    exit_nifty_mood || null,
-                    effectiveExitReason,
-                    exit_emotion || null,
-                    finalNotes,
-                    finalNotes,
-                    pnl,
-                    actualExitDate,
-                    req.user.id,
-                    trade.created_at || new Date(),
-                    Number(trade_id),
-                    rootId
-                ]
-            );
+            const origUpdateSql = moveRemToPortfolio
+                ? `UPDATE trades SET quantity = ?, mode = 'LONG TERM', leverage = 1${caps?.hasRootTradeId ? ', root_trade_id = COALESCE(root_trade_id, ?)' : ''} WHERE trade_id = ? AND admin_id = ?`
+                : `UPDATE trades SET quantity = ?${caps?.hasRootTradeId ? ', root_trade_id = COALESCE(root_trade_id, ?)' : ''} WHERE trade_id = ? AND admin_id = ?`;
+            const origUpdateParams = caps?.hasRootTradeId
+                ? [remainingQuantity, rootId, trade_id, req.user.id]
+                : [remainingQuantity, trade_id, req.user.id];
+
+            // Round-trip A: Insert closed slice, update continuing row, and fetch clients/lists/notes in parallel
+            const [
+                [insertResult],
+                ,
+                [clients],
+                [lists],
+                [notes]
+            ] = await Promise.all([
+                db.query(`INSERT INTO trades (${insertColumns.join(', ')}) VALUES (${valuesPlaceholders})`, insertParams),
+                db.query(origUpdateSql, origUpdateParams),
+                db.query(`SELECT client_id FROM trade_clients WHERE trade_id = ?`, [trade_id]),
+                db.query(`SELECT list_id FROM trade_list_items WHERE trade_id = ?`, [trade_id]),
+                db.query(`SELECT note_text, created_at FROM trade_notes WHERE trade_id = ?`, [trade_id]),
+            ]);
 
             const newClosedTradeId = insertResult.insertId;
-
-            // Copy client mappings
-            const [clients] = await db.query(
-                `SELECT client_id FROM trade_clients WHERE trade_id = ?`,
-                [trade_id]
-            );
-            if (clients.length > 0) {
-                const clientValues = clients.map(c => [newClosedTradeId, c.client_id]);
-                await db.query(`INSERT INTO trade_clients (trade_id, client_id) VALUES ?`, [clientValues]);
-            }
-
-            // Copy trade list mappings
-            const [lists] = await db.query(
-                `SELECT list_id FROM trade_list_items WHERE trade_id = ?`,
-                [trade_id]
-            );
-            if (lists.length > 0) {
-                const listValues = lists.map(l => [l.list_id, newClosedTradeId]);
-                await db.query(`INSERT INTO trade_list_items (list_id, trade_id) VALUES ?`, [listValues]);
-            }
-
-            // Copy existing trade notes
-            const [notes] = await db.query(
-                `SELECT note_text, created_at FROM trade_notes WHERE trade_id = ?`,
-                [trade_id]
-            );
-            if (notes.length > 0) {
-                const noteValues = notes.map(n => [newClosedTradeId, n.note_text, n.created_at]);
-                await db.query(`INSERT INTO trade_notes (trade_id, note_text, created_at) VALUES ?`, [noteValues]);
-            }
-
-            // Add note on closed trade record
+            const nowTs = new Date();
             const closedPartialNote = `⚡ Partial Exit Booked: ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). Reason: ${effectiveExitReason}.${finalNotes ? ` Notes: "${finalNotes}"` : ''} (From ${qtyBefore} qty; ${remainingQuantity} qty ${moveRemToPortfolio ? 'moved to Long-Term Portfolio' : 'kept running'})`;
-            await db.query(
-                `INSERT INTO trade_notes (trade_id, note_text)
-                 VALUES (?, ?)`,
-                [newClosedTradeId, closedPartialNote]
-            );
-
-            // 2. Keep remaining shares OPEN (either still in Trades or moved to Long-Term Portfolio)
-            if (moveRemToPortfolio) {
-                await db.query(
-                    `UPDATE trades
-                     SET quantity = ?, mode = 'LONG TERM', leverage = 1
-                     WHERE trade_id = ? AND admin_id = ?`,
-                    [remainingQuantity, trade_id, req.user.id]
-                );
-            } else {
-                await db.query(
-                    `UPDATE trades
-                     SET quantity = ?
-                     WHERE trade_id = ? AND admin_id = ?`,
-                    [remainingQuantity, trade_id, req.user.id]
-                );
-            }
-
-            // Add note on continuing trade/portfolio record
             const openPartialNote = moveRemToPortfolio
                 ? `⚡ Partial Exit Booked: Sold ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). Moved remaining ${remainingQuantity} qty @ Avg ₹${avgBefore.toFixed(2)} to Long-Term Portfolio.${finalNotes ? ` Notes: "${finalNotes}"` : ''}`
                 : `⚡ Partial Profit/Loss Booked: Sold ${finalQuantity} qty @ ₹${Number(exit_price).toFixed(2)} (${pnl >= 0 ? '+' : ''}₹${pnl.toLocaleString('en-IN')}). ${remainingQuantity} qty remaining in position. Reason: ${effectiveExitReason}.${finalNotes ? ` Notes: "${finalNotes}"` : ''}`;
-            await db.query(
-                `INSERT INTO trade_notes (trade_id, note_text)
-                 VALUES (?, ?)`,
-                [trade_id, openPartialNote]
-            );
 
-            // Record transaction(s) in trade_transactions anchored on rootId
-            try {
-                await recordTradeTransaction({
-                    trade_id: rootId,
-                    admin_id: req.user.id,
-                    type: 'PARTIAL_EXIT',
-                    quantity: finalQuantity,
-                    price: exit_price,
-                    pnl,
-                    transaction_date: actualExitDate,
-                    notes: finalNotes || effectiveExitReason || 'Partial Exit Booked',
-                    qty_before: qtyBefore,
-                    qty_after: remainingQuantity,
-                    avg_price_before: avgBefore,
-                    avg_price_after: avgBefore,
-                    related_trade_id: newClosedTradeId,
-                });
+            const noteRows = [
+                ...notes.map(n => [newClosedTradeId, n.note_text, n.created_at || nowTs]),
+                [newClosedTradeId, closedPartialNote, nowTs],
+                [Number(trade_id), openPartialNote, nowTs],
+            ];
 
-                if (moveRemToPortfolio) {
-                    await recordTradeTransaction({
-                        trade_id: rootId,
-                        admin_id: req.user.id,
-                        type: 'MOVE_TO_PORTFOLIO',
-                        quantity: remainingQuantity,
-                        price: avgBefore,
-                        pnl: null,
-                        transaction_date: actualExitDate,
-                        notes: `Kept remaining ${remainingQuantity} shares after partial booking and moved them from ${trade.mode} to Long-Term Portfolio`,
-                        qty_before: remainingQuantity,
-                        qty_after: remainingQuantity,
-                        avg_price_before: avgBefore,
-                        avg_price_after: avgBefore,
-                        related_trade_id: Number(trade_id),
-                    });
-                }
-            } catch (tErr) {
-                console.error('Failed to record partial exit transaction:', tErr);
+            const txRows = caps?.hasExtendedTxCols
+                ? [
+                    [
+                        rootId, req.user.id, 'PARTIAL_EXIT', finalQuantity, exit_price, pnl, actualExitDate,
+                        finalNotes || effectiveExitReason || 'Partial Exit Booked',
+                        qtyBefore, remainingQuantity, avgBefore, avgBefore, newClosedTradeId
+                    ],
+                    ...(moveRemToPortfolio ? [[
+                        rootId, req.user.id, 'MOVE_TO_PORTFOLIO', remainingQuantity, avgBefore, null, actualExitDate,
+                        `Kept remaining ${remainingQuantity} shares after partial booking and moved them from ${trade.mode} to Long-Term Portfolio`,
+                        remainingQuantity, remainingQuantity, avgBefore, avgBefore, Number(trade_id)
+                    ]] : [])
+                ]
+                : [
+                    [rootId, req.user.id, 'PARTIAL_EXIT', finalQuantity, exit_price, pnl, actualExitDate, finalNotes || effectiveExitReason || 'Partial Exit Booked'],
+                    ...(moveRemToPortfolio ? [[
+                        rootId, req.user.id, 'MOVE_TO_PORTFOLIO', remainingQuantity, avgBefore, null, actualExitDate,
+                        `Kept remaining ${remainingQuantity} shares after partial booking and moved them from ${trade.mode} to Long-Term Portfolio`
+                    ]] : [])
+                ];
+
+            const txInsertSql = caps?.hasExtendedTxCols
+                ? `INSERT INTO trade_transactions (trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes, qty_before, qty_after, avg_price_before, avg_price_after, related_trade_id) VALUES ?`
+                : `INSERT INTO trade_transactions (trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes) VALUES ?`;
+
+            // Round-trip B: Batch insert clients, lists, notes, and lifecycle transactions in parallel
+            const batchWrites = [
+                db.query(`INSERT INTO trade_notes (trade_id, note_text, created_at) VALUES ?`, [noteRows]),
+                db.query(txInsertSql, [txRows]).catch(tErr => console.error('Failed to record partial exit transaction:', tErr)),
+            ];
+            if (clients.length > 0) {
+                batchWrites.push(db.query(`INSERT INTO trade_clients (trade_id, client_id) VALUES ?`, [clients.map(c => [newClosedTradeId, c.client_id])]));
             }
+            if (lists.length > 0) {
+                batchWrites.push(db.query(`INSERT INTO trade_list_items (list_id, trade_id) VALUES ?`, [lists.map(l => [l.list_id, newClosedTradeId])]));
+            }
+            await Promise.all(batchWrites);
 
             return res.json({
                 message: moveRemToPortfolio
@@ -526,45 +486,58 @@ export const exitTrade = async (req, res) => {
             });
         }
 
+        const caps = await ensureTradeLifecycleSchema();
         const rootId = trade.root_trade_id || Number(trade_id);
         const qtyBefore = Number(trade.quantity);
         const avgBefore = Number(trade.entry_price);
 
-        // Full exit: close original trade
-        await db.query(
-            `UPDATE trades
-             SET exit_price = ?,
-                 exit_nifty_mood = ?,
-                 exit_reason = ?,
-                 exit_emotion = ?,
-                 conclusion = ?,
-                 exit_notes = ?,
-                 total_pnl = ?,
-                 exit_date = ?,
-                 quantity = ?,
-                 root_trade_id = COALESCE(root_trade_id, ?),
-                 status = 'CLOSED',
-                 closed_at = NOW()
-             WHERE trade_id = ? AND admin_id = ?`,
-            [
-                exit_price,
-                exit_nifty_mood || null,
-                exit_reason || null,
-                exit_emotion || null,
-                finalNotes,
-                finalNotes,
-                pnl,
-                actualExitDate,
-                finalQuantity,
-                rootId,
-                trade_id,
-                req.user.id
-            ]
-        );
-
-        // Record full exit in trade_transactions anchored on rootId
-        try {
-            await recordTradeTransaction({
+        // Full exit: update trade & record FULL_EXIT transaction in parallel
+        await Promise.all([
+            db.query(
+                `UPDATE trades
+                 SET exit_price = ?,
+                     exit_nifty_mood = ?,
+                     exit_reason = ?,
+                     exit_emotion = ?,
+                     conclusion = ?,
+                     exit_notes = ?,
+                     total_pnl = ?,
+                     exit_date = ?,
+                     quantity = ?,
+                     ${caps?.hasRootTradeId ? 'root_trade_id = COALESCE(root_trade_id, ?),' : ''}
+                     status = 'CLOSED',
+                     closed_at = NOW()
+                 WHERE trade_id = ? AND admin_id = ?`,
+                caps?.hasRootTradeId
+                    ? [
+                        exit_price,
+                        exit_nifty_mood || null,
+                        exit_reason || null,
+                        exit_emotion || null,
+                        finalNotes,
+                        finalNotes,
+                        pnl,
+                        actualExitDate,
+                        finalQuantity,
+                        rootId,
+                        trade_id,
+                        req.user.id
+                    ]
+                    : [
+                        exit_price,
+                        exit_nifty_mood || null,
+                        exit_reason || null,
+                        exit_emotion || null,
+                        finalNotes,
+                        finalNotes,
+                        pnl,
+                        actualExitDate,
+                        finalQuantity,
+                        trade_id,
+                        req.user.id
+                    ]
+            ),
+            recordTradeTransaction({
                 trade_id: rootId,
                 admin_id: req.user.id,
                 type: 'FULL_EXIT',
@@ -578,10 +551,8 @@ export const exitTrade = async (req, res) => {
                 avg_price_before: avgBefore,
                 avg_price_after: avgBefore,
                 related_trade_id: Number(trade_id),
-            });
-        } catch (tErr) {
-            console.error('Failed to record full exit transaction:', tErr);
-        }
+            }).catch(tErr => console.error('Failed to record full exit transaction:', tErr)),
+        ]);
 
         res.json({
             message: "Trade closed successfully",
@@ -635,39 +606,37 @@ export const addTradeQuantity = async (req, res) => {
         const newWeightedAvg = Number((((currentQty * currentPrice) + (addQty * addPrice)) / newTotalQty).toFixed(2));
         const rootId = trade.root_trade_id || Number(trade_id);
 
-        // Update trade quantity & weighted entry price
-        await db.query(
-            `UPDATE trades SET quantity = ?, entry_price = ?, root_trade_id = COALESCE(root_trade_id, ?) WHERE trade_id = ? AND admin_id = ?`,
-            [newTotalQty, newWeightedAvg, rootId, trade_id, adminId]
-        );
-
         const trxDate = trade_date || execution_date || new Date().toISOString().split('T')[0];
 
-        // Insert into trade_transactions anchored on rootId
-        await recordTradeTransaction({
-            trade_id: rootId,
-            admin_id: adminId,
-            type: 'ADD_BUY',
-            quantity: addQty,
-            price: addPrice,
-            pnl: null,
-            transaction_date: trxDate,
-            notes: notes ? notes.trim() : `Added ${addQty} shares @ ₹${addPrice.toFixed(2)} (Avg ₹${currentPrice.toFixed(2)} → ₹${newWeightedAvg.toFixed(2)})`,
-            qty_before: currentQty,
-            qty_after: newTotalQty,
-            avg_price_before: currentPrice,
-            avg_price_after: newWeightedAvg,
-            related_trade_id: Number(trade_id),
-        });
-
-        // Add audit note to trade_notes
-        await db.query(
-            `INSERT INTO trade_notes (trade_id, note_text) VALUES (?, ?)`,
-            [
-                trade_id,
-                `⚡ Added ${addQty} shares @ ₹${addPrice.toFixed(2)} on ${trxDate}. Position updated: ${currentQty} → ${newTotalQty} shares. Weighted Avg Entry: ₹${currentPrice.toFixed(2)} → ₹${newWeightedAvg.toFixed(2)}.${notes ? ` Notes: "${notes.trim()}"` : ''}`
-            ]
-        );
+        // Run trade update, ledger insert, and audit note in parallel
+        await Promise.all([
+            db.query(
+                `UPDATE trades SET quantity = ?, entry_price = ?, root_trade_id = COALESCE(root_trade_id, ?) WHERE trade_id = ? AND admin_id = ?`,
+                [newTotalQty, newWeightedAvg, rootId, trade_id, adminId]
+            ),
+            recordTradeTransaction({
+                trade_id: rootId,
+                admin_id: adminId,
+                type: 'ADD_BUY',
+                quantity: addQty,
+                price: addPrice,
+                pnl: null,
+                transaction_date: trxDate,
+                notes: notes ? notes.trim() : `Added ${addQty} shares @ ₹${addPrice.toFixed(2)} (Avg ₹${currentPrice.toFixed(2)} → ₹${newWeightedAvg.toFixed(2)})`,
+                qty_before: currentQty,
+                qty_after: newTotalQty,
+                avg_price_before: currentPrice,
+                avg_price_after: newWeightedAvg,
+                related_trade_id: Number(trade_id),
+            }),
+            db.query(
+                `INSERT INTO trade_notes (trade_id, note_text) VALUES (?, ?)`,
+                [
+                    trade_id,
+                    `⚡ Added ${addQty} shares @ ₹${addPrice.toFixed(2)} on ${trxDate}. Position updated: ${currentQty} → ${newTotalQty} shares. Weighted Avg Entry: ₹${currentPrice.toFixed(2)} → ₹${newWeightedAvg.toFixed(2)}.${notes ? ` Notes: "${notes.trim()}"` : ''}`
+                ]
+            ),
+        ]);
 
         res.json({
             success: true,

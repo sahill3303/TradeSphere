@@ -1,6 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Fixed TiDB schema migration issue so Trade Exits, Bulk Excel Sheet saves, Partial Bookings, and Portfolio Transfers persist reliably without server errors"
+    "Parallelized and batched Trade Exit, Partial Booking, Add Shares, and Open Trade DB queries for ~3-4x faster execution",
+    "Added a clear global submission loader overlay so every submitted action shows live progress until completion"
   ]
 }

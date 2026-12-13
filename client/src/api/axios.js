@@ -1,5 +1,12 @@
 import axios from 'axios';
 import { clearDashboardCache, markDashboardDirty } from '../utils/dashboardCache';
+import {
+    beginSubmit,
+    createSubmitId,
+    endSubmit,
+    inferSubmitLabel,
+    shouldTrackSubmit,
+} from '../utils/submitLoader';
 
 const rawBaseURL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -11,21 +18,34 @@ const api = axios.create({
     },
 });
 
-// Request interceptor — attach JWT token from localStorage
+// Request interceptor — attach JWT token & track active submissions
 api.interceptors.request.use(
     (config) => {
         const token = localStorage.getItem('token');
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;
         }
+        if (shouldTrackSubmit(config)) {
+            const sid = createSubmitId();
+            config._submitLoaderId = sid;
+            beginSubmit(sid, config.submitLabel || inferSubmitLabel(config.method, config.url));
+        }
         return config;
     },
-    (error) => Promise.reject(error)
+    (error) => {
+        if (error?.config?._submitLoaderId) {
+            endSubmit(error.config._submitLoaderId);
+        }
+        return Promise.reject(error);
+    }
 );
 
 // Response interceptor — track stat-mutating requests & handle 401 globally
 api.interceptors.response.use(
     (response) => {
+        if (response?.config?._submitLoaderId) {
+            endSubmit(response.config._submitLoaderId);
+        }
         const method = response?.config?.method?.toLowerCase();
         if (method && ['post', 'put', 'patch', 'delete'].includes(method)) {
             const url = String(response?.config?.url || '');
@@ -42,6 +62,9 @@ api.interceptors.response.use(
         return response;
     },
     (error) => {
+        if (error?.config?._submitLoaderId) {
+            endSubmit(error.config._submitLoaderId);
+        }
         if (error.response?.status === 401) {
             if (error.config?.url !== '/auth/login') {
                 const code = error.response?.data?.code;
