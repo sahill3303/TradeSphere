@@ -1,6 +1,6 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Excel Sheet Mode's Stock Symbol column now features live stock autocomplete suggestions with company logos and keyboard selection, matching the standard Open Trade entry flow"
+    "Fixed TiDB schema migration issue so Trade Exits, Bulk Excel Sheet saves, Partial Bookings, and Portfolio Transfers persist reliably without server errors"
   ]
 }

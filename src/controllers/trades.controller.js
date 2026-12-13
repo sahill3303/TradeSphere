@@ -13,46 +13,80 @@ function isValidYear(dateStr) {
 }
 
 let lifecycleSchemaReadyPromise = null;
+let lifecycleSchemaCapabilities = { hasRootTradeId: false, hasExtendedTxCols: false };
+
 async function ensureTradeLifecycleSchema() {
     if (!lifecycleSchemaReadyPromise) {
         lifecycleSchemaReadyPromise = (async () => {
-            const [tradeCols] = await db.query(
+            const safeAlter = async (sql) => {
+                try {
+                    await db.query(sql);
+                } catch (err) {
+                    console.error(`Lifecycle schema alter notice (${sql}):`, err.message);
+                }
+            };
+
+            const [tradeColsBefore] = await db.query(
                 `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trades'`
             );
-            const tradeColNames = tradeCols.map(c => c.COLUMN_NAME.toLowerCase());
-            if (!tradeColNames.includes('parent_trade_id')) {
-                await db.query(`ALTER TABLE trades ADD COLUMN parent_trade_id INT DEFAULT NULL`);
+            const tradeSetBefore = new Set(tradeColsBefore.map(c => c.COLUMN_NAME.toLowerCase()));
+            if (!tradeSetBefore.has('parent_trade_id')) {
+                await safeAlter(`ALTER TABLE trades ADD COLUMN parent_trade_id INT DEFAULT NULL`);
             }
-            if (!tradeColNames.includes('root_trade_id')) {
-                await db.query(`ALTER TABLE trades ADD COLUMN root_trade_id INT DEFAULT NULL, ADD INDEX idx_trades_root (root_trade_id)`);
+            if (!tradeSetBefore.has('root_trade_id')) {
+                await safeAlter(`ALTER TABLE trades ADD COLUMN root_trade_id INT DEFAULT NULL`);
+            }
+            const [idxRows] = await db.query(
+                `SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trades' AND INDEX_NAME = 'idx_trades_root'`
+            );
+            if (!idxRows || idxRows.length === 0) {
+                await safeAlter(`ALTER TABLE trades ADD INDEX idx_trades_root (root_trade_id)`);
             }
 
-            const [txCols] = await db.query(
+            const [txColsBefore] = await db.query(
                 `SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trade_transactions'`
             );
-            const txColNames = txCols.map(c => c.COLUMN_NAME.toLowerCase());
-            const typeCol = txCols.find(c => c.COLUMN_NAME.toLowerCase() === 'type');
+            const txSetBefore = new Set(txColsBefore.map(c => c.COLUMN_NAME.toLowerCase()));
+            const typeCol = txColsBefore.find(c => c.COLUMN_NAME.toLowerCase() === 'type');
             if (typeCol && typeCol.CHARACTER_MAXIMUM_LENGTH && Number(typeCol.CHARACTER_MAXIMUM_LENGTH) < 32) {
-                await db.query(`ALTER TABLE trade_transactions MODIFY COLUMN type VARCHAR(32) NOT NULL`);
+                await safeAlter(`ALTER TABLE trade_transactions MODIFY COLUMN type VARCHAR(32) NOT NULL`);
             }
-            if (!txColNames.includes('qty_before')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_before INT DEFAULT NULL`);
+            const txAlters = [
+                ['qty_before', 'ALTER TABLE trade_transactions ADD COLUMN qty_before INT DEFAULT NULL'],
+                ['qty_after', 'ALTER TABLE trade_transactions ADD COLUMN qty_after INT DEFAULT NULL'],
+                ['avg_price_before', 'ALTER TABLE trade_transactions ADD COLUMN avg_price_before DECIMAL(15,2) DEFAULT NULL'],
+                ['avg_price_after', 'ALTER TABLE trade_transactions ADD COLUMN avg_price_after DECIMAL(15,2) DEFAULT NULL'],
+                ['related_trade_id', 'ALTER TABLE trade_transactions ADD COLUMN related_trade_id INT DEFAULT NULL'],
+            ];
+            for (const [col, sql] of txAlters) {
+                if (!txSetBefore.has(col)) {
+                    await safeAlter(sql);
+                }
             }
-            if (!txColNames.includes('qty_after')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_after INT DEFAULT NULL`);
-            }
-            if (!txColNames.includes('avg_price_before')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_before DECIMAL(15,2) DEFAULT NULL`);
-            }
-            if (!txColNames.includes('avg_price_after')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_after DECIMAL(15,2) DEFAULT NULL`);
-            }
-            if (!txColNames.includes('related_trade_id')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN related_trade_id INT DEFAULT NULL`);
-            }
+
+            const [tradeColsAfter] = await db.query(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trades'`
+            );
+            const [txColsAfter] = await db.query(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trade_transactions'`
+            );
+            const afterTradeSet = new Set(tradeColsAfter.map(c => c.COLUMN_NAME.toLowerCase()));
+            const afterTxSet = new Set(txColsAfter.map(c => c.COLUMN_NAME.toLowerCase()));
+
+            lifecycleSchemaCapabilities = {
+                hasRootTradeId: afterTradeSet.has('root_trade_id') && afterTradeSet.has('parent_trade_id'),
+                hasExtendedTxCols:
+                    afterTxSet.has('qty_before') &&
+                    afterTxSet.has('qty_after') &&
+                    afterTxSet.has('avg_price_before') &&
+                    afterTxSet.has('avg_price_after') &&
+                    afterTxSet.has('related_trade_id'),
+            };
+            return lifecycleSchemaCapabilities;
         })().catch((err) => {
             lifecycleSchemaReadyPromise = null;
             console.error('ensureTradeLifecycleSchema error:', err.message);
+            return lifecycleSchemaCapabilities;
         });
     }
     return lifecycleSchemaReadyPromise;
@@ -73,29 +107,38 @@ async function recordTradeTransaction({
     avg_price_after = null,
     related_trade_id = null,
 }) {
-    await ensureTradeLifecycleSchema();
+    const caps = await ensureTradeLifecycleSchema();
     const safeDate = transaction_date || new Date().toISOString().split('T')[0];
-    await db.query(
-        `INSERT INTO trade_transactions (
-            trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes,
-            qty_before, qty_after, avg_price_before, avg_price_after, related_trade_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-            trade_id,
-            admin_id,
-            type,
-            quantity,
-            price,
-            pnl,
-            safeDate,
-            notes,
-            qty_before,
-            qty_after,
-            avg_price_before,
-            avg_price_after,
-            related_trade_id,
-        ]
-    );
+    if (caps?.hasExtendedTxCols) {
+        await db.query(
+            `INSERT INTO trade_transactions (
+                trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes,
+                qty_before, qty_after, avg_price_before, avg_price_after, related_trade_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                trade_id,
+                admin_id,
+                type,
+                quantity,
+                price,
+                pnl,
+                safeDate,
+                notes,
+                qty_before,
+                qty_after,
+                avg_price_before,
+                avg_price_after,
+                related_trade_id,
+            ]
+        );
+    } else {
+        await db.query(
+            `INSERT INTO trade_transactions (
+                trade_id, admin_id, type, quantity, price, pnl, transaction_date, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [trade_id, admin_id, type, quantity, price, pnl, safeDate, notes]
+        );
+    }
 }
 
 // 🔹 OPEN TRADE
@@ -1782,8 +1825,10 @@ export const bulkSyncTrades = async (req, res) => {
                 continue;
             }
 
-            const target = row.target !== '' && row.target !== null && row.target !== undefined ? Number(row.target) : null;
-            const stopLoss = row.stop_loss !== '' && row.stop_loss !== null && row.stop_loss !== undefined ? Number(row.stop_loss) : null;
+            const rawTarget = row.target !== '' && row.target !== null && row.target !== undefined ? Number(row.target) : null;
+            const target = rawTarget !== null && Number.isFinite(rawTarget) ? rawTarget : null;
+            const rawSl = row.stop_loss !== '' && row.stop_loss !== null && row.stop_loss !== undefined ? Number(row.stop_loss) : null;
+            const stopLoss = rawSl !== null && Number.isFinite(rawSl) ? rawSl : null;
             const entryNotes = row.entry_notes ? String(row.entry_notes).trim() : null;
             const exitNotes = row.exit_notes ? String(row.exit_notes).trim() : null;
             const exitReason = row.exit_reason ? String(row.exit_reason).trim() : (status === 'CLOSED' ? 'TARGET_HIT' : null);
@@ -1826,38 +1871,44 @@ export const bulkSyncTrades = async (req, res) => {
                 [effectiveClientIds.map(cid => [newTradeId, cid])]
             );
 
-            await recordTradeTransaction({
-                trade_id: newTradeId,
-                admin_id: adminId,
-                type: tradeType === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
-                quantity: Math.round(quantity),
-                price: entryPrice,
-                pnl: null,
-                transaction_date: tradeDate,
-                notes: entryNotes || 'Added via Excel Sheet Mode',
-                qty_before: 0,
-                qty_after: Math.round(quantity),
-                avg_price_before: 0,
-                avg_price_after: entryPrice,
-                related_trade_id: newTradeId,
-            });
-
-            if (status === 'CLOSED') {
+            try {
                 await recordTradeTransaction({
                     trade_id: newTradeId,
                     admin_id: adminId,
-                    type: 'FULL_EXIT',
+                    type: tradeType === 'SHORT' ? 'INITIAL_SHORT' : 'INITIAL_BUY',
                     quantity: Math.round(quantity),
-                    price: exitPrice,
-                    pnl: totalPnl,
-                    transaction_date: exitDate,
-                    notes: exitNotes || exitReason || 'Historical Exit (Excel Sheet)',
-                    qty_before: Math.round(quantity),
-                    qty_after: 0,
-                    avg_price_before: entryPrice,
+                    price: entryPrice,
+                    pnl: null,
+                    transaction_date: tradeDate,
+                    notes: entryNotes || 'Added via Excel Sheet Mode',
+                    qty_before: 0,
+                    qty_after: Math.round(quantity),
+                    avg_price_before: 0,
                     avg_price_after: entryPrice,
                     related_trade_id: newTradeId,
                 });
+
+                if (status === 'CLOSED') {
+                    await recordTradeTransaction({
+                        trade_id: newTradeId,
+                        admin_id: adminId,
+                        type: 'FULL_EXIT',
+                        quantity: Math.round(quantity),
+                        price: exitPrice,
+                        pnl: totalPnl,
+                        transaction_date: exitDate,
+                        notes: exitNotes || exitReason || 'Historical Exit (Excel Sheet)',
+                        qty_before: Math.round(quantity),
+                        qty_after: 0,
+                        avg_price_before: entryPrice,
+                        avg_price_after: entryPrice,
+                        related_trade_id: newTradeId,
+                    });
+                }
+            } catch (trxErr) {
+                console.error('Non-fatal bulk create transaction log error:', trxErr.message);
+            }
+            if (status === 'CLOSED') {
                 closedCount++;
             }
             createdCount++;
@@ -1878,8 +1929,10 @@ export const bulkSyncTrades = async (req, res) => {
             const entryPrice = row.entry_price !== undefined ? Number(row.entry_price) : Number(existing.entry_price);
             const quantity = row.quantity !== undefined ? Math.round(Number(row.quantity)) : Number(existing.quantity);
             const tradeType = row.trade_type ? (String(row.trade_type).toUpperCase() === 'SHORT' ? 'SHORT' : 'LONG') : existing.trade_type;
-            const target = row.target === '' || row.target === null ? null : (row.target !== undefined ? Number(row.target) : existing.target);
-            const stopLoss = row.stop_loss === '' || row.stop_loss === null ? null : (row.stop_loss !== undefined ? Number(row.stop_loss) : existing.stop_loss);
+            const rawUpdTarget = row.target === '' || row.target === null ? null : (row.target !== undefined ? Number(row.target) : existing.target);
+            const target = rawUpdTarget !== null && Number.isFinite(Number(rawUpdTarget)) ? Number(rawUpdTarget) : null;
+            const rawUpdSl = row.stop_loss === '' || row.stop_loss === null ? null : (row.stop_loss !== undefined ? Number(row.stop_loss) : existing.stop_loss);
+            const stopLoss = rawUpdSl !== null && Number.isFinite(Number(rawUpdSl)) ? Number(rawUpdSl) : null;
             const tradeDate = row.trade_date !== undefined ? row.trade_date : existing.trade_date;
             const entryNotes = row.entry_notes !== undefined ? (row.entry_notes ? String(row.entry_notes).trim() : null) : existing.entry_notes;
             const nextStatus = row.status ? String(row.status).toUpperCase() : existing.status;
@@ -1924,21 +1977,25 @@ export const bulkSyncTrades = async (req, res) => {
                 );
 
                 if (existing.status === 'OPEN') {
-                    await recordTradeTransaction({
-                        trade_id: rootId,
-                        admin_id: adminId,
-                        type: 'FULL_EXIT',
-                        quantity,
-                        price: exitPrice,
-                        pnl,
-                        transaction_date: exitDate,
-                        notes: exitNotes || exitReason || 'Closed via Excel Sheet Mode',
-                        qty_before: Number(existing.quantity),
-                        qty_after: 0,
-                        avg_price_before: Number(existing.entry_price),
-                        avg_price_after: entryPrice,
-                        related_trade_id: tradeId,
-                    });
+                    try {
+                        await recordTradeTransaction({
+                            trade_id: rootId,
+                            admin_id: adminId,
+                            type: 'FULL_EXIT',
+                            quantity,
+                            price: exitPrice,
+                            pnl,
+                            transaction_date: exitDate,
+                            notes: exitNotes || exitReason || 'Closed via Excel Sheet Mode',
+                            qty_before: Number(existing.quantity),
+                            qty_after: 0,
+                            avg_price_before: Number(existing.entry_price),
+                            avg_price_after: entryPrice,
+                            related_trade_id: tradeId,
+                        });
+                    } catch (trxErr) {
+                        console.error('Non-fatal bulk close transaction log error:', trxErr.message);
+                    }
                     closedCount++;
                 }
             } else {

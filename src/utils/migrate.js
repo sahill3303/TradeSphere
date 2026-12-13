@@ -290,7 +290,7 @@ export const runMigrations = async () => {
         `);
         console.log('✅ Trade transactions & paper trade transactions tables verified.');
 
-        // 8b. Ensure trade lifecycle columns on trades and trade_transactions
+        // 8b. Ensure trade lifecycle columns on trades and trade_transactions (single ALTER statements for TiDB compatibility)
         try {
             const [tradeCols] = await db.query(
                 `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trades'`
@@ -300,7 +300,17 @@ export const runMigrations = async () => {
                 await db.query(`ALTER TABLE trades ADD COLUMN parent_trade_id INT DEFAULT NULL`);
             }
             if (!tradeColNames.includes('root_trade_id')) {
-                await db.query(`ALTER TABLE trades ADD COLUMN root_trade_id INT DEFAULT NULL, ADD INDEX idx_trades_root (root_trade_id)`);
+                await db.query(`ALTER TABLE trades ADD COLUMN root_trade_id INT DEFAULT NULL`);
+            }
+            try {
+                const [idxRows] = await db.query(
+                    `SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trades' AND INDEX_NAME = 'idx_trades_root'`
+                );
+                if (!idxRows || idxRows.length === 0) {
+                    await db.query(`ALTER TABLE trades ADD INDEX idx_trades_root (root_trade_id)`);
+                }
+            } catch (idxErr) {
+                console.error('idx_trades_root notice:', idxErr.message);
             }
 
             const [txCols] = await db.query(
@@ -309,22 +319,23 @@ export const runMigrations = async () => {
             const txColNames = txCols.map(c => c.COLUMN_NAME.toLowerCase());
             const typeCol = txCols.find(c => c.COLUMN_NAME.toLowerCase() === 'type');
             if (typeCol && typeCol.CHARACTER_MAXIMUM_LENGTH && Number(typeCol.CHARACTER_MAXIMUM_LENGTH) < 32) {
-                await db.query(`ALTER TABLE trade_transactions MODIFY COLUMN type VARCHAR(32) NOT NULL`);
+                try {
+                    await db.query(`ALTER TABLE trade_transactions MODIFY COLUMN type VARCHAR(32) NOT NULL`);
+                } catch (modErr) {
+                    console.error('trade_transactions.type modify notice:', modErr.message);
+                }
             }
-            if (!txColNames.includes('qty_before')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_before INT DEFAULT NULL`);
-            }
-            if (!txColNames.includes('qty_after')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN qty_after INT DEFAULT NULL`);
-            }
-            if (!txColNames.includes('avg_price_before')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_before DECIMAL(15,2) DEFAULT NULL`);
-            }
-            if (!txColNames.includes('avg_price_after')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN avg_price_after DECIMAL(15,2) DEFAULT NULL`);
-            }
-            if (!txColNames.includes('related_trade_id')) {
-                await db.query(`ALTER TABLE trade_transactions ADD COLUMN related_trade_id INT DEFAULT NULL`);
+            const missingTxAlters = [
+                ['qty_before', 'ALTER TABLE trade_transactions ADD COLUMN qty_before INT DEFAULT NULL'],
+                ['qty_after', 'ALTER TABLE trade_transactions ADD COLUMN qty_after INT DEFAULT NULL'],
+                ['avg_price_before', 'ALTER TABLE trade_transactions ADD COLUMN avg_price_before DECIMAL(15,2) DEFAULT NULL'],
+                ['avg_price_after', 'ALTER TABLE trade_transactions ADD COLUMN avg_price_after DECIMAL(15,2) DEFAULT NULL'],
+                ['related_trade_id', 'ALTER TABLE trade_transactions ADD COLUMN related_trade_id INT DEFAULT NULL'],
+            ];
+            for (const [colName, sql] of missingTxAlters) {
+                if (!txColNames.includes(colName)) {
+                    await db.query(sql);
+                }
             }
         } catch (lifecycleErr) {
             console.error('trade lifecycle schema notice:', lifecycleErr.message);
