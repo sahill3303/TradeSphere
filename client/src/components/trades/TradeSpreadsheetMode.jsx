@@ -1,9 +1,11 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
     FileSpreadsheet, Plus, Trash2, Copy, Save, ClipboardPaste,
     CheckCircle2, AlertCircle, Layers, X, Loader2
 } from 'lucide-react';
 import api from '../../api/axios';
+import StockLogo from '../common/StockLogo';
 import './TradeSpreadsheetMode.css';
 
 const todayStr = () => new Date().toISOString().split('T')[0];
@@ -77,7 +79,46 @@ export default function TradeSpreadsheetMode({ openTrades = [], clients = [], on
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState(null); // { type: 'success' | 'error', text }
 
+    // Stock autocomplete (same search & suggestion UX as OpenTrade)
+    const [activeSymbolRowIdx, setActiveSymbolRowIdx] = useState(null);
+    const [symbolSuggestions, setSymbolSuggestions] = useState([]);
+    const [searchingSymbol, setSearchingSymbol] = useState(false);
+    const [highlightedSuggestIdx, setHighlightedSuggestIdx] = useState(0);
+    const [suggestAnchor, setSuggestAnchor] = useState(null);
+
     const gridRef = useRef(null);
+    const symbolSearchTimerRef = useRef(null);
+    const activeSymbolInputRef = useRef(null);
+    const suggestionsPortalRef = useRef(null);
+
+    const closeSymbolSuggestions = useCallback(() => {
+        setActiveSymbolRowIdx(null);
+        setSymbolSuggestions([]);
+        setHighlightedSuggestIdx(0);
+    }, []);
+
+    useEffect(() => {
+        const handleOutside = (e) => {
+            if (
+                activeSymbolInputRef.current &&
+                activeSymbolInputRef.current.contains(e.target)
+            ) {
+                return;
+            }
+            if (
+                suggestionsPortalRef.current &&
+                suggestionsPortalRef.current.contains(e.target)
+            ) {
+                return;
+            }
+            closeSymbolSuggestions();
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => {
+            document.removeEventListener('mousedown', handleOutside);
+            if (symbolSearchTimerRef.current) clearTimeout(symbolSearchTimerRef.current);
+        };
+    }, [closeSymbolSuggestions]);
 
     // Sync default client when clients finish loading
     useEffect(() => {
@@ -134,6 +175,65 @@ export default function TradeSpreadsheetMode({ openTrades = [], clients = [], on
     const updateNewRow = (idx, patch) => {
         setNewRows(prev => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
         setFeedback(null);
+    };
+
+    const syncSuggestAnchor = (inputEl) => {
+        if (!inputEl) return;
+        const rect = inputEl.getBoundingClientRect();
+        const width = Math.max(300, Math.min(360, window.innerWidth - 24));
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+        setSuggestAnchor({
+            top: rect.bottom + 4,
+            left,
+            width,
+        });
+    };
+
+    const handleSymbolCellChange = (idx, rawValue, inputEl) => {
+        const upperVal = rawValue.toUpperCase();
+        updateNewRow(idx, { stock_name: upperVal });
+        activeSymbolInputRef.current = inputEl;
+        syncSuggestAnchor(inputEl);
+
+        if (symbolSearchTimerRef.current) clearTimeout(symbolSearchTimerRef.current);
+
+        const trimmed = upperVal.trim();
+        if (trimmed.length < 2) {
+            setSymbolSuggestions([]);
+            setActiveSymbolRowIdx(null);
+            return;
+        }
+
+        setActiveSymbolRowIdx(idx);
+        symbolSearchTimerRef.current = setTimeout(async () => {
+            try {
+                setSearchingSymbol(true);
+                const { data } = await api.get(`/watchlist/search?q=${encodeURIComponent(trimmed)}`);
+                const list = (data?.success && data?.data) ? data.data : (Array.isArray(data) ? data : []);
+                if (list.length > 0) {
+                    setSymbolSuggestions(list.slice(0, 6));
+                    setHighlightedSuggestIdx(0);
+                    syncSuggestAnchor(inputEl);
+                } else {
+                    setSymbolSuggestions([]);
+                }
+            } catch (err) {
+                console.error('Excel symbol search failed:', err);
+                setSymbolSuggestions([]);
+            } finally {
+                setSearchingSymbol(false);
+            }
+        }, 260);
+    };
+
+    const handleSelectSymbolSuggestion = (idx, suggestion) => {
+        const cleanSymbol = (suggestion.symbol
+            ? suggestion.symbol.replace(/^[A-Z]+:/, '')
+            : (suggestion.ticker || suggestion.name || '')
+        ).trim().toUpperCase();
+        if (!cleanSymbol) return;
+        updateNewRow(idx, { stock_name: cleanSymbol });
+        closeSymbolSuggestions();
     };
 
     const updateManageRow = (tradeId, patch) => {
@@ -563,16 +663,60 @@ export default function TradeSpreadsheetMode({ openTrades = [], clients = [], on
                                             />
                                         </td>
                                         <td>
-                                            <input
-                                                type="text"
-                                                placeholder="e.g. TCS"
-                                                data-excel-row={idx}
-                                                data-excel-col={1}
-                                                onKeyDown={(e) => handleCellKeyDown(e, idx, 1, newRows.length)}
-                                                className="excel-cell-input excel-cell-input--symbol"
-                                                value={row.stock_name}
-                                                onChange={(e) => updateNewRow(idx, { stock_name: e.target.value.toUpperCase() })}
-                                            />
+                                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                                <input
+                                                    type="text"
+                                                    placeholder="Search e.g. TCS"
+                                                    data-excel-row={idx}
+                                                    data-excel-col={1}
+                                                    autoComplete="off"
+                                                    onFocus={(e) => {
+                                                        activeSymbolInputRef.current = e.target;
+                                                        if (symbolSuggestions.length > 0 && row.stock_name.trim().length >= 2) {
+                                                            setActiveSymbolRowIdx(idx);
+                                                            syncSuggestAnchor(e.target);
+                                                        }
+                                                    }}
+                                                    onKeyDown={(e) => {
+                                                        const dropdownOpenHere = activeSymbolRowIdx === idx && symbolSuggestions.length > 0;
+                                                        if (dropdownOpenHere) {
+                                                            if (e.key === 'ArrowDown') {
+                                                                e.preventDefault();
+                                                                setHighlightedSuggestIdx(prev => (prev + 1) % symbolSuggestions.length);
+                                                                return;
+                                                            }
+                                                            if (e.key === 'ArrowUp') {
+                                                                e.preventDefault();
+                                                                setHighlightedSuggestIdx(prev => (prev - 1 + symbolSuggestions.length) % symbolSuggestions.length);
+                                                                return;
+                                                            }
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                const picked = symbolSuggestions[highlightedSuggestIdx] || symbolSuggestions[0];
+                                                                if (picked) handleSelectSymbolSuggestion(idx, picked);
+                                                                return;
+                                                            }
+                                                            if (e.key === 'Escape') {
+                                                                e.preventDefault();
+                                                                closeSymbolSuggestions();
+                                                                return;
+                                                            }
+                                                        }
+                                                        handleCellKeyDown(e, idx, 1, newRows.length);
+                                                    }}
+                                                    className="excel-cell-input excel-cell-input--symbol"
+                                                    style={{ paddingRight: (searchingSymbol && activeSymbolRowIdx === idx) ? '24px' : undefined }}
+                                                    value={row.stock_name}
+                                                    onChange={(e) => handleSymbolCellChange(idx, e.target.value, e.target)}
+                                                />
+                                                {searchingSymbol && activeSymbolRowIdx === idx && (
+                                                    <Loader2
+                                                        size={13}
+                                                        className="spin"
+                                                        style={{ position: 'absolute', right: '6px', color: 'var(--color-gold)', pointerEvents: 'none' }}
+                                                    />
+                                                )}
+                                            </div>
                                         </td>
                                         <td>
                                             <select
@@ -989,6 +1133,47 @@ export default function TradeSpreadsheetMode({ openTrades = [], clients = [], on
                     <span>{saving ? 'Saving Changes...' : `Save All (${totalPendingSaves})`}</span>
                 </button>
             </div>
+
+            {/* Stock Symbol Autocomplete Suggestions Portal (matches OpenTrade) */}
+            {activeSymbolRowIdx !== null && symbolSuggestions.length > 0 && suggestAnchor && typeof document !== 'undefined' && createPortal(
+                <div
+                    ref={suggestionsPortalRef}
+                    className="stock-suggestions-dropdown"
+                    style={{
+                        position: 'fixed',
+                        top: `${suggestAnchor.top}px`,
+                        left: `${suggestAnchor.left}px`,
+                        width: `${suggestAnchor.width}px`,
+                        zIndex: 10400,
+                        marginTop: 0,
+                    }}
+                >
+                    {symbolSuggestions.map((s, sIdx) => {
+                        const cleanSym = (s.symbol ? s.symbol.replace(/^[A-Z]+:/, '') : (s.ticker || '')).toUpperCase();
+                        const isHi = sIdx === highlightedSuggestIdx;
+                        return (
+                            <button
+                                key={`${cleanSym}-${sIdx}`}
+                                type="button"
+                                className="stock-suggestion-item"
+                                style={isHi ? { background: 'rgba(var(--color-accent-rgb, 212, 175, 55), 0.14)' } : undefined}
+                                onMouseEnter={() => setHighlightedSuggestIdx(sIdx)}
+                                onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    handleSelectSymbolSuggestion(activeSymbolRowIdx, s);
+                                }}
+                            >
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                    <StockLogo symbol={s.symbol || s.ticker} size={22} />
+                                    <span className="stock-suggestion-name">{s.name}</span>
+                                </span>
+                                <span className="stock-suggestion-symbol">{cleanSym || s.symbol || s.ticker}</span>
+                            </button>
+                        );
+                    })}
+                </div>,
+                document.body
+            )}
         </div>
     );
 }
