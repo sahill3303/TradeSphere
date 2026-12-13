@@ -618,8 +618,18 @@ svg {
 /* Nav */
 .sidebar__nav {
   flex: 1;
+  min-height: 0;
   padding: 1rem 0.75rem;
   overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.sidebar__nav--desktop-tour {
+  padding-bottom: 120px;
+}
+
+.sidebar__nav--mobile-tour {
+  padding-bottom: 350px;
 }
 
 .sidebar__list {
@@ -902,6 +912,129 @@ svg {
   color: var(--color-gold);
   border-color: var(--color-gold);
   background: var(--color-gold-soft);
+}
+
+@keyframes menuBtnTourBlink {
+  0%, 100% {
+    color: var(--color-gold);
+    border-color: var(--color-gold);
+    background: rgba(var(--color-accent-rgb, 212, 175, 55), 0.16);
+    box-shadow: 0 0 0 0 rgba(var(--color-accent-rgb, 212, 175, 55), 0.75), 0 0 12px rgba(var(--color-accent-rgb, 212, 175, 55), 0.45);
+    transform: scale(1);
+  }
+  50% {
+    color: #0b0e14;
+    border-color: var(--color-gold);
+    background: var(--color-gold);
+    box-shadow: 0 0 0 7px rgba(var(--color-accent-rgb, 212, 175, 55), 0), 0 0 20px rgba(var(--color-accent-rgb, 212, 175, 55), 0.85);
+    transform: scale(1.07);
+  }
+}
+
+.navbar__menu-btn--tour-blink {
+  position: relative;
+  z-index: 60;
+  animation: menuBtnTourBlink 1.15s ease-in-out infinite !important;
+}
+
+.navbar-tour-prompt {
+  position: fixed;
+  z-index: 4400;
+  width: 256px;
+  max-width: calc(100vw - 24px);
+  background: var(--color-surface);
+  border: 1.5px solid rgba(var(--color-accent-rgb, 212, 175, 55), 0.75);
+  border-radius: 12px;
+  padding: 0.72rem 0.85rem;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.72), 0 0 22px rgba(var(--color-accent-rgb, 212, 175, 55), 0.25);
+  animation: tourPromptPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes tourPromptPop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.navbar-tour-prompt__arrow {
+  position: absolute;
+  top: -7px;
+  width: 12px;
+  height: 12px;
+  background: var(--color-surface);
+  border-top: 1.5px solid rgba(var(--color-accent-rgb, 212, 175, 55), 0.75);
+  border-left: 1.5px solid rgba(var(--color-accent-rgb, 212, 175, 55), 0.75);
+  transform: rotate(45deg);
+}
+
+.navbar-tour-prompt__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.35rem;
+}
+
+.navbar-tour-prompt__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-gold);
+}
+
+.navbar-tour-prompt__close {
+  background: transparent;
+  border: none;
+  color: var(--color-text-dim);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.navbar-tour-prompt__body {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-family: inherit;
+}
+
+.navbar-tour-prompt__body strong {
+  font-size: 0.86rem;
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.navbar-tour-prompt__body span {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+
+[data-theme='light'] .navbar-tour-prompt {
+  background: #ffffff;
+  border-color: var(--color-gold-dark, #b45309);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme='light'] .navbar-tour-prompt__arrow {
+  background: #ffffff;
+  border-top-color: var(--color-gold-dark, #b45309);
+  border-left-color: var(--color-gold-dark, #b45309);
 }
 
 .navbar__brand-container {
@@ -5148,10 +5281,29 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .sidebar-tour-card--mobile {
   left: 50%;
-  bottom: 18px;
+  bottom: max(14px, env(safe-area-inset-bottom, 14px));
   transform: translateX(-50%);
-  width: calc(100vw - 28px);
-  max-width: 380px;
+  width: calc(100vw - 24px);
+  max-width: 390px;
+  max-height: calc(100dvh - 150px);
+  animation: tourCardMobileSlide 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 420px) {
+  .sidebar-tour-card--mobile {
+    padding: 0.9rem 0.95rem;
+  }
+}
+
+@keyframes tourCardMobileSlide {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
 }
 
 @keyframes tourCardSlide {

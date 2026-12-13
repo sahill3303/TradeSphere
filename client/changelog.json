@@ -1,6 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Dashboard stats and market feed now load instantly from cache and only refresh when your portfolio, trades, accounts, or watchlist change"
+    "Mobile feature tour now blinks the sidebar menu button 2 seconds after onboarding and starts only when you open the sidebar",
+    "Added smooth auto-scrolling on both mobile and desktop sidebar tours so the last features (Research, Notes, Your Accounts) remain clearly visible above the info card"
   ]
 }

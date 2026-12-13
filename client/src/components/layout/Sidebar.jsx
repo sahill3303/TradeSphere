@@ -6,7 +6,6 @@ import {
     PieChart, ScrollText, Microscope, LayoutDashboard, Users, Sparkles, ArrowRight, ExternalLink, Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import api from '../../api/axios';
 import TS2Logo from '../../assets/TS2.png';
 
 const navGroups = [
@@ -122,50 +121,58 @@ const SETTINGS_ITEM = {
     howToUse: 'Adjust theme preferences or account security anytime.'
 };
 
-export default function Sidebar({ isOpen, onClose }) {
-    const { user, updateUserPreferences } = useAuth();
+export default function Sidebar({ isOpen, onClose, isMobile = false, tourEligible = false, onCompleteTour }) {
+    const { user } = useAuth();
     const navigate = useNavigate();
     const sidebarRef = useRef(null);
+    const sidebarNavRef = useRef(null);
     const linkRefs = useRef({});
     const tourCardRef = useRef(null);
 
-    const [tourActive, setTourActive] = useState(false);
     const [tourStep, setTourStep] = useState(0);
     const [tourAnchor, setTourAnchor] = useState(null);
     const [hoveredTooltip, setHoveredTooltip] = useState(null);
     const lastHoveredKeyRef = useRef(null);
 
-    const getTourDoneKey = (uid) => `ts_tour_completed_${uid || 'anon'}`;
     const getHoverCountsKey = (uid) => `ts_sidebar_hover_counts_${uid || 'anon'}`;
     const MAX_HOVER_SHOWS = 2;
 
-    // Trigger one-time spotlight tour once per user (waits if Welcome modal is currently open)
+    // On mobile, never show feature info cards unless the user has opened the sidebar
+    const tourActive = Boolean(tourEligible && (!isMobile || isOpen));
+    const safeTourStep = Math.min(tourStep, Math.max(0, ALL_TOUR_ITEMS.length - 1));
+    const currentTourItem = tourActive ? ALL_TOUR_ITEMS[safeTourStep] : null;
+
+    // Auto-scroll the sidebar nav so the active feature (especially the last items) is cleanly visible & readable
     useEffect(() => {
-        if (!user || user.role === 'superadmin') {
-            setTourActive(false);
-            return;
-        }
-        const alreadyDone =
-            user?.preferences?.hasCompletedTour === true ||
-            localStorage.getItem(getTourDoneKey(user.id)) === 'true';
+        if (!tourActive || !currentTourItem) return undefined;
 
-        if (alreadyDone) {
-            setTourActive(false);
-            return;
-        }
+        const scrollTargetIntoView = () => {
+            const el = linkRefs.current[currentTourItem.key];
+            const navEl = sidebarNavRef.current;
+            if (tourCardRef.current) {
+                tourCardRef.current.scrollTop = 0;
+            }
+            if (!el || !navEl) return;
 
-        const startIfModalClosed = () => {
-            if (sessionStorage.getItem('justLoggedIn') === 'true' || sessionStorage.getItem('ts_welcome_open') === '1') return;
-            setTourStep(0);
-            setTourActive(true);
+            const elRect = el.getBoundingClientRect();
+            const navRect = navEl.getBoundingClientRect();
+            const elTopInNav = elRect.top - navRect.top + navEl.scrollTop;
+
+            // On mobile, scroll active item near top of nav so bottom info card never covers the last items
+            const targetTop = isMobile
+                ? Math.max(0, elTopInNav - 44)
+                : Math.max(0, elTopInNav - navEl.clientHeight * 0.42);
+
+            navEl.scrollTo({ top: targetTop, behavior: 'smooth' });
         };
 
-        startIfModalClosed();
-        window.addEventListener('ts-welcome-closed', startIfModalClosed);
-        return () => window.removeEventListener('ts-welcome-closed', startIfModalClosed);
-    }, [user]);
-
-    const currentTourItem = tourActive ? ALL_TOUR_ITEMS[tourStep] : null;
+        const rafId = requestAnimationFrame(scrollTargetIntoView);
+        const timerId = setTimeout(scrollTargetIntoView, 180);
+        return () => {
+            cancelAnimationFrame(rafId);
+            clearTimeout(timerId);
+        };
+    }, [tourActive, isOpen, isMobile, currentTourItem]);
 
     // Position the spotlight card next to the active sidebar item (or bottom-center on mobile)
     const updateTourAnchor = useCallback(() => {
@@ -173,62 +180,57 @@ export default function Sidebar({ isOpen, onClose }) {
             setTourAnchor(null);
             return;
         }
-        if (window.innerWidth <= 768) {
+        if (isMobile || window.innerWidth <= 768) {
             setTourAnchor({ mobile: true });
             return;
         }
         const el = linkRefs.current[currentTourItem.key];
         const sbRect = sidebarRef.current?.getBoundingClientRect();
         if (el && sbRect) {
-            el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             const rect = el.getBoundingClientRect();
+            const cardWidth = tourCardRef.current?.offsetWidth || 335;
             const cardHeight = tourCardRef.current?.offsetHeight || 340;
+            const maxLeft = Math.max(12, window.innerWidth - cardWidth - 12);
+            const clampedLeft = Math.min(sbRect.right + 16, maxLeft);
             const maxTop = Math.max(66, window.innerHeight - cardHeight - 18);
             const clampedTop = Math.max(66, Math.min(rect.top - 12, maxTop));
             setTourAnchor({
                 mobile: false,
                 top: clampedTop,
-                left: sbRect.right + 16,
+                left: clampedLeft,
                 arrowTop: Math.max(20, Math.min(rect.top + rect.height / 2 - clampedTop - 6, cardHeight - 32)),
             });
         }
-    }, [tourActive, currentTourItem]);
+    }, [tourActive, isMobile, currentTourItem]);
 
     useEffect(() => {
-        updateTourAnchor();
-        const rafId = requestAnimationFrame(updateTourAnchor);
+        const raf1 = requestAnimationFrame(updateTourAnchor);
+        const t1 = setTimeout(updateTourAnchor, 160);
+        const t2 = setTimeout(updateTourAnchor, 340);
         window.addEventListener('resize', updateTourAnchor);
         window.addEventListener('scroll', updateTourAnchor, true);
         return () => {
-            cancelAnimationFrame(rafId);
+            cancelAnimationFrame(raf1);
+            clearTimeout(t1);
+            clearTimeout(t2);
             window.removeEventListener('resize', updateTourAnchor);
             window.removeEventListener('scroll', updateTourAnchor, true);
         };
     }, [updateTourAnchor]);
 
-    const completeTourPermanently = useCallback(async () => {
-        setTourActive(false);
+    const completeTourPermanently = useCallback(() => {
         setTourAnchor(null);
-        if (user?.id) {
-            localStorage.setItem(getTourDoneKey(user.id), 'true');
+        setTourStep(0);
+        if (onCompleteTour) {
+            onCompleteTour();
         }
-        const updatedPrefs = {
-            ...(user?.preferences || {}),
-            hasCompletedTour: true
-        };
-        if (updateUserPreferences) updateUserPreferences(updatedPrefs);
-        try {
-            await api.put('/auth/preferences', { preferences: updatedPrefs });
-        } catch (err) {
-            console.error('Failed to persist tour completion:', err);
-        }
-    }, [user, updateUserPreferences]);
+    }, [onCompleteTour]);
 
     const handleNextStep = () => {
-        if (tourStep >= ALL_TOUR_ITEMS.length - 1) {
+        if (safeTourStep >= ALL_TOUR_ITEMS.length - 1) {
             completeTourPermanently();
         } else {
-            setTourStep(prev => prev + 1);
+            setTourStep(prev => Math.min(prev + 1, ALL_TOUR_ITEMS.length - 1));
         }
     };
 
@@ -259,7 +261,9 @@ export default function Sidebar({ isOpen, onClose }) {
             counts[item.key] = currentCount + 1;
             try {
                 localStorage.setItem(storageKey, JSON.stringify(counts));
-            } catch (_) {}
+            } catch {
+                // Ignore storage write errors
+            }
         }
 
         const rect = e.currentTarget.getBoundingClientRect();
@@ -306,7 +310,11 @@ export default function Sidebar({ isOpen, onClose }) {
                 </div>
 
                 {/* Navigation */}
-                <nav className="sidebar__nav" aria-label="Main navigation">
+                <nav
+                    ref={sidebarNavRef}
+                    className={`sidebar__nav ${tourActive ? (isMobile ? 'sidebar__nav--mobile-tour' : 'sidebar__nav--desktop-tour') : ''}`}
+                    aria-label="Main navigation"
+                >
                     <ul className="sidebar__list">
                         {user?.role === 'superadmin' ? (
                             <li className="sidebar__item">
@@ -388,7 +396,7 @@ export default function Sidebar({ isOpen, onClose }) {
                     )}
                     <div className="sidebar-tour-card__header">
                         <span className="sidebar-tour-card__step-badge">
-                            <Sparkles size={12} /> How It Works • {tourStep + 1} / {ALL_TOUR_ITEMS.length}
+                            <Sparkles size={12} /> How It Works • {safeTourStep + 1} / {ALL_TOUR_ITEMS.length}
                         </span>
                         <button
                             type="button"
@@ -416,7 +424,7 @@ export default function Sidebar({ isOpen, onClose }) {
                         {ALL_TOUR_ITEMS.map((stepItem, i) => (
                             <span
                                 key={stepItem.key}
-                                className={`sidebar-tour-card__dot ${i === tourStep ? 'active' : i < tourStep ? 'done' : ''}`}
+                                className={`sidebar-tour-card__dot ${i === safeTourStep ? 'active' : i < safeTourStep ? 'done' : ''}`}
                             />
                         ))}
                     </div>
@@ -442,7 +450,7 @@ export default function Sidebar({ isOpen, onClose }) {
                                 className="sidebar-tour-btn sidebar-tour-btn--next"
                                 onClick={handleNextStep}
                             >
-                                {tourStep === ALL_TOUR_ITEMS.length - 1 ? (
+                                {safeTourStep === ALL_TOUR_ITEMS.length - 1 ? (
                                     <><span>Finish</span> <Check size={13} /></>
                                 ) : (
                                     <><span>Next</span> <ArrowRight size={13} /></>

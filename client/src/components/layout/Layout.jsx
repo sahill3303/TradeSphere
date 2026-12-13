@@ -1,20 +1,81 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useLocation, NavLink } from 'react-router-dom';
 import { LayoutDashboard, Bookmark, ScrollText, PieChart, Grid } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import api from '../../api/axios';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import TickerBar from './TickerBar';
 import ForcePasswordResetModal from '../auth/ForcePasswordResetModal';
 
+const TOUR_DONE_KEY = (uid) => `ts_tour_completed_${uid || 'anon'}`;
+
 export default function Layout({ children }) {
+    const { user, updateUserPreferences } = useAuth();
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(() => {
         const stored = localStorage.getItem('ts_sidebar_collapsed');
         return stored ? JSON.parse(stored) : false;
     });
-    
+    const [isMobile, setIsMobile] = useState(() =>
+        typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+    );
+    const [tourDoneLocal, setTourDoneLocal] = useState(false);
+    const [mobilePromptVisible, setMobilePromptVisible] = useState(false);
+
     const location = useLocation();
     const isSuperAdmin = location.pathname.startsWith('/super-admin');
+
+    const alreadyCompletedTour = Boolean(
+        !user ||
+        user.role === 'superadmin' ||
+        isSuperAdmin ||
+        tourDoneLocal ||
+        user?.preferences?.hasCompletedTour === true ||
+        localStorage.getItem(TOUR_DONE_KEY(user.id)) === 'true'
+    );
+    const tourEligible = Boolean(user && !alreadyCompletedTour);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+        const mq = window.matchMedia('(max-width: 768px)');
+        const sync = () => setIsMobile(mq.matches || window.innerWidth <= 768);
+        mq.addEventListener('change', sync);
+        window.addEventListener('resize', sync);
+        return () => {
+            mq.removeEventListener('change', sync);
+            window.removeEventListener('resize', sync);
+        };
+    }, []);
+
+    // On mobile, wait 2 seconds after workspace load/account creation before blinking the sidebar button
+    useEffect(() => {
+        if (!tourEligible || !isMobile || sidebarOpen) {
+            return undefined;
+        }
+        const timer = setTimeout(() => {
+            setMobilePromptVisible(true);
+        }, 2000);
+        return () => clearTimeout(timer);
+    }, [tourEligible, isMobile, sidebarOpen]);
+
+    const completeTourPermanently = useCallback(async () => {
+        setTourDoneLocal(true);
+        setMobilePromptVisible(false);
+        if (user?.id) {
+            localStorage.setItem(TOUR_DONE_KEY(user.id), 'true');
+        }
+        const updatedPrefs = {
+            ...(user?.preferences || {}),
+            hasCompletedTour: true
+        };
+        if (updateUserPreferences) updateUserPreferences(updatedPrefs);
+        try {
+            await api.put('/auth/preferences', { preferences: updatedPrefs });
+        } catch (err) {
+            console.error('Failed to persist tour completion:', err);
+        }
+    }, [user, updateUserPreferences]);
 
     useEffect(() => {
         localStorage.setItem('ts_sidebar_collapsed', JSON.stringify(isCollapsed));
@@ -45,10 +106,17 @@ export default function Layout({ children }) {
         };
     }, [sidebarOpen]);
 
-    const toggleMobileMenu = () => setSidebarOpen(prev => !prev);
-    const closeMobileMenu = () => setSidebarOpen(false);
+    const toggleMobileMenu = () => {
+        setMobilePromptVisible(false);
+        setSidebarOpen(prev => !prev);
+    };
+    const closeMobileMenu = () => {
+        setMobilePromptVisible(false);
+        setSidebarOpen(false);
+    };
     
     const toggleDesktopCollapse = () => setIsCollapsed(prev => !prev);
+    const showMobileTourBlink = Boolean(tourEligible && isMobile && !sidebarOpen && mobilePromptVisible);
 
     return (
         <div className={`layout ${isCollapsed ? 'layout--collapsed' : ''}`}>
@@ -59,13 +127,18 @@ export default function Layout({ children }) {
                     isCollapsed={isCollapsed} 
                     onCollapseToggle={toggleDesktopCollapse} 
                     isSidebarOpen={sidebarOpen}
+                    mobileTourBlink={showMobileTourBlink}
+                    onDismissMobileTour={completeTourPermanently}
                 />
             </div>
 
             {!isSuperAdmin && (
                 <Sidebar 
                     isOpen={sidebarOpen} 
-                    isCollapsed={isCollapsed} 
+                    isCollapsed={isCollapsed}
+                    isMobile={isMobile}
+                    tourEligible={tourEligible}
+                    onCompleteTour={completeTourPermanently}
                     onClose={closeMobileMenu} 
                 />
             )}

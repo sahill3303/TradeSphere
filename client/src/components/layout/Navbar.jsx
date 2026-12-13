@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
-import { useLocation, NavLink, useNavigate } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { useLocation, NavLink } from 'react-router-dom';
 import { 
     Menu, Sun, Moon, User, Settings, LogOut, 
-    ChevronDown, Briefcase, TrendingUp, Shield
+    ChevronDown, Briefcase, TrendingUp, Shield, X, Sparkles
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -59,20 +60,21 @@ function getMarketStatus() {
     }
 }
 
-export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, isSidebarOpen }) {
+export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, isSidebarOpen, mobileTourBlink = false, onDismissMobileTour }) {
     const { pathname } = useLocation();
-    const navigate = useNavigate();
     const { toggleTheme, isDarkMode } = useTheme();
     const { user, logout } = useAuth();
     const confirm = useConfirm();
     
     const [dropdownOpen, setDropdownOpen] = useState(false);
+    const showDropdown = dropdownOpen && !isSidebarOpen;
     const dropdownRef = useRef(null);
+    const menuBtnRef = useRef(null);
+    const [tourBtnAnchor, setTourBtnAnchor] = useState({ top: 94, left: 14, arrowLeft: 18 });
     const [marketStatus, setMarketStatus] = useState(getMarketStatus);
 
     // Update market status every 30 seconds
     useEffect(() => {
-        setMarketStatus(getMarketStatus());
         const timer = setInterval(() => {
             setMarketStatus(getMarketStatus());
         }, 30000);
@@ -90,12 +92,30 @@ export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, is
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    // Ensure dropdown is always closed when sidebar opens
+    // Anchor the mobile sidebar-open instruction prompt below the menu toggle button
     useEffect(() => {
-        if (isSidebarOpen) {
-            setDropdownOpen(false);
-        }
-    }, [isSidebarOpen]);
+        if (!mobileTourBlink) return undefined;
+        const syncAnchor = () => {
+            const btn = menuBtnRef.current;
+            if (!btn) return;
+            const rect = btn.getBoundingClientRect();
+            const left = Math.max(12, Math.min(rect.left - 4, window.innerWidth - 268));
+            setTourBtnAnchor({
+                top: Math.round(rect.bottom + 10),
+                left: Math.round(left),
+                arrowLeft: Math.max(12, Math.round(rect.left + rect.width / 2 - left - 6)),
+            });
+        };
+        syncAnchor();
+        const rafId = requestAnimationFrame(syncAnchor);
+        window.addEventListener('resize', syncAnchor);
+        window.addEventListener('scroll', syncAnchor, true);
+        return () => {
+            cancelAnimationFrame(rafId);
+            window.removeEventListener('resize', syncAnchor);
+            window.removeEventListener('scroll', syncAnchor, true);
+        };
+    }, [mobileTourBlink]);
 
     const handleLogout = () => {
         setDropdownOpen(false);
@@ -142,13 +162,53 @@ export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, is
             <div className="navbar__left">
                 {!pathname.startsWith('/super-admin') && (
                     <button
-                        className="navbar__menu-btn"
+                        ref={menuBtnRef}
+                        className={`navbar__menu-btn ${mobileTourBlink ? 'navbar__menu-btn--tour-blink' : ''}`}
                         onClick={handleMenuToggle}
                         aria-label="Toggle sidebar"
                         title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                     >
                         <Menu size={20} />
                     </button>
+                )}
+
+                {mobileTourBlink && typeof document !== 'undefined' && createPortal(
+                    <div
+                        className="navbar-tour-prompt"
+                        style={{ top: `${tourBtnAnchor.top}px`, left: `${tourBtnAnchor.left}px` }}
+                        role="dialog"
+                        aria-label="Open sidebar tutorial prompt"
+                    >
+                        <div className="navbar-tour-prompt__arrow" style={{ left: `${tourBtnAnchor.arrowLeft}px` }} />
+                        <div className="navbar-tour-prompt__header">
+                            <span className="navbar-tour-prompt__badge">
+                                <Sparkles size={11} /> Quick Guide
+                            </span>
+                            {onDismissMobileTour && (
+                                <button
+                                    type="button"
+                                    className="navbar-tour-prompt__close"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onDismissMobileTour();
+                                    }}
+                                    aria-label="Skip guide"
+                                    title="Skip guide"
+                                >
+                                    <X size={13} />
+                                </button>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            className="navbar-tour-prompt__body"
+                            onClick={handleMenuToggle}
+                        >
+                            <strong>Click on the sidebar menu</strong>
+                            <span>Tap here to explore all features one by one.</span>
+                        </button>
+                    </div>,
+                    document.body
                 )}
 
                 <NavLink to="/dashboard" className="navbar__brand-container" title="TradeSphere Home">
@@ -199,9 +259,9 @@ export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, is
                 {/* User Profile Dropdown */}
                 <div className="navbar__user-menu" ref={dropdownRef}>
                     <button 
-                        className={`navbar__user-btn ${dropdownOpen ? 'navbar__user-btn--active' : ''}`}
-                        onClick={() => setDropdownOpen(!dropdownOpen)}
-                        aria-expanded={dropdownOpen}
+                        className={`navbar__user-btn ${showDropdown ? 'navbar__user-btn--active' : ''}`}
+                        onClick={() => setDropdownOpen(!showDropdown)}
+                        aria-expanded={showDropdown}
                         title="User account menu"
                     >
                         <div className="navbar__user-avatar">
@@ -214,12 +274,12 @@ export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, is
                         </div>
                         <ChevronDown 
                             size={14} 
-                            className={`navbar__user-chevron ${dropdownOpen ? 'navbar__user-chevron--open' : ''} hide-mobile`} 
+                            className={`navbar__user-chevron ${showDropdown ? 'navbar__user-chevron--open' : ''} hide-mobile`} 
                         />
                     </button>
 
                     {/* Enhanced Dropdown Menu */}
-                    {dropdownOpen && (
+                    {showDropdown && (
                         <div className="navbar__dropdown">
                             <div className="navbar__dropdown-header">
                                 <div className="navbar__dropdown-avatar">
