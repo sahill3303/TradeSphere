@@ -2,8 +2,9 @@ import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
     X, ChevronLeft, ChevronRight, TrendingUp, TrendingDown,
-    Activity, BarChart2, Maximize2, Minus
+    Activity, BarChart2, Maximize2, Minus, Sparkles
 } from 'lucide-react';
+import { detectCandlestickPattern, detectPriceActionPatterns } from '../../utils/priceActionPatterns';
 
 function fmtPrice(v) {
     if (v == null || isNaN(Number(v))) return '—';
@@ -59,58 +60,6 @@ function formatCandleTimestamp(time, isIntraday) {
         year: 'numeric',
         ...(isIntraday ? { hour: '2-digit', minute: '2-digit', hour12: true } : {}),
     });
-}
-
-function detectCandlePattern(c, prev) {
-    const o = Number(c.open);
-    const h = Number(c.high);
-    const l = Number(c.low);
-    const cl = Number(c.close);
-    const range = h - l;
-    if (range <= 0) return { name: 'Flat / Zero Range', tone: 'neutral' };
-
-    const body = Math.abs(cl - o);
-    const upperWick = h - Math.max(o, cl);
-    const lowerWick = Math.min(o, cl) - l;
-    const bodyRatio = body / range;
-    const upperRatio = upperWick / range;
-    const lowerRatio = lowerWick / range;
-    const isBull = cl >= o;
-
-    if (prev) {
-        const po = Number(prev.open);
-        const ph = Number(prev.high);
-        const pl = Number(prev.low);
-        const pc = Number(prev.close);
-        if (pc < po && isBull && cl > po && o <= pc && bodyRatio >= 0.45) {
-            return { name: 'Bullish Engulfing', tone: 'bull' };
-        }
-        if (pc > po && !isBull && cl < po && o >= pc && bodyRatio >= 0.45) {
-            return { name: 'Bearish Engulfing', tone: 'bear' };
-        }
-        if (h <= ph && l >= pl) {
-            return { name: 'Inside Bar (Consolidation)', tone: isBull ? 'bull' : 'bear' };
-        }
-    }
-
-    if (bodyRatio <= 0.1) {
-        if (lowerRatio >= 0.6) return { name: 'Dragonfly Doji', tone: 'bull' };
-        if (upperRatio >= 0.6) return { name: 'Gravestone Doji', tone: 'bear' };
-        return { name: 'Doji (Indecision)', tone: 'neutral' };
-    }
-    if (bodyRatio >= 0.78) {
-        return { name: isBull ? 'Bullish Marubozu' : 'Bearish Marubozu', tone: isBull ? 'bull' : 'bear' };
-    }
-    if (lowerRatio >= 0.55 && upperRatio <= 0.15) {
-        return { name: isBull ? 'Hammer (Lower Rejection)' : 'Hanging Man', tone: isBull ? 'bull' : 'bear' };
-    }
-    if (upperRatio >= 0.55 && lowerRatio <= 0.15) {
-        return { name: isBull ? 'Inverted Hammer' : 'Shooting Star (Upper Rejection)', tone: 'bear' };
-    }
-    if (bodyRatio <= 0.3) {
-        return { name: 'Spinning Top', tone: 'neutral' };
-    }
-    return { name: isBull ? 'Bullish Candle' : 'Bearish Candle', tone: isBull ? 'bull' : 'bear' };
 }
 
 function getRsiZone(val) {
@@ -237,7 +186,9 @@ export default function CandleInspectorModal({
         const rsiVal = findVal(indicatorSeries?.rsi14);
         const rsiZone = getRsiZone(rsiVal);
 
-        const pattern = detectCandlePattern(c, prev);
+        const pattern = detectCandlestickPattern(candles, candleIndex);
+        const surroundingEnd = Math.min(candles.length - 1, Math.max(candleIndex, candleIndex + 4));
+        const chartPatterns = detectPriceActionPatterns(candles, timeframe, surroundingEnd);
 
         // 5-bar neighborhood window [-2, +2]
         const winStart = Math.max(0, candleIndex - 2);
@@ -284,6 +235,7 @@ export default function CandleInspectorModal({
             tfHigh, tfLow, pctFromTfHigh, pctFromTfLow,
             emaVal, emaDistPct, smaVal, smaDistPct, rsiVal, rsiZone,
             pattern,
+            chartPatterns,
             windowBars, winHigh, winLow,
             takeaway: `${parts.join(', ')}.`,
         };
@@ -657,9 +609,73 @@ export default function CandleInspectorModal({
                     fontSize: '0.8rem',
                     lineHeight: 1.45,
                     color: 'var(--color-text)',
-                    marginBottom: '1rem',
+                    marginBottom: '0.85rem',
                 }}>
                     <strong style={{ color: '#38bdf8' }}>Quick Read: </strong>{stats.takeaway}
+                </div>
+
+                {/* Price Action & Multi-Bar Chart Patterns Context */}
+                <div style={{
+                    background: 'var(--color-surface-alt)',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: '12px',
+                    padding: '0.75rem 0.9rem',
+                    marginBottom: '1rem',
+                }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.45rem' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-gold)' }}>
+                            <Sparkles size={13} /> Price Action &amp; Chart Patterns ({timeframe})
+                        </span>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)' }}>
+                            Signal: <strong style={{ color: 'var(--color-text)' }}>{stats.pattern.name}</strong>
+                            {stats.pattern.bars > 1 ? ` (${stats.pattern.bars}-bar)` : ''}
+                        </span>
+                    </div>
+
+                    {stats.pattern.meaning && (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', lineHeight: 1.45, marginBottom: stats.chartPatterns?.length ? '0.6rem' : 0 }}>
+                            <strong style={{ color: 'var(--color-text)' }}>Candlestick Signal: </strong>
+                            {stats.pattern.meaning}
+                        </div>
+                    )}
+
+                    {stats.chartPatterns && stats.chartPatterns.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                            {stats.chartPatterns.map(pat => {
+                                const patColor = pat.bias === 'bullish' ? '#10b981' : pat.bias === 'bearish' ? '#ef4444' : '#38bdf8';
+                                return (
+                                    <div
+                                        key={pat.id}
+                                        style={{
+                                            padding: '0.5rem 0.65rem',
+                                            borderRadius: '8px',
+                                            background: 'var(--color-surface)',
+                                            border: `1px solid ${patColor}40`,
+                                            fontSize: '0.77rem',
+                                            lineHeight: 1.45,
+                                        }}
+                                    >
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '2px' }}>
+                                            <span style={{ fontWeight: 700, color: patColor }}>
+                                                {pat.bias === 'bullish' ? '▲' : pat.bias === 'bearish' ? '▼' : '◆'} {pat.name}
+                                            </span>
+                                            <span style={{ fontSize: '0.71rem', color: 'var(--color-gold)', fontWeight: 600 }}>
+                                                {pat.keyLevelLabel}: {fmtPrice(pat.keyLevelPrice)}
+                                            </span>
+                                        </div>
+                                        <div style={{ color: 'var(--color-text-muted)' }}>{pat.explanation}</div>
+                                        <div style={{ color: 'var(--color-text-dim)', fontSize: '0.73rem', marginTop: '2px' }}>
+                                            <strong>Actionable Note:</strong> {pat.tradingTip}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
+                            No major multi-bar reversal or triangle pattern detected in the window ending at this {timeframe} candle.
+                        </div>
+                    )}
                 </div>
 
                 {/* Detailed Metrics Grid */}

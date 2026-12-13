@@ -1,6 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Click any candle with the Pointer tool on any timeframe (5m, 15m, 1h, 1D, 1W, 1M) to open a zoomed Candle Inspector with pattern detection, wick/body anatomy, surrounding 5-bar zoom, volume ratio, turnover, and EMA/SMA/RSI stats"
+    "Added automatic Price Action & Chart Pattern detection across every timeframe (Double Bottom/Top, Ascending/Descending/Symmetrical Triangles, Channels, Consolidation Boxes, Breakouts, HH/HL Structure, plus 1-to-3 bar candlestick patterns)",
+    "Click any pattern pill on the chart to highlight its trendlines and open key candles, or view surrounding chart patterns inside the zoomed Candle Inspector popup"
   ]
 }

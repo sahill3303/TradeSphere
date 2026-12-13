@@ -12,11 +12,12 @@ import {
     TrendingUp, TrendingDown, BarChart2, Activity, MousePointer,
     Slash, Minus, ArrowRight, MoveUpRight, Square, ArrowUpRight, ArrowDownRight,
     Ruler, AlignJustify, Pencil, Type, Magnet, Repeat, Undo2, Redo2, Trash2, Copy,
-    SlidersHorizontal, Maximize2, Minimize2, XCircle, Cloud, CloudOff, Loader2
+    SlidersHorizontal, Maximize2, Minimize2, XCircle, Cloud, CloudOff, Loader2, Sparkles
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 import CandleInspectorModal from './CandleInspectorModal';
+import { detectPriceActionPatterns, detectCandlestickPattern } from '../../utils/priceActionPatterns';
 
 const TIMEFRAMES = [
     { key: '5m', label: '5m' },
@@ -174,7 +175,7 @@ const INDEX_ALIASES = new Set([
 function normalizeChartSymbol(raw) {
     if (!raw) return '';
     let sym = String(raw).trim();
-    try { sym = decodeURIComponent(sym); } catch {}
+    try { sym = decodeURIComponent(sym); } catch { }
     sym = sym.toUpperCase();
     if (INDEX_ALIASES.has(sym)) return sym;
     return sym.replace(/^[A-Z0-9]+:/, '').replace(/\.(NS|BO)$/i, '').trim();
@@ -369,6 +370,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const [error, setError] = useState('');
     const [hoverPoint, setHoverPoint] = useState(null);
     const [inspectedCandleIdx, setInspectedCandleIdx] = useState(null);
+    const [showPatterns, setShowPatterns] = useState(true);
+    const [activePatternId, setActivePatternId] = useState(null);
     const [cursorPreview, setCursorPreview] = useState(null); // { pt, snapped: bool, x, y }
     const [dragPreview, setDragPreview] = useState(null); // { x, y, price, label, snapped }
     const [measureResult, setMeasureResult] = useState(null);
@@ -394,7 +397,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const barStepSecRef = useRef(86400);
     const calendarStepSecRef = useRef(86400);
     const dragStateRef = useRef(null);
-    const recentDrawingClickRef = useRef(false);
+    const recentDrawingClickRef = useRef(0);
     const activeToolRef = useRef(activeTool);
     const draftStartPxRef = useRef(null);
     const lastBrushPxRef = useRef(null);
@@ -480,9 +483,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                             Authorization: `Bearer ${token}`,
                         },
                         body: JSON.stringify(payload),
-                    }).catch(() => {});
+                    }).catch(() => { });
                 }
-            } catch {}
+            } catch { }
             return;
         }
 
@@ -515,12 +518,12 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         if (drawingsChanged && sym) {
             try {
                 localStorage.setItem(getDrawingCacheKey(uid, sym), JSON.stringify(drawingsRef.current));
-            } catch {}
+            } catch { }
         }
         if (prefsChanged) {
             try {
                 localStorage.setItem(getPrefsCacheKey(uid), JSON.stringify(prefsRef.current));
-            } catch {}
+            } catch { }
         }
 
         if (!authed || !sym) return;
@@ -551,7 +554,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             if (historyPastRef.current.length > 60) historyPastRef.current.shift();
             historyFutureRef.current = [];
             syncHistoryFlags();
-        } catch {}
+        } catch { }
     }, [syncHistoryFlags]);
 
     const updateDrawings = useCallback((updater, { debounceMs = 450, recordHistory = true } = {}) => {
@@ -570,7 +573,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const prevSnapshot = historyPastRef.current.pop();
         try {
             historyFutureRef.current.push(JSON.parse(JSON.stringify(drawingsRef.current || [])));
-        } catch {}
+        } catch { }
         syncHistoryFlags();
         updateDrawings(prevSnapshot, { debounceMs: 150, recordHistory: false });
         setSelectedId(null);
@@ -581,7 +584,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const nextSnapshot = historyFutureRef.current.pop();
         try {
             historyPastRef.current.push(JSON.parse(JSON.stringify(drawingsRef.current || [])));
-        } catch {}
+        } catch { }
         syncHistoryFlags();
         updateDrawings(nextSnapshot, { debounceMs: 150, recordHistory: false });
         setSelectedId(null);
@@ -686,7 +689,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                     setDrawings(serverDrawings);
                     try {
                         localStorage.setItem(getDrawingCacheKey(userId, canonicalSymbol), JSON.stringify(serverDrawings));
-                    } catch {}
+                    } catch { }
 
                     if (serverPrefs && typeof serverPrefs === 'object') {
                         const mergedPrefs = {
@@ -704,7 +707,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                         setIndicatorParams(mergedPrefs.indicatorParams);
                         try {
                             localStorage.setItem(getPrefsCacheKey(userId), JSON.stringify(mergedPrefs));
-                        } catch {}
+                        } catch { }
                     }
                     setSyncStatus(serverDrawings.length > 0 || serverPrefs ? 'saved' : 'idle');
                     setLastSavedAt(data.data.updatedAt ? new Date(data.data.updatedAt) : null);
@@ -838,6 +841,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         setError('');
         setHoverPoint(null);
         setInspectedCandleIdx(null);
+        setActivePatternId(null);
 
         api.get(`/screener/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(timeframe)}`)
             .then(({ data }) => {
@@ -903,6 +907,21 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             rsi14: computedIndicators?.rsi14?.length ? computedIndicators.rsi14 : computeRSI(candles, pRsi),
         };
     }, [inspectedCandleIdx, chartData, indicatorParams, computedIndicators]);
+
+    // Auto-detect multi-bar Price Action Chart Patterns & latest Candlestick signal for the active timeframe
+    const patternAnalysis = useMemo(() => {
+        const candles = chartData?.candles || [];
+        if (candles.length < 5) return { chartPatterns: [], latestCandle: null };
+        const chartPatterns = detectPriceActionPatterns(candles, timeframe);
+        const lastIdx = candles.length - 1;
+        const latestCandle = detectCandlestickPattern(candles, lastIdx);
+        return {
+            chartPatterns,
+            latestCandle: (latestCandle && latestCandle.name !== 'Bullish Candle' && latestCandle.name !== 'Bearish Candle')
+                ? { ...latestCandle, idx: lastIdx }
+                : null,
+        };
+    }, [chartData, timeframe]);
 
     // Build / update Lightweight Charts instance
     useEffect(() => {
@@ -1159,7 +1178,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         chart.subscribeClick((param) => {
             setSelectedId(null);
             if (activeToolRef.current !== 'pan' || dragStateRef.current) return;
-            if (recentDrawingClickRef.current) return;
+            if (Date.now() - recentDrawingClickRef.current < 260) return;
             if (!param || !param.time) return;
             const clicked = candleMap.get(String(param.time));
             if (clicked && typeof clicked.index === 'number') {
@@ -1522,10 +1541,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const startShapeDrag = (e, drawing, handleKey) => {
         e.stopPropagation();
         e.preventDefault();
-        recentDrawingClickRef.current = true;
-        setTimeout(() => {
-            recentDrawingClickRef.current = false;
-        }, 260);
+        recentDrawingClickRef.current = Date.now();
         setSelectedId(drawing.id);
 
         const coords = getLocalCoords(e);
@@ -2532,6 +2548,31 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                         )}
                     </div>
 
+                    {/* Auto Price Action Patterns Toggle */}
+                    <button
+                        type="button"
+                        onClick={() => setShowPatterns(p => !p)}
+                        title="Identify & overlay Price Action Chart Patterns for this timeframe"
+                        style={{
+                            padding: '5px 9px',
+                            borderRadius: '8px',
+                            border: showPatterns ? '1px solid var(--color-gold)' : '1px solid var(--color-border)',
+                            background: showPatterns ? 'rgba(212, 175, 55, 0.12)' : 'var(--color-surface-alt)',
+                            color: showPatterns ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                        }}
+                    >
+                        <Sparkles size={13} />
+                        <span>
+                            Patterns{patternAnalysis.chartPatterns.length > 0 ? ` (${patternAnalysis.chartPatterns.length})` : ''}
+                        </span>
+                    </button>
+
                     <button
                         type="button"
                         onClick={() => setIsExpanded(p => !p)}
@@ -2553,6 +2594,127 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             </div>
 
             {/* ── Selected Drawing Inspector Strip / Quick Actions ─────────── */}
+            {showPatterns && chartData && !loading && !error && (patternAnalysis.chartPatterns.length > 0 || patternAnalysis.latestCandle) && (() => {
+                const selectedPattern = patternAnalysis.chartPatterns.find(p => p.id === activePatternId) || null;
+                return (
+                    <div style={{
+                        marginBottom: '0.5rem',
+                        padding: '0.45rem 0.6rem',
+                        borderRadius: '8px',
+                        background: 'var(--color-surface-alt)',
+                        border: '1px solid var(--color-border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.45rem',
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', fontSize: '0.72rem' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700, color: 'var(--color-gold)', marginRight: '2px' }}>
+                                <Sparkles size={12} /> {timeframe} Price Action:
+                            </span>
+                            {patternAnalysis.chartPatterns.map(pat => {
+                                const isSel = activePatternId === pat.id;
+                                const toneCol = pat.bias === 'bullish' ? '#10b981' : pat.bias === 'bearish' ? '#ef4444' : '#38bdf8';
+                                return (
+                                    <button
+                                        key={pat.id}
+                                        type="button"
+                                        onClick={() => setActivePatternId(isSel ? null : pat.id)}
+                                        title={`${pat.name} — Click to highlight trendlines & view explanation`}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '4px',
+                                            padding: '2px 8px',
+                                            borderRadius: '999px',
+                                            border: `1px solid ${isSel ? toneCol : `${toneCol}55`}`,
+                                            background: isSel ? `${toneCol}28` : `${toneCol}12`,
+                                            color: toneCol,
+                                            fontWeight: 700,
+                                            fontSize: '0.7rem',
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        <span>{pat.bias === 'bullish' ? '▲' : pat.bias === 'bearish' ? '▼' : '◆'}</span>
+                                        <span>{pat.shortName}</span>
+                                    </button>
+                                );
+                            })}
+                            {patternAnalysis.latestCandle && (
+                                <button
+                                    type="button"
+                                    onClick={() => setInspectedCandleIdx(patternAnalysis.latestCandle.idx)}
+                                    title="Click to inspect latest candle details"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        border: '1px solid rgba(168, 85, 247, 0.45)',
+                                        background: 'rgba(168, 85, 247, 0.12)',
+                                        color: '#c084fc',
+                                        fontWeight: 700,
+                                        fontSize: '0.7rem',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    Latest Bar: {patternAnalysis.latestCandle.name}
+                                </button>
+                            )}
+                            <span style={{ marginLeft: 'auto', fontSize: '0.68rem', color: 'var(--color-text-dim)' }}>
+                                Tip: Click any candle for zoomed view
+                            </span>
+                        </div>
+
+                        {selectedPattern && (
+                            <div style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: '0.5rem',
+                                padding: '0.45rem 0.65rem',
+                                borderRadius: '7px',
+                                background: 'var(--color-surface)',
+                                border: '1px solid var(--color-border)',
+                                fontSize: '0.75rem',
+                            }}>
+                                <div style={{ flex: 1, minWidth: '240px', lineHeight: 1.45 }}>
+                                    <strong style={{ color: selectedPattern.bias === 'bullish' ? '#10b981' : selectedPattern.bias === 'bearish' ? '#ef4444' : '#38bdf8' }}>
+                                        {selectedPattern.name}
+                                    </strong>
+                                    <span style={{ color: 'var(--color-text-dim)' }}> ({selectedPattern.category}) · </span>
+                                    <span>{selectedPattern.explanation}</span>
+                                    <div style={{ color: 'var(--color-text-muted)', marginTop: '2px', fontSize: '0.72rem' }}>
+                                        <strong style={{ color: 'var(--color-gold)' }}>{selectedPattern.keyLevelLabel}:</strong>{' '}
+                                        {selectedPattern.tradingTip}
+                                    </div>
+                                </div>
+                                {selectedPattern.anchorIdx != null && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setInspectedCandleIdx(selectedPattern.anchorIdx)}
+                                        style={{
+                                            padding: '4px 9px',
+                                            borderRadius: '6px',
+                                            border: '1px solid var(--color-gold)',
+                                            background: 'rgba(212, 175, 55, 0.14)',
+                                            color: 'var(--color-gold)',
+                                            fontSize: '0.71rem',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                            whiteSpace: 'nowrap',
+                                        }}
+                                    >
+                                        Inspect Key Candle
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                );
+            })()}
+
             <div style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -2566,262 +2728,262 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                 borderRadius: '8px',
                 fontSize: '0.73rem',
             }}>
-                    {!useLeftRail ? (
-                        <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.25rem',
-                            flexWrap: isCompactScreen ? 'nowrap' : 'wrap',
-                            overflowX: isCompactScreen ? 'auto' : 'visible',
-                            scrollbarWidth: 'none',
-                            width: isCompactScreen ? '100%' : 'auto',
-                        }}>
-                            {renderToolButtons(false)}
-                        </div>
-                    ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                            {selectedShape ? (
-                                <>
-                                    <span style={{ fontWeight: 700, color: 'var(--color-gold)', textTransform: 'uppercase', fontSize: '0.69rem' }}>
-                                        {TOOLS.find(t => t.id === selectedShape.type)?.label || selectedShape.type}
-                                    </span>
+                {!useLeftRail ? (
+                    <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        flexWrap: isCompactScreen ? 'nowrap' : 'wrap',
+                        overflowX: isCompactScreen ? 'auto' : 'visible',
+                        scrollbarWidth: 'none',
+                        width: isCompactScreen ? '100%' : 'auto',
+                    }}>
+                        {renderToolButtons(false)}
+                    </div>
+                ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {selectedShape ? (
+                            <>
+                                <span style={{ fontWeight: 700, color: 'var(--color-gold)', textTransform: 'uppercase', fontSize: '0.69rem' }}>
+                                    {TOOLS.find(t => t.id === selectedShape.type)?.label || selectedShape.type}
+                                </span>
 
-                                    {selectedShape.type !== 'long' && selectedShape.type !== 'short' && (
-                                        <>
-                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '4px', borderLeft: '1px solid var(--color-border)' }}>
-                                                {DRAWING_COLORS.map(c => {
-                                                    const effectiveVal = resolveDrawingColor(c.value, isLight);
-                                                    const currentResolved = resolveDrawingColor(selectedShape.color || defaultColorForTool(selectedShape.type, isLight), isLight);
-                                                    return (
-                                                        <button
-                                                            key={c.value}
-                                                            type="button"
-                                                            onClick={() => updateSelectedShape({ color: effectiveVal })}
-                                                            title={c.name}
-                                                            style={{
-                                                                width: '14px',
-                                                                height: '14px',
-                                                                borderRadius: '50%',
-                                                                background: effectiveVal,
-                                                                border: currentResolved === effectiveVal
-                                                                    ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
-                                                                    : '1px solid rgba(100,116,139,0.5)',
-                                                                cursor: 'pointer',
-                                                                padding: 0,
-                                                            }}
-                                                        />
-                                                    );
-                                                })}
-                                            </div>
-
-                                            {(selectedShape.type === 'line' || selectedShape.type === 'ray' || selectedShape.type === 'hline' || selectedShape.type === 'hray' || selectedShape.type === 'brush') && (
-                                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
+                                {selectedShape.type !== 'long' && selectedShape.type !== 'short' && (
+                                    <>
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '4px', borderLeft: '1px solid var(--color-border)' }}>
+                                            {DRAWING_COLORS.map(c => {
+                                                const effectiveVal = resolveDrawingColor(c.value, isLight);
+                                                const currentResolved = resolveDrawingColor(selectedShape.color || defaultColorForTool(selectedShape.type, isLight), isLight);
+                                                return (
                                                     <button
+                                                        key={c.value}
                                                         type="button"
-                                                        onClick={() => updateSelectedShape({ dashed: !selectedShape.dashed })}
+                                                        onClick={() => updateSelectedShape({ color: effectiveVal })}
+                                                        title={c.name}
+                                                        style={{
+                                                            width: '14px',
+                                                            height: '14px',
+                                                            borderRadius: '50%',
+                                                            background: effectiveVal,
+                                                            border: currentResolved === effectiveVal
+                                                                ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
+                                                                : '1px solid rgba(100,116,139,0.5)',
+                                                            cursor: 'pointer',
+                                                            padding: 0,
+                                                        }}
+                                                    />
+                                                );
+                                            })}
+                                        </div>
+
+                                        {(selectedShape.type === 'line' || selectedShape.type === 'ray' || selectedShape.type === 'hline' || selectedShape.type === 'hray' || selectedShape.type === 'brush') && (
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateSelectedShape({ dashed: !selectedShape.dashed })}
+                                                    style={{
+                                                        padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
+                                                        border: '1px solid var(--color-border)',
+                                                        background: selectedShape.dashed ? 'rgba(212,175,55,0.16)' : 'transparent',
+                                                        color: selectedShape.dashed ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                        fontSize: '0.7rem', fontWeight: 600,
+                                                    }}
+                                                >
+                                                    {selectedShape.dashed ? 'Dashed' : 'Solid'}
+                                                </button>
+                                                {[1.5, 2.2, 3.2].map((w, idx) => (
+                                                    <button
+                                                        key={w}
+                                                        type="button"
+                                                        onClick={() => updateSelectedShape({ width: w })}
                                                         style={{
                                                             padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
                                                             border: '1px solid var(--color-border)',
-                                                            background: selectedShape.dashed ? 'rgba(212,175,55,0.16)' : 'transparent',
-                                                            color: selectedShape.dashed ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                            background: (selectedShape.width || 2.2) === w ? 'rgba(212,175,55,0.16)' : 'transparent',
+                                                            color: (selectedShape.width || 2.2) === w ? 'var(--color-gold)' : 'var(--color-text-dim)',
                                                             fontSize: '0.7rem', fontWeight: 600,
                                                         }}
                                                     >
-                                                        {selectedShape.dashed ? 'Dashed' : 'Solid'}
+                                                        {idx + 1}px
                                                     </button>
-                                                    {[1.5, 2.2, 3.2].map((w, idx) => (
-                                                        <button
-                                                            key={w}
-                                                            type="button"
-                                                            onClick={() => updateSelectedShape({ width: w })}
-                                                            style={{
-                                                                padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
-                                                                border: '1px solid var(--color-border)',
-                                                                background: (selectedShape.width || 2.2) === w ? 'rgba(212,175,55,0.16)' : 'transparent',
-                                                                color: (selectedShape.width || 2.2) === w ? 'var(--color-gold)' : 'var(--color-text-dim)',
-                                                                fontSize: '0.7rem', fontWeight: 600,
-                                                            }}
-                                                        >
-                                                            {idx + 1}px
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
+                                                ))}
+                                            </div>
+                                        )}
 
-                                            {selectedShape.type === 'text' && (
-                                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
-                                                    {[{ label: 'S', size: 11 }, { label: 'M', size: 13 }, { label: 'L', size: 16 }].map(sz => (
-                                                        <button
-                                                            key={sz.label}
-                                                            type="button"
-                                                            onClick={() => updateSelectedShape({ fontSize: sz.size })}
-                                                            style={{
-                                                                padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
-                                                                border: '1px solid var(--color-border)',
-                                                                background: (selectedShape.fontSize || 13) === sz.size ? 'rgba(212,175,55,0.16)' : 'transparent',
-                                                                color: (selectedShape.fontSize || 13) === sz.size ? 'var(--color-gold)' : 'var(--color-text-dim)',
-                                                                fontSize: '0.7rem', fontWeight: 600,
-                                                            }}
-                                                        >
-                                                            {sz.label}
-                                                        </button>
-                                                    ))}
+                                        {selectedShape.type === 'text' && (
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
+                                                {[{ label: 'S', size: 11 }, { label: 'M', size: 13 }, { label: 'L', size: 16 }].map(sz => (
                                                     <button
+                                                        key={sz.label}
                                                         type="button"
-                                                        onClick={() => {
-                                                            const px = pointToPixel(selectedShape.p1);
-                                                            setTextEditor({
-                                                                mode: 'edit',
-                                                                drawingId: selectedShape.id,
-                                                                pt: selectedShape.p1,
-                                                                x: px ? px.x : 120,
-                                                                y: px ? px.y : 120,
-                                                                value: selectedShape.text || '',
-                                                                color: resolveDrawingColor(selectedShape.color || defaultColorForTool('text', isLight), isLight),
-                                                                fontSize: selectedShape.fontSize || 13,
-                                                            });
-                                                        }}
+                                                        onClick={() => updateSelectedShape({ fontSize: sz.size })}
                                                         style={{
-                                                            padding: '2px 7px', borderRadius: '5px', cursor: 'pointer',
-                                                            border: '1px solid rgba(56,189,248,0.4)',
-                                                            background: 'rgba(56,189,248,0.12)',
-                                                            color: isLight ? '#0284c7' : '#38bdf8', fontSize: '0.7rem', fontWeight: 600,
+                                                            padding: '2px 6px', borderRadius: '5px', cursor: 'pointer',
+                                                            border: '1px solid var(--color-border)',
+                                                            background: (selectedShape.fontSize || 13) === sz.size ? 'rgba(212,175,55,0.16)' : 'transparent',
+                                                            color: (selectedShape.fontSize || 13) === sz.size ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                            fontSize: '0.7rem', fontWeight: 600,
                                                         }}
                                                     >
-                                                        Edit Text
+                                                        {sz.label}
                                                     </button>
-                                                </div>
-                                            )}
-                                        </>
-                                    )}
+                                                ))}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const px = pointToPixel(selectedShape.p1);
+                                                        setTextEditor({
+                                                            mode: 'edit',
+                                                            drawingId: selectedShape.id,
+                                                            pt: selectedShape.p1,
+                                                            x: px ? px.x : 120,
+                                                            y: px ? px.y : 120,
+                                                            value: selectedShape.text || '',
+                                                            color: resolveDrawingColor(selectedShape.color || defaultColorForTool('text', isLight), isLight),
+                                                            fontSize: selectedShape.fontSize || 13,
+                                                        });
+                                                    }}
+                                                    style={{
+                                                        padding: '2px 7px', borderRadius: '5px', cursor: 'pointer',
+                                                        border: '1px solid rgba(56,189,248,0.4)',
+                                                        background: 'rgba(56,189,248,0.12)',
+                                                        color: isLight ? '#0284c7' : '#38bdf8', fontSize: '0.7rem', fontWeight: 600,
+                                                    }}
+                                                >
+                                                    Edit Text
+                                                </button>
+                                            </div>
+                                        )}
+                                    </>
+                                )}
 
-                                    {(selectedShape.type === 'long' || selectedShape.type === 'short') && (
-                                        <span style={{ color: 'var(--color-text-muted)', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
-                                            Entry <strong>{formatPrice(selectedShape.entry)}</strong> · Target <strong style={{ color: '#34d399' }}>{formatPrice(selectedShape.target)}</strong> · SL <strong style={{ color: '#f87171' }}>{formatPrice(selectedShape.stop)}</strong>
-                                        </span>
-                                    )}
-                                </>
-                            ) : (
-                                <span style={{ color: 'var(--color-text-dim)' }}>
-                                    {drawings.length} saved drawing{drawings.length === 1 ? '' : 's'} · Click any line or position to style or drag
-                                </span>
-                            )}
-                        </div>
-                    )}
-
-                    {/* Common Utility Actions */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginLeft: 'auto' }}>
-                        <button
-                            type="button"
-                            onClick={() => updateChartPrefs(prev => ({ magnetEnabled: !prev.magnetEnabled }))}
-                            title="OHLC Magnet Snap (Hold Ctrl while dragging to toggle temporarily)"
-                            style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                borderRadius: '6px', cursor: 'pointer', fontSize: '0.71rem', fontWeight: 600,
-                                border: magnetEnabled ? '1px solid rgba(212,175,55,0.45)' : '1px solid var(--color-border)',
-                                background: magnetEnabled ? 'rgba(212,175,55,0.14)' : 'transparent',
-                                color: magnetEnabled ? 'var(--color-gold)' : 'var(--color-text-dim)',
-                            }}
-                        >
-                            <Magnet size={12} /> Magnet
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => updateChartPrefs(prev => ({ stayInTool: !prev.stayInTool }))}
-                            title="Keep active drawing tool selected for consecutive drawings"
-                            style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                borderRadius: '6px', cursor: 'pointer', fontSize: '0.71rem', fontWeight: 600,
-                                border: stayInTool ? '1px solid rgba(56,189,248,0.45)' : '1px solid var(--color-border)',
-                                background: stayInTool ? 'rgba(56,189,248,0.14)' : 'transparent',
-                                color: stayInTool ? '#38bdf8' : 'var(--color-text-dim)',
-                            }}
-                        >
-                            <Repeat size={12} /> Keep Tool
-                        </button>
-
-                        {selectedShape && (
-                            <>
-                                <button
-                                    type="button"
-                                    onClick={cloneSelectedShape}
-                                    title="Duplicate selected drawing"
-                                    style={{
-                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                        borderRadius: '6px', border: '1px solid var(--color-border)',
-                                        background: 'transparent', color: 'var(--color-text-dim)', cursor: 'pointer', fontSize: '0.71rem',
-                                    }}
-                                >
-                                    <Copy size={12} />
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        updateDrawings(prev => prev.filter(d => d.id !== selectedId), { debounceMs: 150 });
-                                        setSelectedId(null);
-                                    }}
-                                    title="Delete selected (Del)"
-                                    style={{
-                                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                        borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.35)',
-                                        background: 'rgba(239, 68, 68, 0.12)', color: '#f87171',
-                                        fontSize: '0.71rem', fontWeight: 600, cursor: 'pointer',
-                                    }}
-                                >
-                                    <Trash2 size={12} /> Delete
-                                </button>
+                                {(selectedShape.type === 'long' || selectedShape.type === 'short') && (
+                                    <span style={{ color: 'var(--color-text-muted)', paddingLeft: '6px', borderLeft: '1px solid var(--color-border)' }}>
+                                        Entry <strong>{formatPrice(selectedShape.entry)}</strong> · Target <strong style={{ color: '#34d399' }}>{formatPrice(selectedShape.target)}</strong> · SL <strong style={{ color: '#f87171' }}>{formatPrice(selectedShape.stop)}</strong>
+                                    </span>
+                                )}
                             </>
+                        ) : (
+                            <span style={{ color: 'var(--color-text-dim)' }}>
+                                {drawings.length} saved drawing{drawings.length === 1 ? '' : 's'} · Click any line or position to style or drag
+                            </span>
                         )}
-                        <button
-                            type="button"
-                            onClick={handleUndo}
-                            disabled={!historyState.canUndo}
-                            title="Undo (Ctrl+Z)"
-                            style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                borderRadius: '6px', border: '1px solid var(--color-border)',
-                                background: 'transparent',
-                                color: historyState.canUndo ? 'var(--color-text)' : 'var(--color-text-dim)',
-                                opacity: historyState.canUndo ? 1 : 0.45,
-                                fontSize: '0.71rem',
-                                cursor: historyState.canUndo ? 'pointer' : 'not-allowed',
-                            }}
-                        >
-                            <Undo2 size={12} /> Undo
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleRedo}
-                            disabled={!historyState.canRedo}
-                            title="Redo (Ctrl+Y)"
-                            style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
-                                borderRadius: '6px', border: '1px solid var(--color-border)',
-                                background: 'transparent',
-                                color: historyState.canRedo ? 'var(--color-text)' : 'var(--color-text-dim)',
-                                opacity: historyState.canRedo ? 1 : 0.45,
-                                fontSize: '0.71rem',
-                                cursor: historyState.canRedo ? 'pointer' : 'not-allowed',
-                            }}
-                        >
-                            <Redo2 size={12} /> Redo
-                        </button>
-                        {drawings.length > 0 && (
+                    </div>
+                )}
+
+                {/* Common Utility Actions */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginLeft: 'auto' }}>
+                    <button
+                        type="button"
+                        onClick={() => updateChartPrefs(prev => ({ magnetEnabled: !prev.magnetEnabled }))}
+                        title="OHLC Magnet Snap (Hold Ctrl while dragging to toggle temporarily)"
+                        style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                            borderRadius: '6px', cursor: 'pointer', fontSize: '0.71rem', fontWeight: 600,
+                            border: magnetEnabled ? '1px solid rgba(212,175,55,0.45)' : '1px solid var(--color-border)',
+                            background: magnetEnabled ? 'rgba(212,175,55,0.14)' : 'transparent',
+                            color: magnetEnabled ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                        }}
+                    >
+                        <Magnet size={12} /> Magnet
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => updateChartPrefs(prev => ({ stayInTool: !prev.stayInTool }))}
+                        title="Keep active drawing tool selected for consecutive drawings"
+                        style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                            borderRadius: '6px', cursor: 'pointer', fontSize: '0.71rem', fontWeight: 600,
+                            border: stayInTool ? '1px solid rgba(56,189,248,0.45)' : '1px solid var(--color-border)',
+                            background: stayInTool ? 'rgba(56,189,248,0.14)' : 'transparent',
+                            color: stayInTool ? '#38bdf8' : 'var(--color-text-dim)',
+                        }}
+                    >
+                        <Repeat size={12} /> Keep Tool
+                    </button>
+
+                    {selectedShape && (
+                        <>
                             <button
                                 type="button"
-                                onClick={() => { updateDrawings([], { debounceMs: 150 }); setSelectedId(null); setDraftDrawing(null); }}
-                                title="Clear all drawings"
+                                onClick={cloneSelectedShape}
+                                title="Duplicate selected drawing"
                                 style={{
                                     display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
                                     borderRadius: '6px', border: '1px solid var(--color-border)',
-                                    background: 'transparent', color: 'var(--color-text-dim)', fontSize: '0.71rem', cursor: 'pointer',
+                                    background: 'transparent', color: 'var(--color-text-dim)', cursor: 'pointer', fontSize: '0.71rem',
                                 }}
                             >
-                                <XCircle size={12} /> Clear ({drawings.length})
+                                <Copy size={12} />
                             </button>
-                        )}
-                    </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    updateDrawings(prev => prev.filter(d => d.id !== selectedId), { debounceMs: 150 });
+                                    setSelectedId(null);
+                                }}
+                                title="Delete selected (Del)"
+                                style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                    borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.35)',
+                                    background: 'rgba(239, 68, 68, 0.12)', color: '#f87171',
+                                    fontSize: '0.71rem', fontWeight: 600, cursor: 'pointer',
+                                }}
+                            >
+                                <Trash2 size={12} /> Delete
+                            </button>
+                        </>
+                    )}
+                    <button
+                        type="button"
+                        onClick={handleUndo}
+                        disabled={!historyState.canUndo}
+                        title="Undo (Ctrl+Z)"
+                        style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                            borderRadius: '6px', border: '1px solid var(--color-border)',
+                            background: 'transparent',
+                            color: historyState.canUndo ? 'var(--color-text)' : 'var(--color-text-dim)',
+                            opacity: historyState.canUndo ? 1 : 0.45,
+                            fontSize: '0.71rem',
+                            cursor: historyState.canUndo ? 'pointer' : 'not-allowed',
+                        }}
+                    >
+                        <Undo2 size={12} /> Undo
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleRedo}
+                        disabled={!historyState.canRedo}
+                        title="Redo (Ctrl+Y)"
+                        style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                            borderRadius: '6px', border: '1px solid var(--color-border)',
+                            background: 'transparent',
+                            color: historyState.canRedo ? 'var(--color-text)' : 'var(--color-text-dim)',
+                            opacity: historyState.canRedo ? 1 : 0.45,
+                            fontSize: '0.71rem',
+                            cursor: historyState.canRedo ? 'pointer' : 'not-allowed',
+                        }}
+                    >
+                        <Redo2 size={12} /> Redo
+                    </button>
+                    {drawings.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => { updateDrawings([], { debounceMs: 150 }); setSelectedId(null); setDraftDrawing(null); }}
+                            title="Clear all drawings"
+                            style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 7px',
+                                borderRadius: '6px', border: '1px solid var(--color-border)',
+                                background: 'transparent', color: 'var(--color-text-dim)', fontSize: '0.71rem', cursor: 'pointer',
+                            }}
+                        >
+                            <XCircle size={12} /> Clear ({drawings.length})
+                        </button>
+                    )}
                 </div>
+            </div>
 
             {/* ── Main Workspace: Left TradingView Rail + Chart Canvas ───────── */}
             <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'stretch' }}>
@@ -2994,6 +3156,35 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         <rect x={0} y={0} width={plotWidth} height={overlayHeight} />
                                     </clipPath>
                                 </defs>
+                                {/* Auto-detected Price Action Chart Pattern Trendlines Overlay */}
+                                {showPatterns && patternAnalysis.chartPatterns.length > 0 && (() => {
+                                    const patternsToDraw = activePatternId
+                                        ? patternAnalysis.chartPatterns.filter(p => p.id === activePatternId)
+                                        : patternAnalysis.chartPatterns.filter(p => p.category !== 'Market Structure').slice(0, 2);
+
+                                    return patternsToDraw.map(pat => (
+                                        <g key={`auto-pat-${pat.id}`} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'none' }}>
+                                            {(pat.lines || []).map((line, lIdx) => {
+                                                const c1 = pointToPixel({ time: toUnixSec(line.p1.time), price: line.p1.price });
+                                                const c2 = pointToPixel({ time: toUnixSec(line.p2.time), price: line.p2.price });
+                                                if (!c1 || !c2) return null;
+                                                return (
+                                                    <line
+                                                        key={lIdx}
+                                                        x1={c1.x}
+                                                        y1={c1.y}
+                                                        x2={c2.x}
+                                                        y2={c2.y}
+                                                        stroke={line.color || '#f59e0b'}
+                                                        strokeWidth={activePatternId === pat.id ? 2 : 1.4}
+                                                        strokeDasharray={line.dashed ? '5 4' : undefined}
+                                                        strokeOpacity={activePatternId === pat.id ? 0.92 : 0.65}
+                                                    />
+                                                );
+                                            })}
+                                        </g>
+                                    ));
+                                })()}
                                 {/* Live Ghost Price Guide + Precision Readout When Drawing OR Moving Drawings */}
                                 {(() => {
                                     const guide = dragPreview
@@ -3356,108 +3547,108 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         return (
                                             <g key={d.id} style={{ pointerEvents: 'all' }}>
                                                 <g clipPath="url(#tsChartPlotAreaClip)">
-                                                {/* Profit Zone (drag body to move whole position) */}
-                                                <rect
-                                                    x={xLeft}
-                                                    y={profitY}
-                                                    width={boxW}
-                                                    height={profitH}
-                                                    fill="rgba(16, 185, 129, 0.2)"
-                                                    stroke="#10b981"
-                                                    strokeWidth={isSelected ? 1.8 : 1}
-                                                    style={{ cursor: 'grab' }}
-                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
-                                                />
-                                                {/* Stop-Loss Zone */}
-                                                <rect
-                                                    x={xLeft}
-                                                    y={lossY}
-                                                    width={boxW}
-                                                    height={lossH}
-                                                    fill="rgba(239, 68, 68, 0.2)"
-                                                    stroke="#ef4444"
-                                                    strokeWidth={isSelected ? 1.8 : 1}
-                                                    style={{ cursor: 'grab' }}
-                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
-                                                />
-                                                {/* Diagonal TradingView Trajectory Line (Entry -> Target corner) */}
-                                                <line
-                                                    x1={xLeft}
-                                                    y1={pEntry.y}
-                                                    x2={xLeft + boxW}
-                                                    y2={pEndTgt.y}
-                                                    stroke="rgba(226, 232, 240, 0.45)"
-                                                    strokeWidth={1.2}
-                                                    strokeDasharray="4 4"
-                                                    style={{ pointerEvents: 'none' }}
-                                                />
-                                                {/* Entry Divider */}
-                                                <line
-                                                    x1={xLeft}
-                                                    y1={pEntry.y}
-                                                    x2={xLeft + boxW}
-                                                    y2={pEntry.y}
-                                                    stroke="#e2e8f0"
-                                                    strokeWidth={1.8}
-                                                    style={{ cursor: 'grab' }}
-                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
-                                                />
+                                                    {/* Profit Zone (drag body to move whole position) */}
+                                                    <rect
+                                                        x={xLeft}
+                                                        y={profitY}
+                                                        width={boxW}
+                                                        height={profitH}
+                                                        fill="rgba(16, 185, 129, 0.2)"
+                                                        stroke="#10b981"
+                                                        strokeWidth={isSelected ? 1.8 : 1}
+                                                        style={{ cursor: 'grab' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                    />
+                                                    {/* Stop-Loss Zone */}
+                                                    <rect
+                                                        x={xLeft}
+                                                        y={lossY}
+                                                        width={boxW}
+                                                        height={lossH}
+                                                        fill="rgba(239, 68, 68, 0.2)"
+                                                        stroke="#ef4444"
+                                                        strokeWidth={isSelected ? 1.8 : 1}
+                                                        style={{ cursor: 'grab' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                    />
+                                                    {/* Diagonal TradingView Trajectory Line (Entry -> Target corner) */}
+                                                    <line
+                                                        x1={xLeft}
+                                                        y1={pEntry.y}
+                                                        x2={xLeft + boxW}
+                                                        y2={pEndTgt.y}
+                                                        stroke="rgba(226, 232, 240, 0.45)"
+                                                        strokeWidth={1.2}
+                                                        strokeDasharray="4 4"
+                                                        style={{ pointerEvents: 'none' }}
+                                                    />
+                                                    {/* Entry Divider */}
+                                                    <line
+                                                        x1={xLeft}
+                                                        y1={pEntry.y}
+                                                        x2={xLeft + boxW}
+                                                        y2={pEntry.y}
+                                                        stroke="#e2e8f0"
+                                                        strokeWidth={1.8}
+                                                        style={{ cursor: 'grab' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                    />
 
-                                                {/* Target / Stop / Width Direct Edge Drag Handles (full edge length!) */}
-                                                <line
-                                                    x1={xLeft} y1={targetEdgeY} x2={xLeft + boxW} y2={targetEdgeY}
-                                                    stroke="transparent" strokeWidth={12}
-                                                    style={{ cursor: 'ns-resize' }}
-                                                    onMouseDown={(e) => startShapeDrag(e, d, 'target')}
-                                                />
-                                                <line
-                                                    x1={xLeft} y1={stopEdgeY} x2={xLeft + boxW} y2={stopEdgeY}
-                                                    stroke="transparent" strokeWidth={12}
-                                                    style={{ cursor: 'ns-resize' }}
-                                                    onMouseDown={(e) => startShapeDrag(e, d, 'stop')}
-                                                />
-                                                <line
-                                                    x1={xLeft + boxW} y1={profitY} x2={xLeft + boxW} y2={lossY + lossH}
-                                                    stroke="transparent" strokeWidth={12}
-                                                    style={{ cursor: 'ew-resize' }}
-                                                    onMouseDown={(e) => startShapeDrag(e, d, 'endTime')}
-                                                />
+                                                    {/* Target / Stop / Width Direct Edge Drag Handles (full edge length!) */}
+                                                    <line
+                                                        x1={xLeft} y1={targetEdgeY} x2={xLeft + boxW} y2={targetEdgeY}
+                                                        stroke="transparent" strokeWidth={12}
+                                                        style={{ cursor: 'ns-resize' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'target')}
+                                                    />
+                                                    <line
+                                                        x1={xLeft} y1={stopEdgeY} x2={xLeft + boxW} y2={stopEdgeY}
+                                                        stroke="transparent" strokeWidth={12}
+                                                        style={{ cursor: 'ns-resize' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'stop')}
+                                                    />
+                                                    <line
+                                                        x1={xLeft + boxW} y1={profitY} x2={xLeft + boxW} y2={lossY + lossH}
+                                                        stroke="transparent" strokeWidth={12}
+                                                        style={{ cursor: 'ew-resize' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'endTime')}
+                                                    />
 
-                                                {/* Target Label */}
-                                                {profitH >= 18 && (
-                                                    <text x={xLeft + 8} y={d.type === 'long' ? profitY + 14 : profitY + profitH - 5} fill="#34d399" fontSize={10} fontWeight={700} style={{ pointerEvents: 'none' }}>
-                                                        Target: ₹{d.target} (+{tgtPct}%)
+                                                    {/* Target Label */}
+                                                    {profitH >= 18 && (
+                                                        <text x={xLeft + 8} y={d.type === 'long' ? profitY + 14 : profitY + profitH - 5} fill="#34d399" fontSize={10} fontWeight={700} style={{ pointerEvents: 'none' }}>
+                                                            Target: ₹{d.target} (+{tgtPct}%)
+                                                        </text>
+                                                    )}
+
+                                                    {/* Center Entry & R:R Pill */}
+                                                    <rect
+                                                        x={xLeft + boxW / 2 - 58}
+                                                        y={pEntry.y - 10}
+                                                        width={116}
+                                                        height={20}
+                                                        rx={5}
+                                                        fill="#0f172a"
+                                                        stroke="#d4af37"
+                                                        strokeWidth={1}
+                                                        style={{ cursor: 'grab' }}
+                                                        onMouseDown={(e) => startShapeDrag(e, d, 'move')}
+                                                    />
+                                                    <text x={xLeft + boxW / 2} y={pEntry.y + 3.5} textAnchor="middle" fill="#ffd700" fontSize={10} fontWeight={800} style={{ pointerEvents: 'none' }}>
+                                                        {d.type === 'long' ? 'LONG' : 'SHORT'} · R:R {rr}
                                                     </text>
-                                                )}
 
-                                                {/* Center Entry & R:R Pill */}
-                                                <rect
-                                                    x={xLeft + boxW / 2 - 58}
-                                                    y={pEntry.y - 10}
-                                                    width={116}
-                                                    height={20}
-                                                    rx={5}
-                                                    fill="#0f172a"
-                                                    stroke="#d4af37"
-                                                    strokeWidth={1}
-                                                    style={{ cursor: 'grab' }}
-                                                    onMouseDown={(e) => startShapeDrag(e, d, 'move')}
-                                                />
-                                                <text x={xLeft + boxW / 2} y={pEntry.y + 3.5} textAnchor="middle" fill="#ffd700" fontSize={10} fontWeight={800} style={{ pointerEvents: 'none' }}>
-                                                    {d.type === 'long' ? 'LONG' : 'SHORT'} · R:R {rr}
-                                                </text>
-
-                                                {/* Stop Label */}
-                                                {lossH >= 18 && (
-                                                    <text x={xLeft + 8} y={d.type === 'long' ? lossY + lossH - 5 : lossY + 14} fill="#f87171" fontSize={10} fontWeight={700} style={{ pointerEvents: 'none' }}>
-                                                        Stop: ₹{d.stop} (-{slPct}%)
-                                                    </text>
-                                                )}
-                                                {/* Corner & Handle Dots (Target, Stop, Entry, EndWidth) */}
-                                                <circle cx={xLeft + boxW / 2} cy={targetEdgeY} r={isSelected ? 6 : 4.5} fill="#10b981" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'target')} />
-                                                <circle cx={xLeft + boxW / 2} cy={stopEdgeY} r={isSelected ? 6 : 4.5} fill="#ef4444" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'stop')} />
-                                                <circle cx={xLeft} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#ffd700" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'grab' }} onMouseDown={(e) => startShapeDrag(e, d, 'move')} />
-                                                <circle cx={xLeft + boxW} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#e2e8f0" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ew-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'endTime')} />
+                                                    {/* Stop Label */}
+                                                    {lossH >= 18 && (
+                                                        <text x={xLeft + 8} y={d.type === 'long' ? lossY + lossH - 5 : lossY + 14} fill="#f87171" fontSize={10} fontWeight={700} style={{ pointerEvents: 'none' }}>
+                                                            Stop: ₹{d.stop} (-{slPct}%)
+                                                        </text>
+                                                    )}
+                                                    {/* Corner & Handle Dots (Target, Stop, Entry, EndWidth) */}
+                                                    <circle cx={xLeft + boxW / 2} cy={targetEdgeY} r={isSelected ? 6 : 4.5} fill="#10b981" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'target')} />
+                                                    <circle cx={xLeft + boxW / 2} cy={stopEdgeY} r={isSelected ? 6 : 4.5} fill="#ef4444" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ns-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'stop')} />
+                                                    <circle cx={xLeft} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#ffd700" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'grab' }} onMouseDown={(e) => startShapeDrag(e, d, 'move')} />
+                                                    <circle cx={xLeft + boxW} cy={pEntry.y} r={isSelected ? 6 : 4.5} fill="#e2e8f0" stroke="#0b0b0d" strokeWidth={1.5} opacity={isSelected ? 1 : 0.85} style={{ cursor: 'ew-resize' }} onMouseDown={(e) => startShapeDrag(e, d, 'endTime')} />
                                                 </g>
 
                                                 {/* Price Tags Along Right Price Scale */}
