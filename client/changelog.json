@@ -1,7 +1,8 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added live stock fundamentals (Market Cap, P/E Ratio, Face Value, Book Value, ROE, 52W Range & Sector) in the Charts Terminal inspector panel",
-    "Added fast lightweight screener lookup and in-memory caching when switching symbols on Charts"
+    "Add multiple Moving Averages (EMA, SMA, WMA) in Chart Indicators with quick lengths, method switching, and one-click Duplicate",
+    "Expanded Charts Terminal right sidebar to show 9+ stocks above the Stock Info panel with refined chart polish",
+    "Fixed Dashboard Monthly Return Performance to switch cleanly between individual years (Jan-Dec) and All Years"
   ]
 }

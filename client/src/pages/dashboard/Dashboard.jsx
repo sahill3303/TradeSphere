@@ -99,6 +99,7 @@ export default function Dashboard() {
     const [monthlyError, setMonthlyError] = useState(null);
     const [hoveredMonth, setHoveredMonth] = useState(null);
     const [perfChartMode, setPerfChartMode] = useState('bars'); // 'bars' | 'equity'
+    const [perfYear, setPerfYear] = useState('LATEST'); // 'LATEST' | 'ALL' | 'YYYY'
     const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
 
     const handleOpenTradeClick = () => {
@@ -611,14 +612,67 @@ export default function Dashboard() {
 
             {/* ── Monthly Performance Bar & Equity Curve Chart (only shown once at least 1 trade exists) ── */}
             {!loading && !error && summary && !isBlankState && summary.totalTrades > 0 && (() => {
+                const CALENDAR_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                const normalizedMonths = monthlyPerformance.map((m, idx) => {
+                    const mKey = m.monthKey || `${new Date().getFullYear()}-${String(idx + 1).padStart(2, '0')}`;
+                    const yr = mKey.slice(0, 4);
+                    const moNum = mKey.slice(5, 7);
+                    const fullLabel = /^\d{4}-\d{2}$/.test(mKey) ? `${m.month} ${yr}` : m.month;
+                    return {
+                        ...m,
+                        uniqueKey: mKey,
+                        yearStr: /^\d{4}$/.test(yr) ? yr : '',
+                        monthNumStr: moNum,
+                        fullLabel,
+                    };
+                });
+
+                const availablePerfYears = Array.from(
+                    new Set(normalizedMonths.map(m => m.yearStr).filter(Boolean))
+                ).sort((a, b) => Number(b) - Number(a));
+
+                const resolvedYear = perfYear === 'ALL'
+                    ? 'ALL'
+                    : (availablePerfYears.includes(perfYear) ? perfYear : (availablePerfYears[0] || 'ALL'));
+                const isAllYears = resolvedYear === 'ALL';
+
+                const scopedMonths = isAllYears
+                    ? normalizedMonths
+                    : normalizedMonths.filter(m => m.yearStr === resolvedYear);
+
+                // In year-wise bar mode, show clean 12-month Jan-Dec calendar grid so months stay aligned across the year
+                const yearCalendarBars = !isAllYears
+                    ? CALENDAR_MONTHS.map((moName, idx) => {
+                        const moKey = `${resolvedYear}-${String(idx + 1).padStart(2, '0')}`;
+                        const found = scopedMonths.find(m => m.uniqueKey === moKey || m.month === moName);
+                        if (found) return found;
+                        return {
+                            uniqueKey: moKey,
+                            monthKey: moKey,
+                            month: moName,
+                            yearStr: resolvedYear,
+                            fullLabel: `${moName} ${resolvedYear}`,
+                            returnPercentage: 0,
+                            averageCapital: 0,
+                            stocks: [],
+                            isEmptyMonth: true,
+                        };
+                    })
+                    : scopedMonths;
+
+                const barChartItems = isAllYears ? scopedMonths : yearCalendarBars;
+
                 let runningCompound = 1;
-                const equitySeries = monthlyPerformance.map(m => {
+                const equitySeries = scopedMonths.map(m => {
                     const monthlyPct = Number(m.returnPercentage || 0);
                     runningCompound *= (1 + monthlyPct / 100);
                     const cumulativePct = (runningCompound - 1) * 100;
                     return { ...m, monthlyPct, cumulativePct };
                 });
                 const finalCumPct = equitySeries.length > 0 ? equitySeries[equitySeries.length - 1].cumulativePct : 0;
+                const compoundedLabel = isAllYears
+                    ? 'All-Time Compounded'
+                    : (resolvedYear === String(new Date().getFullYear()) ? `YTD ${resolvedYear} Compounded` : `${resolvedYear} Compounded`);
 
                 return (
                 <div className="card dashboard-panel-card">
@@ -638,7 +692,7 @@ export default function Dashboard() {
                                     color: finalCumPct >= 0 ? '#34d399' : '#f87171',
                                     border: `1px solid ${finalCumPct >= 0 ? 'rgba(52, 211, 153, 0.25)' : 'rgba(248, 113, 113, 0.25)'}`
                                 }}>
-                                    YTD Compounded: {finalCumPct >= 0 ? '+' : ''}{finalCumPct.toFixed(1)}%
+                                    {compoundedLabel}: {finalCumPct >= 0 ? '+' : ''}{finalCumPct.toFixed(1)}%
                                 </span>
                             )}
                         </div>
@@ -669,8 +723,19 @@ export default function Dashboard() {
                                 </div>
                             )}
 
-                            <select className="dashboard-year-select">
-                                <option>2026</option>
+                            <select
+                                className="dashboard-year-select"
+                                value={resolvedYear}
+                                onChange={(e) => {
+                                    setPerfYear(e.target.value);
+                                    setHoveredMonth(null);
+                                }}
+                                aria-label="Filter monthly performance by year"
+                            >
+                                {availablePerfYears.map(yr => (
+                                    <option key={yr} value={yr}>{yr}</option>
+                                ))}
+                                <option value="ALL">All Years</option>
                             </select>
                         </div>
                     </div>
@@ -685,8 +750,8 @@ export default function Dashboard() {
                         </div>
                     )}
                     {monthlyError && <p className="form-error">{monthlyError}</p>}
-                    {!monthlyLoading && !monthlyError && monthlyPerformance.length === 0 && (
-                        <p className="placeholder-text">No data available.</p>
+                    {!monthlyLoading && !monthlyError && scopedMonths.length === 0 && (
+                        <p className="placeholder-text">No closed trades recorded for {isAllYears ? 'this period' : resolvedYear}.</p>
                     )}
 
                     {!monthlyLoading && !monthlyError && equitySeries.length > 0 && perfChartMode === 'equity' && (() => {
@@ -713,9 +778,11 @@ export default function Dashboard() {
                             : '';
                         const isOverallPos = finalCumPct >= 0;
                         const strokeColor = isOverallPos ? '#10b981' : '#ef4444';
+                        const eqMinWidth = len > 12 ? `${len * 52}px` : '100%';
 
                         return (
-                            <div>
+                            <div style={{ overflowX: 'auto', paddingBottom: '2px' }}>
+                              <div style={{ minWidth: eqMinWidth }}>
                                 <div style={{ position: 'relative', height: '195px', padding: '8px 0 8px 46px' }}>
                                     <div style={{
                                         position: 'absolute', left: 0, top: 8, bottom: 8, width: '42px',
@@ -754,13 +821,16 @@ export default function Dashboard() {
                                             )}
                                         </svg>
 
-                                        {points.map((p) => {
-                                            const isHovered = hoveredMonth === p.month;
+                                        {points.map((p, idx) => {
+                                            const isHovered = hoveredMonth === p.uniqueKey;
                                             const ptColor = p.cumulativePct >= 0 ? '#10b981' : '#ef4444';
+                                            const tooltipPos = idx === 0
+                                                ? { left: 0, transform: 'none' }
+                                                : (idx === points.length - 1 ? { right: 0, left: 'auto', transform: 'none' } : { left: '50%', transform: 'translateX(-50%)' });
                                             return (
                                                 <div
-                                                    key={p.month}
-                                                    onMouseEnter={() => setHoveredMonth(p.month)}
+                                                    key={p.uniqueKey}
+                                                    onMouseEnter={() => setHoveredMonth(p.uniqueKey)}
                                                     onMouseLeave={() => setHoveredMonth(null)}
                                                     style={{
                                                         position: 'absolute',
@@ -817,8 +887,7 @@ export default function Dashboard() {
                                                         <div style={{
                                                             position: 'absolute',
                                                             bottom: '100%',
-                                                            left: '50%',
-                                                            transform: 'translateX(-50%)',
+                                                            ...tooltipPos,
                                                             marginBottom: '10px',
                                                             background: 'var(--color-surface-alt)',
                                                             border: '1px solid var(--color-border)',
@@ -832,7 +901,7 @@ export default function Dashboard() {
                                                             zIndex: 30,
                                                         }}>
                                                             <h4 style={{ margin: '0 0 6px 0', fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text)', borderBottom: '1px solid var(--color-border)', paddingBottom: '5px' }}>
-                                                                {p.month} Equity Snapshot
+                                                                {p.fullLabel} Equity Snapshot
                                                             </h4>
                                                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: '3px' }}>
                                                                 <span style={{ color: 'var(--color-text-dim)' }}>Month Return:</span>
@@ -848,8 +917,8 @@ export default function Dashboard() {
                                                             </div>
                                                             {p.stocks && p.stocks.length > 0 && (
                                                                 <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '5px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                                                    {p.stocks.slice(0, 4).map((stk, idx) => (
-                                                                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
+                                                                    {p.stocks.slice(0, 4).map((stk, sIdx) => (
+                                                                        <div key={sIdx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
                                                                             <span style={{ color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '115px' }}>{stk.stock_name}</span>
                                                                             <span style={{ color: stk.returnPercentage >= 0 ? 'var(--color-success)' : 'var(--color-danger)', fontWeight: 600 }}>
                                                                                 {stk.returnPercentage > 0 ? '+' : ''}{stk.returnPercentage.toFixed(1)}%
@@ -875,67 +944,76 @@ export default function Dashboard() {
                                 }}>
                                     {equitySeries.map(m => (
                                         <div
-                                            key={m.month}
+                                            key={m.uniqueKey}
                                             style={{
                                                 flex: 1,
                                                 textAlign: 'center',
                                                 fontSize: '0.72rem',
-                                                color: hoveredMonth === m.month ? 'var(--color-gold)' : 'var(--color-text-dim)',
-                                                fontWeight: hoveredMonth === m.month ? 700 : 600,
-                                                transition: 'color 0.15s'
+                                                color: hoveredMonth === m.uniqueKey ? 'var(--color-gold)' : 'var(--color-text-dim)',
+                                                fontWeight: hoveredMonth === m.uniqueKey ? 700 : 600,
+                                                transition: 'color 0.15s',
+                                                lineHeight: 1.2,
                                             }}
                                         >
-                                            {m.month}
+                                            <div>{m.month}</div>
+                                            {isAllYears && m.yearStr && (
+                                                <div style={{ fontSize: '0.6rem', opacity: 0.7 }}>'{m.yearStr.slice(2)}</div>
+                                            )}
                                         </div>
                                     ))}
                                 </div>
+                              </div>
                             </div>
                         );
                     })()}
 
-                    {!monthlyLoading && !monthlyError && monthlyPerformance.length > 0 && perfChartMode === 'bars' && (() => {
-                        const maxAbs = Math.max(...monthlyPerformance.map(m => Math.abs(m.returnPercentage || 0)), 1);
+                    {!monthlyLoading && !monthlyError && scopedMonths.length > 0 && perfChartMode === 'bars' && (() => {
+                        const maxAbs = Math.max(...barChartItems.map(m => Math.abs(m.returnPercentage || 0)), 1);
+                        const barMinWidth = barChartItems.length > 12 ? `${barChartItems.length * 46}px` : '100%';
                         return (
-                            <div>
-                                <div style={{ display: 'flex', height: '175px', position: 'relative', gap: '8px', padding: '24px 0 20px 0' }}>
+                            <div style={{ overflowX: 'auto', paddingBottom: '2px' }}>
+                              <div style={{ minWidth: barMinWidth }}>
+                                <div style={{ display: 'flex', height: '185px', position: 'relative', gap: '8px', padding: '24px 0 22px 0' }}>
                                     {/* Zero Line */}
                                     <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: '1px', background: 'var(--color-border)', zIndex: 0 }} />
 
-                                    {monthlyPerformance.map((m, mIdx) => {
+                                    {barChartItems.map((m, mIdx) => {
                                         const val = m.returnPercentage || 0;
                                         const isPositive = val >= 0;
                                         const heightPct = (Math.abs(val) / maxAbs) * 38; // 38% keeps bars and percentage tags well within bounds
-                                        const isHovered = hoveredMonth === m.month;
+                                        const isHovered = hoveredMonth === m.uniqueKey;
+                                        const tooltipAlign = mIdx <= 1
+                                            ? { left: 0, transform: 'none' }
+                                            : (mIdx >= barChartItems.length - 2 ? { right: 0, left: 'auto', transform: 'none' } : { left: '50%', transform: 'translateX(-50%)' });
 
                                         return (
                                             <div
-                                                key={m.month}
-                                                style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', zIndex: hoveredMonth === m.month ? 10 : 1 }}
-                                                onMouseEnter={() => setHoveredMonth(m.month)}
+                                                key={m.uniqueKey}
+                                                style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', zIndex: isHovered ? 10 : 1 }}
+                                                onMouseEnter={() => setHoveredMonth(m.uniqueKey)}
                                                 onMouseLeave={() => setHoveredMonth(null)}
                                             >
                                                 {/* Tooltip */}
-                                                {hoveredMonth === m.month && m.stocks && m.stocks.length > 0 && (
+                                                {isHovered && !m.isEmptyMonth && m.stocks && m.stocks.length > 0 && (
                                                     <div style={{
                                                         position: 'absolute',
                                                         bottom: '100%',
-                                                        left: '50%',
-                                                        transform: 'translateX(-50%)',
-                                                        marginBottom: '15px',
+                                                        ...tooltipAlign,
+                                                        marginBottom: '12px',
                                                         background: 'var(--color-surface-alt)',
                                                         border: '1px solid var(--color-border)',
                                                         borderRadius: 'var(--radius-md)',
                                                         padding: '12px',
                                                         boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
                                                         width: 'max-content',
-                                                        minWidth: '160px',
-                                                        maxWidth: '220px',
+                                                        minWidth: '165px',
+                                                        maxWidth: '230px',
                                                         pointerEvents: 'none',
                                                         animation: 'fadeInUp 0.2s ease-out',
                                                         zIndex: 20
                                                     }}>
                                                         <h4 style={{ margin: '0 0 8px 0', fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text)', borderBottom: '1px solid var(--color-border)', paddingBottom: '6px' }}>
-                                                            {m.month} Contributions
+                                                            {m.fullLabel} Contributions
                                                         </h4>
                                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                                             {m.stocks.map((stk, idx) => (
@@ -963,36 +1041,40 @@ export default function Dashboard() {
 
                                                 {/* Top Half (Positive) */}
                                                 <div style={{ height: '50%', width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-                                                    {isPositive && val > 0 && (
-                                                        <div
-                                                            className={`dashboard-perf-bar ${isHovered ? 'is-hovered' : ''}`}
-                                                            style={{
-                                                                height: `${heightPct * 2}%`,
-                                                                background: 'linear-gradient(180deg, #34d399 0%, #10b981 100%)',
-                                                                borderRadius: '5px 5px 0 0',
-                                                                animationDelay: `${Math.min(mIdx * 0.035, 0.35)}s`,
-                                                            }}
-                                                        >
-                                                            <span style={{ position: 'absolute', top: '-20px', left: '50%', transform: 'translateX(-50%)', fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-success)', whiteSpace: 'nowrap' }}>
-                                                                +{val.toFixed(1)}%
-                                                            </span>
-                                                        </div>
+                                                    {m.isEmptyMonth ? (
+                                                        <div style={{ width: '40%', height: '2px', borderRadius: '2px', background: 'var(--color-border)', opacity: 0.45 }} />
+                                                    ) : (
+                                                        isPositive && val > 0 && (
+                                                            <div
+                                                                className={`dashboard-perf-bar ${isHovered ? 'is-hovered' : ''}`}
+                                                                style={{
+                                                                    height: `${Math.max(heightPct * 2, 4)}%`,
+                                                                    background: 'linear-gradient(180deg, #34d399 0%, #10b981 100%)',
+                                                                    borderRadius: '5px 5px 0 0',
+                                                                    animationDelay: `${Math.min(mIdx * 0.035, 0.35)}s`,
+                                                                }}
+                                                            >
+                                                                <span style={{ position: 'absolute', top: '-20px', left: '50%', transform: 'translateX(-50%)', fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-success)', whiteSpace: 'nowrap' }}>
+                                                                    +{val.toFixed(1)}%
+                                                                </span>
+                                                            </div>
+                                                        )
                                                     )}
                                                 </div>
 
                                                 {/* Bottom Half (Negative) */}
                                                 <div style={{ height: '50%', width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
-                                                    {!isPositive && val < 0 && (
+                                                    {!m.isEmptyMonth && !isPositive && val < 0 && (
                                                         <div
                                                             className={`dashboard-perf-bar dashboard-perf-bar--neg ${isHovered ? 'is-hovered' : ''}`}
                                                             style={{
-                                                                height: `${heightPct * 2}%`,
+                                                                height: `${Math.max(heightPct * 2, 4)}%`,
                                                                 background: 'linear-gradient(180deg, #ef4444 0%, #dc2626 100%)',
                                                                 borderRadius: '0 0 5px 5px',
                                                                 animationDelay: `${Math.min(mIdx * 0.035, 0.35)}s`,
                                                             }}
                                                         >
-                                                            <span style={{ position: 'absolute', bottom: '-20px', left: '50%', transform: 'translateX(-50%)', fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-danger)', whiteSpace: 'nowrap' }}>
+                                                            <span style={{ position: 'absolute', bottom: '-20px', left: '50%', transform: 'translateX(-50%)', fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-danger)', whiteSpace: 'nowrap' }}>
                                                                 {val.toFixed(1)}%
                                                             </span>
                                                         </div>
@@ -1011,22 +1093,28 @@ export default function Dashboard() {
                                     paddingTop: '8px',
                                     marginTop: '4px'
                                 }}>
-                                    {monthlyPerformance.map(m => (
+                                    {barChartItems.map(m => (
                                         <div
-                                            key={m.month}
+                                            key={m.uniqueKey}
                                             style={{
                                                 flex: 1,
                                                 textAlign: 'center',
                                                 fontSize: '0.72rem',
-                                                color: hoveredMonth === m.month ? 'var(--color-gold)' : 'var(--color-text-dim)',
-                                                fontWeight: hoveredMonth === m.month ? 700 : 600,
-                                                transition: 'color 0.15s'
+                                                color: hoveredMonth === m.uniqueKey ? 'var(--color-gold)' : (m.isEmptyMonth ? 'var(--color-text-muted)' : 'var(--color-text-dim)'),
+                                                opacity: m.isEmptyMonth ? 0.55 : 1,
+                                                fontWeight: hoveredMonth === m.uniqueKey ? 700 : 600,
+                                                transition: 'color 0.15s',
+                                                lineHeight: 1.2,
                                             }}
                                         >
-                                            {m.month}
+                                            <div>{m.month}</div>
+                                            {isAllYears && m.yearStr && (
+                                                <div style={{ fontSize: '0.6rem', opacity: 0.7 }}>'{m.yearStr.slice(2)}</div>
+                                            )}
                                         </div>
                                     ))}
                                 </div>
+                              </div>
                             </div>
                         );
                     })()}

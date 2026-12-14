@@ -11,7 +11,7 @@ import {
 import {
     TrendingUp, TrendingDown, BarChart2, Activity, MousePointer,
     Slash, Minus, ArrowRight, MoveUpRight, Square, ArrowUpRight, ArrowDownRight,
-    Ruler, AlignJustify, Pencil, Type, Magnet, Repeat, Undo2, Redo2, Trash2, Copy,
+    Ruler, AlignJustify, Pencil, Type, Magnet, Repeat, Undo2, Redo2, Trash2, Copy, Plus,
     SlidersHorizontal, Maximize2, Minimize2, XCircle, Cloud, CloudOff, Loader2, Sparkles
 } from 'lucide-react';
 import api from '../../api/axios';
@@ -64,7 +64,34 @@ const FIB_LEVELS = [
 ];
 
 const SMOOTHING_METHODS = ['None', 'SMA', 'EMA', 'WMA'];
+const MA_TYPES = ['EMA', 'SMA', 'WMA'];
+const MA_QUICK_LENGTHS = [9, 20, 21, 50, 100, 200];
 const INDICATOR_COLOR_CHOICES = ['#2962ff', '#06b6d4', '#f59e0b', '#ec4899', '#a855f7', '#10b981', '#ef4444'];
+
+const DEFAULT_MA_ITEMS = [
+    {
+        id: 'ma_ema_20',
+        enabled: false,
+        type: 'EMA',
+        period: 20,
+        color: '#2962ff',
+        smoothingMethod: 'None',
+        smoothingLength: 10,
+        showSmoothing: false,
+        smoothingColor: '#f59e0b',
+    },
+    {
+        id: 'ma_sma_200',
+        enabled: false,
+        type: 'SMA',
+        period: 200,
+        color: '#ec4899',
+        smoothingMethod: 'None',
+        smoothingLength: 10,
+        showSmoothing: false,
+        smoothingColor: '#f59e0b',
+    },
+];
 
 const INDICATOR_DEFS = [
     { key: 'ema', prefix: 'EMA', color: '#2962ff', period: 20, min: 1, max: 500, type: 'ema' },
@@ -83,7 +110,39 @@ const DEFAULT_INDICATOR_PARAMS = {
     },
     sma200: { period: 200, color: '#ec4899' },
     rsi14: { period: 14, color: '#a855f7', showMa: true, maPeriod: 14, maColor: '#eab308' },
+    maList: DEFAULT_MA_ITEMS,
 };
+
+let maIdSeq = 0;
+function makeMaId() {
+    maIdSeq += 1;
+    return `ma_${Date.now().toString(36)}_${maIdSeq}`;
+}
+
+function sanitizeMaItem(raw, fallbackIdx = 0) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const type = MA_TYPES.includes(String(src.type || '').toUpperCase())
+        ? String(src.type).toUpperCase()
+        : 'EMA';
+    const rawPeriod = Math.round(Number(src.period));
+    const period = Number.isFinite(rawPeriod) && rawPeriod >= 1 && rawPeriod <= 500
+        ? rawPeriod
+        : (type === 'SMA' ? 200 : 20);
+    const smoothingMethod = SMOOTHING_METHODS.includes(src.smoothingMethod) ? src.smoothingMethod : 'None';
+    const rawSmoothLen = Math.round(Number(src.smoothingLength));
+    const smoothingLength = Number.isFinite(rawSmoothLen) && rawSmoothLen >= 1 && rawSmoothLen <= 200 ? rawSmoothLen : 10;
+    return {
+        id: src.id ? String(src.id) : makeMaId(),
+        enabled: Boolean(src.enabled),
+        type,
+        period,
+        color: src.color || INDICATOR_COLOR_CHOICES[fallbackIdx % INDICATOR_COLOR_CHOICES.length],
+        smoothingMethod,
+        smoothingLength,
+        showSmoothing: Boolean(src.showSmoothing),
+        smoothingColor: src.smoothingColor || '#f59e0b',
+    };
+}
 
 function mergeIndicators(rawInd) {
     const src = rawInd && typeof rawInd === 'object' ? rawInd : {};
@@ -94,18 +153,33 @@ function mergeIndicators(rawInd) {
     };
 }
 
-function mergeIndicatorParams(rawParams) {
+function mergeIndicatorParams(rawParams, rawInd) {
     const src = rawParams && typeof rawParams === 'object' ? rawParams : {};
+    const indSrc = rawInd && typeof rawInd === 'object' ? rawInd : {};
     const rawEma = src.ema || src.ema20 || {};
     const validMethod = SMOOTHING_METHODS.includes(rawEma.smoothingMethod) ? rawEma.smoothingMethod : 'None';
+    const legacyEma = {
+        ...DEFAULT_INDICATOR_PARAMS.ema,
+        ...rawEma,
+        smoothingMethod: validMethod,
+    };
+    const legacySma = { ...DEFAULT_INDICATOR_PARAMS.sma200, ...(src.sma200 || {}) };
+
+    let maList;
+    if (Array.isArray(src.maList) && src.maList.length > 0) {
+        maList = src.maList.map((item, idx) => sanitizeMaItem(item, idx));
+    } else {
+        maList = [
+            sanitizeMaItem({ id: 'ma_ema_20', enabled: Boolean(indSrc.ema ?? indSrc.ema20 ?? indSrc.ema50), type: 'EMA', ...legacyEma }, 0),
+            sanitizeMaItem({ id: 'ma_sma_200', enabled: Boolean(indSrc.sma200), type: 'SMA', ...legacySma }, 3),
+        ];
+    }
+
     return {
-        ema: {
-            ...DEFAULT_INDICATOR_PARAMS.ema,
-            ...rawEma,
-            smoothingMethod: validMethod,
-        },
-        sma200: { ...DEFAULT_INDICATOR_PARAMS.sma200, ...(src.sma200 || {}) },
+        ema: legacyEma,
+        sma200: legacySma,
         rsi14: { ...DEFAULT_INDICATOR_PARAMS.rsi14, ...(src.rsi14 || {}) },
+        maList,
     };
 }
 
@@ -219,7 +293,7 @@ function readCachedPrefs(userId) {
             ...DEFAULT_CHART_PREFS,
             ...parsed,
             indicators: mergeIndicators(parsed?.indicators),
-            indicatorParams: mergeIndicatorParams(parsed?.indicatorParams),
+            indicatorParams: mergeIndicatorParams(parsed?.indicatorParams, parsed?.indicators),
         };
     } catch {
         return DEFAULT_CHART_PREFS;
@@ -304,6 +378,13 @@ function computeWMA(points, period) {
         out.push({ time: points[i].time, value: Number((weightedSum / denom).toFixed(2)) });
     }
     return out;
+}
+
+function computeMA(candles, type, period) {
+    const p = Math.max(1, Math.round(Number(period) || 20));
+    if (type === 'SMA') return computeSMA(candles, p);
+    if (type === 'WMA') return computeWMA(candles.map(c => ({ time: c.time, value: c.close })), p);
+    return computeEMA(candles, p);
 }
 
 function computeSeriesSmoothing(points, method, period) {
@@ -593,14 +674,15 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const updateChartPrefs = useCallback((patchOrUpdater, { debounceMs = 350 } = {}) => {
         const prev = prefsRef.current;
         const patch = typeof patchOrUpdater === 'function' ? patchOrUpdater(prev) : patchOrUpdater;
+        const mergedInd = patch.indicators
+            ? { ...prev.indicators, ...patch.indicators }
+            : prev.indicators;
         const next = {
             ...prev,
             ...patch,
-            indicators: patch.indicators
-                ? { ...prev.indicators, ...patch.indicators }
-                : prev.indicators,
+            indicators: mergedInd,
             indicatorParams: patch.indicatorParams
-                ? mergeIndicatorParams({ ...prev.indicatorParams, ...patch.indicatorParams })
+                ? mergeIndicatorParams({ ...prev.indicatorParams, ...patch.indicatorParams }, mergedInd)
                 : prev.indicatorParams,
         };
         prefsRef.current = next;
@@ -614,6 +696,79 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
         scheduleAutosave({ prefsChanged: true, debounceMs });
     }, [scheduleAutosave]);
+
+    const updateMaList = useCallback((listUpdater) => {
+        updateChartPrefs(prev => {
+            const currentList = prev.indicatorParams?.maList || DEFAULT_MA_ITEMS;
+            const nextList = listUpdater(currentList).map((item, idx) => sanitizeMaItem(item, idx));
+            const firstEma = nextList.find(m => m.type === 'EMA' && m.enabled) || nextList.find(m => m.type === 'EMA') || nextList[0];
+            const firstSma = nextList.find(m => m.type === 'SMA' && m.enabled) || nextList.find(m => m.type === 'SMA');
+            return {
+                indicators: {
+                    ...prev.indicators,
+                    ema: nextList.some(m => m.enabled && m.type !== 'SMA'),
+                    sma200: nextList.some(m => m.enabled && m.type === 'SMA'),
+                },
+                indicatorParams: {
+                    ...prev.indicatorParams,
+                    maList: nextList,
+                    ...(firstEma ? { ema: { ...prev.indicatorParams.ema, ...firstEma } } : {}),
+                    ...(firstSma ? { sma200: { period: firstSma.period, color: firstSma.color } } : {}),
+                },
+            };
+        });
+    }, [updateChartPrefs]);
+
+    const handleAddMa = useCallback((type = 'EMA', suggestedPeriod = null) => {
+        updateMaList(list => {
+            const usedColors = new Set(list.map(m => m.color));
+            const nextColor = INDICATOR_COLOR_CHOICES.find(c => !usedColors.has(c))
+                || INDICATOR_COLOR_CHOICES[list.length % INDICATOR_COLOR_CHOICES.length];
+            const existingPeriods = new Set(list.map(m => Number(m.period)));
+            const smartPeriod = suggestedPeriod || [50, 9, 21, 100, 200, 10].find(p => !existingPeriods.has(p)) || 50;
+            return [
+                ...list,
+                sanitizeMaItem({
+                    id: makeMaId(),
+                    enabled: true,
+                    type,
+                    period: smartPeriod,
+                    color: nextColor,
+                    smoothingMethod: 'None',
+                    smoothingLength: 10,
+                    showSmoothing: false,
+                    smoothingColor: '#f59e0b',
+                }, list.length),
+            ];
+        });
+    }, [updateMaList]);
+
+    const handleDuplicateMa = useCallback((maId) => {
+        updateMaList(list => {
+            const idx = list.findIndex(m => m.id === maId);
+            if (idx === -1) return list;
+            const src = list[idx];
+            const usedColors = new Set(list.map(m => m.color));
+            const nextColor = INDICATOR_COLOR_CHOICES.find(c => !usedColors.has(c) && c !== src.color)
+                || INDICATOR_COLOR_CHOICES[(INDICATOR_COLOR_CHOICES.indexOf(src.color) + 1) % INDICATOR_COLOR_CHOICES.length];
+            const clone = sanitizeMaItem({
+                ...src,
+                id: makeMaId(),
+                enabled: true,
+                color: nextColor,
+            }, idx + 1);
+            const next = [...list];
+            next.splice(idx + 1, 0, clone);
+            return next;
+        });
+    }, [updateMaList]);
+
+    const handleRemoveMa = useCallback((maId) => {
+        updateMaList(list => {
+            if (list.length <= 1) return list;
+            return list.filter(m => m.id !== maId);
+        });
+    }, [updateMaList]);
 
     // Track mounted lifecycle & flush dirty edits on tab close / hide
     useEffect(() => {
@@ -696,7 +851,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                             ...DEFAULT_CHART_PREFS,
                             ...serverPrefs,
                             indicators: mergeIndicators(serverPrefs.indicators),
-                            indicatorParams: mergeIndicatorParams(serverPrefs.indicatorParams),
+                            indicatorParams: mergeIndicatorParams(serverPrefs.indicatorParams, serverPrefs.indicators),
                         };
                         prefsRef.current = mergedPrefs;
                         setTimeframe(mergedPrefs.timeframe);
@@ -863,22 +1018,38 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         };
     }, [symbol, timeframe]);
 
+    const maList = useMemo(
+        () => (Array.isArray(indicatorParams.maList) && indicatorParams.maList.length > 0
+            ? indicatorParams.maList
+            : DEFAULT_MA_ITEMS),
+        [indicatorParams.maList]
+    );
+
     // Precompute indicators for display & legend values using editable parameters
     const computedIndicators = useMemo(() => {
         const candles = chartData?.candles || [];
-        if (!candles.length) return {};
-        const emaParam = indicatorParams.ema || DEFAULT_INDICATOR_PARAMS.ema;
-        const pEma = Math.max(1, Math.round(Number(emaParam.period) || 20));
-        const emaSeries = enabledIndicators.ema ? computeEMA(candles, pEma) : [];
-        const emaSmoothing = (
-            enabledIndicators.ema
-            && emaParam.showSmoothing
-            && emaParam.smoothingMethod
-            && emaParam.smoothingMethod !== 'None'
-        )
-            ? computeSeriesSmoothing(emaSeries, emaParam.smoothingMethod, emaParam.smoothingLength || 10)
-            : [];
-        const p200 = Math.max(1, Math.round(Number(indicatorParams.sma200?.period) || 200));
+        if (!candles.length) return { maSeriesMap: {} };
+
+        const maSeriesMap = {};
+        let firstEmaSeries = null;
+        let firstSmaSeries = null;
+
+        for (const ma of maList) {
+            if (!ma.enabled) continue;
+            const series = computeMA(candles, ma.type, ma.period);
+            const smoothing = (
+                ma.showSmoothing
+                && ma.smoothingMethod
+                && ma.smoothingMethod !== 'None'
+                && series.length > 0
+            )
+                ? computeSeriesSmoothing(series, ma.smoothingMethod, ma.smoothingLength || 10)
+                : [];
+            maSeriesMap[ma.id] = { data: series, smoothing };
+            if (!firstEmaSeries && ma.type === 'EMA') firstEmaSeries = series;
+            if (!firstSmaSeries && ma.type === 'SMA') firstSmaSeries = series;
+        }
+
         const pRsi = Math.max(2, Math.round(Number(indicatorParams.rsi14?.period) || 14));
         const rsiData = enabledIndicators.rsi14 ? computeRSI(candles, pRsi) : [];
         const pRsiMa = Math.max(2, Math.round(Number(indicatorParams.rsi14?.maPeriod) || 14));
@@ -886,13 +1057,13 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             ? computeSMA(rsiData.map(r => ({ time: r.time, close: r.value })), pRsiMa)
             : [];
         return {
-            ema: emaSeries,
-            emaSmoothing,
-            sma200: enabledIndicators.sma200 ? computeSMA(candles, p200) : [],
+            maSeriesMap,
+            ema: firstEmaSeries || [],
+            sma200: firstSmaSeries || [],
             rsi14: rsiData,
             rsiMa: rsiMaData,
         };
-    }, [chartData, enabledIndicators, indicatorParams]);
+    }, [chartData, maList, enabledIndicators.rsi14, indicatorParams.rsi14]);
 
     // Ensure Candle Inspector always has EMA / SMA / RSI readings even when indicators are toggled off
     const inspectorIndicators = useMemo(() => {
@@ -1069,33 +1240,33 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             );
         }
 
-        // Price overlay indicators (customizable EMA + optional Smoothing Line, and SMA)
-        for (const ind of INDICATOR_DEFS) {
-            if (ind.type === 'rsi') continue;
-            const seriesData = computedIndicators[ind.key];
-            const indColor = indicatorParams[ind.key]?.color || ind.color;
-            if (enabledIndicators[ind.key] && seriesData?.length) {
-                const indSeries = chart.addSeries(LineSeries, {
-                    color: indColor,
-                    lineWidth: 1.8,
+        // Price overlay indicators (supports multiple customizable EMA / SMA / WMA + optional Smoothing Lines)
+        for (const ma of maList) {
+            if (!ma.enabled) continue;
+            const entry = computedIndicators.maSeriesMap?.[ma.id];
+            const seriesData = entry?.data;
+            if (!seriesData?.length) continue;
+
+            const indSeries = chart.addSeries(LineSeries, {
+                color: ma.color || '#2962ff',
+                lineWidth: 1.8,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                crosshairMarkerVisible: false,
+                priceFormat: rupeePriceFormat,
+            });
+            indSeries.setData(seriesData);
+
+            if (entry.smoothing?.length) {
+                const smoothSeries = chart.addSeries(LineSeries, {
+                    color: ma.smoothingColor || '#f59e0b',
+                    lineWidth: 1.4,
                     priceLineVisible: false,
                     lastValueVisible: true,
                     crosshairMarkerVisible: false,
                     priceFormat: rupeePriceFormat,
                 });
-                indSeries.setData(seriesData);
-
-                if (ind.key === 'ema' && computedIndicators.emaSmoothing?.length) {
-                    const smoothSeries = chart.addSeries(LineSeries, {
-                        color: indicatorParams.ema?.smoothingColor || '#f59e0b',
-                        lineWidth: 1.4,
-                        priceLineVisible: false,
-                        lastValueVisible: true,
-                        crosshairMarkerVisible: false,
-                        priceFormat: rupeePriceFormat,
-                    });
-                    smoothSeries.setData(computedIndicators.emaSmoothing);
-                }
+                smoothSeries.setData(entry.smoothing);
             }
         }
 
@@ -1322,7 +1493,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             seriesRef.current = null;
             chart.remove();
         };
-    }, [chartData, chartType, isLight, effectiveHeight, enabledIndicators, computedIndicators, indicatorParams]);
+    }, [chartData, chartType, isLight, effectiveHeight, enabledIndicators, computedIndicators, indicatorParams, maList]);
 
     // Update pan interaction cleanly when switching tools
     useEffect(() => {
@@ -1960,7 +2131,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const candleChangePct = candleBase > 0 ? Number(((candleChange / candleBase) * 100).toFixed(2)) : 0;
     const candleTone = candleChange >= 0 ? '#10b981' : '#ef4444';
 
-    const activeIndicatorCount = Object.values(enabledIndicators).filter(Boolean).length;
+    const activeIndicatorCount = maList.filter(m => m.enabled).length + (enabledIndicators.rsi14 ? 1 : 0);
     const avgVolume20 = useMemo(() => {
         const nonZero = candlesList.slice(-20).map(c => c.volume).filter(v => v > 0);
         if (!nonZero.length) return 0;
@@ -2057,7 +2228,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         <div
             className="card"
             style={{
-                padding: isExpanded ? '1rem 1.25rem' : (isCompactScreen ? '0.75rem' : 'var(--space-lg)'),
+                padding: isExpanded ? '1rem 1.25rem' : (isCompactScreen ? '0.75rem' : '0.9rem 1.05rem'),
+                borderRadius: '14px',
+                boxShadow: '0 6px 24px rgba(0, 0, 0, 0.16)',
                 ...(isExpanded ? {
                     position: 'fixed',
                     inset: isCompactScreen ? '8px' : '14px',
@@ -2074,7 +2247,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                 alignItems: 'flex-start',
                 flexWrap: 'wrap',
                 gap: '0.75rem',
-                marginBottom: '0.75rem',
+                marginBottom: '0.65rem',
+                paddingBottom: '0.55rem',
+                borderBottom: '1px solid var(--color-border-soft)',
             }}>
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -2321,36 +2496,395 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                 position: 'absolute',
                                 right: 0,
                                 top: 'calc(100% + 6px)',
-                                width: '272px',
+                                width: 'min(320px, 88vw)',
+                                maxHeight: 'min(520px, 74vh)',
+                                overflowY: 'auto',
                                 background: 'var(--color-surface)',
                                 border: '1px solid var(--color-border)',
-                                borderRadius: '10px',
-                                padding: '0.55rem',
-                                boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+                                borderRadius: '12px',
+                                padding: '0.65rem',
+                                boxShadow: '0 18px 42px rgba(0,0,0,0.48)',
                                 zIndex: 60,
                                 display: 'flex',
                                 flexDirection: 'column',
-                                gap: '6px',
+                                gap: '8px',
                             }}>
-                                <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-text-dim)', padding: '2px 4px 4px', display: 'flex', justifyContent: 'space-between' }}>
-                                    <span>Technical Indicators</span>
-                                    <span style={{ opacity: 0.7, fontWeight: 500 }}>Edit Length & Color</span>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 2px 4px', borderBottom: '1px solid var(--color-border)' }}>
+                                    <div>
+                                        <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                                            Indicators
+                                        </div>
+                                        <div style={{ fontSize: '0.64rem', color: 'var(--color-text-dim)' }}>
+                                            Add multiple moving averages, choose type or duplicate
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleAddMa('EMA')}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '4px',
+                                            padding: '4px 8px',
+                                            borderRadius: '7px',
+                                            border: '1px solid rgba(212, 175, 55, 0.45)',
+                                            background: 'var(--color-gold-soft)',
+                                            color: 'var(--color-gold)',
+                                            fontSize: '0.69rem',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                            flexShrink: 0,
+                                        }}
+                                        title="Add another Moving Average"
+                                    >
+                                        <Plus size={12} /> Add MA
+                                    </button>
                                 </div>
-                                {INDICATOR_DEFS.map(ind => {
-                                    const active = !!enabledIndicators[ind.key];
-                                    const param = indicatorParams[ind.key] || DEFAULT_INDICATOR_PARAMS[ind.key];
-                                    const indColor = param.color || ind.color;
-                                    const indLabel = `${ind.prefix} ${param.period || ind.period}`;
-                                    const draftVal = periodDrafts[ind.key] !== undefined ? periodDrafts[ind.key] : String(param.period || ind.period);
 
+                                {/* Moving Averages List (Multi EMA / SMA / WMA with Duplicate & Quick Lengths) */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    {maList.map((ma) => {
+                                        const active = Boolean(ma.enabled);
+                                        const maColor = ma.color || '#2962ff';
+                                        const draftVal = periodDrafts[ma.id] !== undefined ? periodDrafts[ma.id] : String(ma.period || 20);
+                                        const smoothDraftKey = `${ma.id}_smooth`;
+                                        const smoothDraftVal = periodDrafts[smoothDraftKey] !== undefined
+                                            ? periodDrafts[smoothDraftKey]
+                                            : String(ma.smoothingLength || 10);
+
+                                        return (
+                                            <div
+                                                key={ma.id}
+                                                style={{
+                                                    borderRadius: '9px',
+                                                    border: active ? `1px solid ${maColor}55` : '1px solid var(--color-border)',
+                                                    background: active ? `${maColor}12` : 'var(--color-surface-alt)',
+                                                    padding: '7px 8px',
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: '6px',
+                                                }}
+                                            >
+                                                {/* Row 1: Toggle ON/OFF, Label, Duplicate, Delete */}
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => updateMaList(list => list.map(m => m.id === ma.id ? { ...m, enabled: !m.enabled } : m))}
+                                                        style={{
+                                                            flex: 1,
+                                                            minWidth: 0,
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            gap: '7px',
+                                                            border: 'none',
+                                                            background: 'transparent',
+                                                            color: active ? 'var(--color-text)' : 'var(--color-text-muted)',
+                                                            fontSize: '0.78rem',
+                                                            fontWeight: active ? 700 : 600,
+                                                            cursor: 'pointer',
+                                                            padding: 0,
+                                                            textAlign: 'left',
+                                                        }}
+                                                    >
+                                                        <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: maColor, flexShrink: 0 }} />
+                                                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                            {ma.type} {ma.period}
+                                                        </span>
+                                                        <span style={{
+                                                            fontSize: '0.62rem',
+                                                            fontWeight: 800,
+                                                            padding: '1px 6px',
+                                                            borderRadius: '999px',
+                                                            background: active ? `${maColor}22` : 'rgba(148,163,184,0.14)',
+                                                            color: active ? maColor : 'var(--color-text-dim)',
+                                                        }}>
+                                                            {active ? 'ON' : 'OFF'}
+                                                        </span>
+                                                    </button>
+
+                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDuplicateMa(ma.id)}
+                                                            title={`Duplicate ${ma.type} ${ma.period}`}
+                                                            style={{
+                                                                display: 'inline-flex',
+                                                                alignItems: 'center',
+                                                                gap: '3px',
+                                                                padding: '3px 6px',
+                                                                borderRadius: '6px',
+                                                                border: '1px solid var(--color-border)',
+                                                                background: 'var(--color-surface)',
+                                                                color: 'var(--color-text-dim)',
+                                                                fontSize: '0.64rem',
+                                                                fontWeight: 600,
+                                                                cursor: 'pointer',
+                                                            }}
+                                                        >
+                                                            <Copy size={11} /> Dup
+                                                        </button>
+                                                        {maList.length > 1 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveMa(ma.id)}
+                                                                title={`Remove ${ma.type} ${ma.period}`}
+                                                                style={{
+                                                                    display: 'inline-flex',
+                                                                    alignItems: 'center',
+                                                                    justifyContent: 'center',
+                                                                    width: '22px',
+                                                                    height: '22px',
+                                                                    borderRadius: '6px',
+                                                                    border: '1px solid var(--color-border)',
+                                                                    background: 'var(--color-surface)',
+                                                                    color: '#ef4444',
+                                                                    cursor: 'pointer',
+                                                                    padding: 0,
+                                                                }}
+                                                            >
+                                                                <Trash2 size={11} />
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {/* Row 2: Method Selector (EMA / SMA / WMA) + Length Input + Quick Length Chips */}
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                                                    <div style={{
+                                                        display: 'inline-flex',
+                                                        background: 'var(--color-surface)',
+                                                        border: '1px solid var(--color-border)',
+                                                        borderRadius: '6px',
+                                                        padding: '1px',
+                                                        gap: '1px',
+                                                    }}>
+                                                        {MA_TYPES.map(t => (
+                                                            <button
+                                                                key={t}
+                                                                type="button"
+                                                                onClick={() => updateMaList(list => list.map(m => m.id === ma.id ? { ...m, type: t } : m))}
+                                                                style={{
+                                                                    padding: '2px 6px',
+                                                                    borderRadius: '5px',
+                                                                    border: 'none',
+                                                                    background: ma.type === t ? maColor : 'transparent',
+                                                                    color: ma.type === t ? '#ffffff' : 'var(--color-text-dim)',
+                                                                    fontSize: '0.66rem',
+                                                                    fontWeight: 700,
+                                                                    cursor: 'pointer',
+                                                                }}
+                                                            >
+                                                                {t}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+
+                                                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.69rem', color: 'var(--color-text-dim)' }}>
+                                                        <span>Len</span>
+                                                        <input
+                                                            type="number"
+                                                            min={1}
+                                                            max={500}
+                                                            value={draftVal}
+                                                            onChange={(e) => {
+                                                                const raw = e.target.value;
+                                                                setPeriodDrafts(prev => ({ ...prev, [ma.id]: raw }));
+                                                                const parsed = Math.round(Number(raw));
+                                                                if (raw !== '' && Number.isFinite(parsed) && parsed >= 1 && parsed <= 500) {
+                                                                    updateMaList(list => list.map(m => m.id === ma.id ? { ...m, period: parsed } : m));
+                                                                }
+                                                            }}
+                                                            onBlur={() => {
+                                                                setPeriodDrafts(prev => {
+                                                                    const copy = { ...prev };
+                                                                    delete copy[ma.id];
+                                                                    return copy;
+                                                                });
+                                                            }}
+                                                            style={{
+                                                                width: '50px',
+                                                                padding: '2px 5px',
+                                                                borderRadius: '6px',
+                                                                border: '1px solid var(--color-border)',
+                                                                background: 'var(--color-surface)',
+                                                                color: 'var(--color-text)',
+                                                                fontSize: '0.72rem',
+                                                                fontWeight: 700,
+                                                            }}
+                                                        />
+                                                    </label>
+
+                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                                        {INDICATOR_COLOR_CHOICES.map(c => (
+                                                            <button
+                                                                key={c}
+                                                                type="button"
+                                                                onClick={() => updateMaList(list => list.map(m => m.id === ma.id ? { ...m, color: c } : m))}
+                                                                title="Set line color"
+                                                                style={{
+                                                                    width: '12px',
+                                                                    height: '12px',
+                                                                    borderRadius: '50%',
+                                                                    background: c,
+                                                                    border: maColor === c
+                                                                        ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
+                                                                        : '1px solid rgba(100,116,139,0.5)',
+                                                                    padding: 0,
+                                                                    cursor: 'pointer',
+                                                                }}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                </div>
+
+                                                {/* Row 3: One-click Standard Length Presets + Optional Smoothing Toggle */}
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', flexWrap: 'wrap' }}>
+                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexWrap: 'wrap' }}>
+                                                        {MA_QUICK_LENGTHS.map(len => (
+                                                            <button
+                                                                key={len}
+                                                                type="button"
+                                                                onClick={() => updateMaList(list => list.map(m => m.id === ma.id ? { ...m, period: len, enabled: true } : m))}
+                                                                style={{
+                                                                    padding: '1px 5px',
+                                                                    borderRadius: '4px',
+                                                                    border: Number(ma.period) === len ? `1px solid ${maColor}` : '1px solid var(--color-border)',
+                                                                    background: Number(ma.period) === len ? `${maColor}22` : 'var(--color-surface)',
+                                                                    color: Number(ma.period) === len ? maColor : 'var(--color-text-dim)',
+                                                                    fontSize: '0.63rem',
+                                                                    fontWeight: 700,
+                                                                    cursor: 'pointer',
+                                                                }}
+                                                            >
+                                                                {len}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => updateMaList(list => list.map(m => m.id === ma.id ? {
+                                                            ...m,
+                                                            showSmoothing: !m.showSmoothing,
+                                                            smoothingMethod: (!m.showSmoothing && (!m.smoothingMethod || m.smoothingMethod === 'None')) ? 'SMA' : m.smoothingMethod,
+                                                        } : m))}
+                                                        style={{
+                                                            border: '1px solid var(--color-border)',
+                                                            borderRadius: '5px',
+                                                            padding: '1px 6px',
+                                                            background: ma.showSmoothing ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                                                            color: ma.showSmoothing ? (ma.smoothingColor || '#f59e0b') : 'var(--color-text-dim)',
+                                                            fontWeight: 600,
+                                                            cursor: 'pointer',
+                                                            fontSize: '0.64rem',
+                                                        }}
+                                                    >
+                                                        {ma.showSmoothing ? '✓ Smooth' : '+ Smooth'}
+                                                    </button>
+                                                </div>
+
+                                                {/* Collapsible Smoothing Controls */}
+                                                {ma.showSmoothing && (
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', paddingTop: '5px', borderTop: '1px dashed var(--color-border)', fontSize: '0.68rem', color: 'var(--color-text-dim)' }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                                <span>Method</span>
+                                                                <select
+                                                                    value={ma.smoothingMethod || 'SMA'}
+                                                                    onChange={(e) => updateMaList(list => list.map(m => m.id === ma.id ? { ...m, smoothingMethod: e.target.value } : m))}
+                                                                    style={{
+                                                                        padding: '2px 4px',
+                                                                        borderRadius: '5px',
+                                                                        border: '1px solid var(--color-border)',
+                                                                        background: 'var(--color-surface)',
+                                                                        color: 'var(--color-text)',
+                                                                        fontSize: '0.69rem',
+                                                                        fontWeight: 600,
+                                                                    }}
+                                                                >
+                                                                    {SMOOTHING_METHODS.filter(m => m !== 'None').map(m => (
+                                                                        <option key={m} value={m}>{m}</option>
+                                                                    ))}
+                                                                </select>
+                                                            </label>
+
+                                                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                                <span>Len</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min={1}
+                                                                    max={200}
+                                                                    value={smoothDraftVal}
+                                                                    onChange={(e) => {
+                                                                        const raw = e.target.value;
+                                                                        setPeriodDrafts(prev => ({ ...prev, [smoothDraftKey]: raw }));
+                                                                        const parsed = Math.round(Number(raw));
+                                                                        if (raw !== '' && Number.isFinite(parsed) && parsed >= 1 && parsed <= 200) {
+                                                                            updateMaList(list => list.map(m => m.id === ma.id ? { ...m, smoothingLength: parsed } : m));
+                                                                        }
+                                                                    }}
+                                                                    onBlur={() => {
+                                                                        setPeriodDrafts(prev => {
+                                                                            const copy = { ...prev };
+                                                                            delete copy[smoothDraftKey];
+                                                                            return copy;
+                                                                        });
+                                                                    }}
+                                                                    style={{
+                                                                        width: '44px',
+                                                                        padding: '2px 4px',
+                                                                        borderRadius: '5px',
+                                                                        border: '1px solid var(--color-border)',
+                                                                        background: 'var(--color-surface)',
+                                                                        color: 'var(--color-text)',
+                                                                        fontSize: '0.69rem',
+                                                                        fontWeight: 700,
+                                                                    }}
+                                                                />
+                                                            </label>
+
+                                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                                                {['#f59e0b', '#ec4899', '#10b981', '#06b6d4'].map(c => (
+                                                                    <button
+                                                                        key={c}
+                                                                        type="button"
+                                                                        onClick={() => updateMaList(list => list.map(m => m.id === ma.id ? { ...m, smoothingColor: c } : m))}
+                                                                        title="Set smoothing color"
+                                                                        style={{
+                                                                            width: '10px',
+                                                                            height: '10px',
+                                                                            borderRadius: '50%',
+                                                                            background: c,
+                                                                            border: (ma.smoothingColor || '#f59e0b') === c
+                                                                                ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
+                                                                                : '1px solid rgba(100,116,139,0.5)',
+                                                                            padding: 0,
+                                                                            cursor: 'pointer',
+                                                                        }}
+                                                                    />
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* RSI Oscillator Section */}
+                                {(() => {
+                                    const rsiDef = INDICATOR_DEFS.find(d => d.type === 'rsi');
+                                    const active = !!enabledIndicators.rsi14;
+                                    const param = indicatorParams.rsi14 || DEFAULT_INDICATOR_PARAMS.rsi14;
+                                    const indColor = param.color || rsiDef.color;
+                                    const draftVal = periodDrafts.rsi14 !== undefined ? periodDrafts.rsi14 : String(param.period || 14);
                                     return (
                                         <div
-                                            key={ind.key}
                                             style={{
-                                                borderRadius: '8px',
+                                                borderRadius: '9px',
                                                 border: active ? `1px solid ${indColor}44` : '1px solid var(--color-border)',
                                                 background: active ? `${indColor}14` : 'var(--color-surface-alt)',
-                                                padding: '6px 8px',
+                                                padding: '7px 8px',
                                                 display: 'flex',
                                                 flexDirection: 'column',
                                                 gap: '6px',
@@ -2362,7 +2896,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                                     onClick={() => updateChartPrefs(prev => ({
                                                         indicators: {
                                                             ...prev.indicators,
-                                                            [ind.key]: !prev.indicators[ind.key],
+                                                            rsi14: !prev.indicators.rsi14,
                                                         },
                                                     }))}
                                                     style={{
@@ -2374,7 +2908,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                                         background: 'transparent',
                                                         color: active ? 'var(--color-text)' : 'var(--color-text-muted)',
                                                         fontSize: '0.78rem',
-                                                        fontWeight: active ? 700 : 500,
+                                                        fontWeight: active ? 700 : 600,
                                                         cursor: 'pointer',
                                                         padding: 0,
                                                         textAlign: 'left',
@@ -2382,32 +2916,38 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                                 >
                                                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
                                                         <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: indColor }} />
-                                                        {indLabel}
+                                                        RSI {param.period || 14}
                                                     </span>
-                                                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: active ? indColor : 'var(--color-text-dim)' }}>
+                                                    <span style={{
+                                                        fontSize: '0.62rem',
+                                                        fontWeight: 800,
+                                                        padding: '1px 6px',
+                                                        borderRadius: '999px',
+                                                        background: active ? `${indColor}22` : 'rgba(148,163,184,0.14)',
+                                                        color: active ? indColor : 'var(--color-text-dim)',
+                                                    }}>
                                                         {active ? 'ON' : 'OFF'}
                                                     </span>
                                                 </button>
                                             </div>
 
-                                            {/* Period & Color Editor Row */}
                                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', fontSize: '0.71rem', color: 'var(--color-text-dim)' }}>
                                                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                                                     <span>Length</span>
                                                     <input
                                                         type="number"
-                                                        min={ind.min}
-                                                        max={ind.max}
+                                                        min={2}
+                                                        max={100}
                                                         value={draftVal}
                                                         onChange={(e) => {
                                                             const raw = e.target.value;
-                                                            setPeriodDrafts(prev => ({ ...prev, [ind.key]: raw }));
+                                                            setPeriodDrafts(prev => ({ ...prev, rsi14: raw }));
                                                             const parsed = Math.round(Number(raw));
-                                                            if (raw !== '' && Number.isFinite(parsed) && parsed >= ind.min && parsed <= ind.max) {
+                                                            if (raw !== '' && Number.isFinite(parsed) && parsed >= 2 && parsed <= 100) {
                                                                 updateChartPrefs(prev => ({
                                                                     indicatorParams: {
                                                                         ...prev.indicatorParams,
-                                                                        [ind.key]: { ...param, period: parsed },
+                                                                        rsi14: { ...param, period: parsed },
                                                                     },
                                                                 }));
                                                             }
@@ -2415,12 +2955,12 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                                         onBlur={() => {
                                                             setPeriodDrafts(prev => {
                                                                 const copy = { ...prev };
-                                                                delete copy[ind.key];
+                                                                delete copy.rsi14;
                                                                 return copy;
                                                             });
                                                         }}
                                                         style={{
-                                                            width: '52px',
+                                                            width: '50px',
                                                             padding: '2px 5px',
                                                             borderRadius: '5px',
                                                             border: '1px solid var(--color-border)',
@@ -2439,10 +2979,10 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                                             onClick={() => updateChartPrefs(prev => ({
                                                                 indicatorParams: {
                                                                     ...prev.indicatorParams,
-                                                                    [ind.key]: { ...param, color: c },
+                                                                    rsi14: { ...param, color: c },
                                                                 },
                                                             }))}
-                                                            title={`Set ${ind.prefix} color`}
+                                                            title="Set RSI color"
                                                             style={{
                                                                 width: '12px',
                                                                 height: '12px',
@@ -2459,208 +2999,71 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                                 </div>
                                             </div>
 
-                                            {/* Focused EMA Smoothing Settings (Method, Length, Smoothing Line & Color) */}
-                                            {ind.type === 'ema' && (
-                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '6px', borderTop: '1px solid var(--color-border)', fontSize: '0.7rem', color: 'var(--color-text-dim)' }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                                                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                                            <span>Method</span>
-                                                            <select
-                                                                value={param.smoothingMethod || 'None'}
-                                                                onChange={(e) => {
-                                                                    const nextMethod = e.target.value;
-                                                                    updateChartPrefs(prev => ({
-                                                                        indicatorParams: {
-                                                                            ...prev.indicatorParams,
-                                                                            ema: {
-                                                                                ...param,
-                                                                                smoothingMethod: nextMethod,
-                                                                                showSmoothing: nextMethod !== 'None' ? true : param.showSmoothing,
-                                                                            },
-                                                                        },
-                                                                    }));
-                                                                }}
-                                                                style={{
-                                                                    padding: '2px 5px',
-                                                                    borderRadius: '5px',
-                                                                    border: '1px solid var(--color-border)',
-                                                                    background: 'var(--color-surface)',
-                                                                    color: 'var(--color-text)',
-                                                                    fontSize: '0.71rem',
-                                                                    fontWeight: 600,
-                                                                }}
-                                                            >
-                                                                {SMOOTHING_METHODS.map(m => (
-                                                                    <option key={m} value={m}>{m}</option>
-                                                                ))}
-                                                            </select>
-                                                        </label>
-
-                                                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                                            <span>Smooth Len</span>
-                                                            <input
-                                                                type="number"
-                                                                min={1}
-                                                                max={200}
-                                                                value={periodDrafts.emaSmooth !== undefined ? periodDrafts.emaSmooth : String(param.smoothingLength || 10)}
-                                                                onChange={(e) => {
-                                                                    const raw = e.target.value;
-                                                                    setPeriodDrafts(prev => ({ ...prev, emaSmooth: raw }));
-                                                                    const parsed = Math.round(Number(raw));
-                                                                    if (raw !== '' && Number.isFinite(parsed) && parsed >= 1 && parsed <= 200) {
-                                                                        updateChartPrefs(prev => ({
-                                                                            indicatorParams: {
-                                                                                ...prev.indicatorParams,
-                                                                                ema: { ...param, smoothingLength: parsed },
-                                                                            },
-                                                                        }));
-                                                                    }
-                                                                }}
-                                                                onBlur={() => {
-                                                                    setPeriodDrafts(prev => {
-                                                                        const copy = { ...prev };
-                                                                        delete copy.emaSmooth;
-                                                                        return copy;
-                                                                    });
-                                                                }}
-                                                                style={{
-                                                                    width: '46px',
-                                                                    padding: '2px 4px',
-                                                                    borderRadius: '5px',
-                                                                    border: '1px solid var(--color-border)',
-                                                                    background: 'var(--color-surface)',
-                                                                    color: 'var(--color-text)',
-                                                                    fontSize: '0.71rem',
-                                                                    fontWeight: 700,
-                                                                }}
-                                                            />
-                                                        </label>
-                                                    </div>
-
-                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => updateChartPrefs(prev => ({
-                                                                indicatorParams: {
-                                                                    ...prev.indicatorParams,
-                                                                    ema: {
-                                                                        ...param,
-                                                                        showSmoothing: !param.showSmoothing,
-                                                                        smoothingMethod: (!param.showSmoothing && (!param.smoothingMethod || param.smoothingMethod === 'None')) ? 'SMA' : param.smoothingMethod,
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', paddingTop: '4px', borderTop: '1px solid var(--color-border)', fontSize: '0.7rem', color: 'var(--color-text-dim)' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateChartPrefs(prev => ({
+                                                        indicatorParams: {
+                                                            ...prev.indicatorParams,
+                                                            rsi14: { ...param, showMa: !param.showMa },
+                                                        },
+                                                    }))}
+                                                    style={{
+                                                        border: '1px solid var(--color-border)',
+                                                        borderRadius: '5px',
+                                                        padding: '2px 6px',
+                                                        background: param.showMa ? 'rgba(234, 179, 8, 0.16)' : 'transparent',
+                                                        color: param.showMa ? '#eab308' : 'var(--color-text-dim)',
+                                                        fontWeight: 600,
+                                                        cursor: 'pointer',
+                                                        fontSize: '0.69rem',
+                                                    }}
+                                                >
+                                                    {param.showMa ? '✓ RSI SMA' : '+ RSI SMA'}
+                                                </button>
+                                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                    <span>SMA Len</span>
+                                                    <input
+                                                        type="number"
+                                                        min={2}
+                                                        max={50}
+                                                        value={periodDrafts.rsiMa !== undefined ? periodDrafts.rsiMa : String(param.maPeriod || 14)}
+                                                        onChange={(e) => {
+                                                            const raw = e.target.value;
+                                                            setPeriodDrafts(prev => ({ ...prev, rsiMa: raw }));
+                                                            const parsed = Math.round(Number(raw));
+                                                            if (raw !== '' && Number.isFinite(parsed) && parsed >= 2 && parsed <= 50) {
+                                                                updateChartPrefs(prev => ({
+                                                                    indicatorParams: {
+                                                                        ...prev.indicatorParams,
+                                                                        rsi14: { ...param, maPeriod: parsed },
                                                                     },
-                                                                },
-                                                            }))}
-                                                            style={{
-                                                                border: '1px solid var(--color-border)',
-                                                                borderRadius: '5px',
-                                                                padding: '2px 6px',
-                                                                background: param.showSmoothing ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
-                                                                color: param.showSmoothing ? (param.smoothingColor || '#f59e0b') : 'var(--color-text-dim)',
-                                                                fontWeight: 600,
-                                                                cursor: 'pointer',
-                                                                fontSize: '0.69rem',
-                                                            }}
-                                                        >
-                                                            {param.showSmoothing ? '✓ Smoothing Line' : '+ Smoothing Line'}
-                                                        </button>
-                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                                            {['#f59e0b', '#ec4899', '#10b981', '#06b6d4', '#a855f7'].map(c => (
-                                                                <button
-                                                                    key={c}
-                                                                    type="button"
-                                                                    onClick={() => updateChartPrefs(prev => ({
-                                                                        indicatorParams: {
-                                                                            ...prev.indicatorParams,
-                                                                            ema: { ...param, smoothingColor: c },
-                                                                        },
-                                                                    }))}
-                                                                    title="Set Smoothing Line color"
-                                                                    style={{
-                                                                        width: '11px',
-                                                                        height: '11px',
-                                                                        borderRadius: '50%',
-                                                                        background: c,
-                                                                        border: (param.smoothingColor || '#f59e0b') === c
-                                                                            ? `2px solid ${isLight ? '#0f172a' : '#ffffff'}`
-                                                                            : '1px solid rgba(100,116,139,0.5)',
-                                                                        padding: 0,
-                                                                        cursor: 'pointer',
-                                                                    }}
-                                                                />
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            )}
-
-                                            {/* Optional RSI Signal MA Editor */}
-                                            {ind.type === 'rsi' && (
-                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', paddingTop: '4px', borderTop: '1px solid var(--color-border)', fontSize: '0.7rem', color: 'var(--color-text-dim)' }}>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => updateChartPrefs(prev => ({
-                                                            indicatorParams: {
-                                                                ...prev.indicatorParams,
-                                                                rsi14: { ...param, showMa: !param.showMa },
-                                                            },
-                                                        }))}
-                                                        style={{
-                                                            border: '1px solid var(--color-border)',
-                                                            borderRadius: '5px',
-                                                            padding: '2px 6px',
-                                                            background: param.showMa ? 'rgba(234, 179, 8, 0.16)' : 'transparent',
-                                                            color: param.showMa ? '#eab308' : 'var(--color-text-dim)',
-                                                            fontWeight: 600,
-                                                            cursor: 'pointer',
-                                                            fontSize: '0.69rem',
+                                                                }));
+                                                            }
                                                         }}
-                                                    >
-                                                        {param.showMa ? '✓ RSI SMA' : '+ RSI SMA'}
-                                                    </button>
-                                                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                                        <span>SMA Len</span>
-                                                        <input
-                                                            type="number"
-                                                            min={2}
-                                                            max={50}
-                                                            value={periodDrafts.rsiMa !== undefined ? periodDrafts.rsiMa : String(param.maPeriod || 14)}
-                                                            onChange={(e) => {
-                                                                const raw = e.target.value;
-                                                                setPeriodDrafts(prev => ({ ...prev, rsiMa: raw }));
-                                                                const parsed = Math.round(Number(raw));
-                                                                if (raw !== '' && Number.isFinite(parsed) && parsed >= 2 && parsed <= 50) {
-                                                                    updateChartPrefs(prev => ({
-                                                                        indicatorParams: {
-                                                                            ...prev.indicatorParams,
-                                                                            rsi14: { ...param, maPeriod: parsed },
-                                                                        },
-                                                                    }));
-                                                                }
-                                                            }}
-                                                            onBlur={() => {
-                                                                setPeriodDrafts(prev => {
-                                                                    const copy = { ...prev };
-                                                                    delete copy.rsiMa;
-                                                                    return copy;
-                                                                });
-                                                            }}
-                                                            style={{
-                                                                width: '44px',
-                                                                padding: '2px 4px',
-                                                                borderRadius: '5px',
-                                                                border: '1px solid var(--color-border)',
-                                                                background: 'var(--color-surface)',
-                                                                color: 'var(--color-text)',
-                                                                fontSize: '0.71rem',
-                                                                fontWeight: 700,
-                                                            }}
-                                                        />
-                                                    </label>
-                                                </div>
-                                            )}
+                                                        onBlur={() => {
+                                                            setPeriodDrafts(prev => {
+                                                                const copy = { ...prev };
+                                                                delete copy.rsiMa;
+                                                                return copy;
+                                                            });
+                                                        }}
+                                                        style={{
+                                                            width: '44px',
+                                                            padding: '2px 4px',
+                                                            borderRadius: '5px',
+                                                            border: '1px solid var(--color-border)',
+                                                            background: 'var(--color-surface)',
+                                                            color: 'var(--color-text)',
+                                                            fontSize: '0.71rem',
+                                                            fontWeight: 700,
+                                                        }}
+                                                    />
+                                                </label>
+                                            </div>
                                         </div>
                                     );
-                                })}
+                                })()}
                             </div>
                         )}
                     </div>
@@ -3126,7 +3529,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
                 <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
                     {/* Active Price Overlay Indicators Live Legend (Pane 0 Top Left) */}
-                    {INDICATOR_DEFS.some(ind => ind.type !== 'rsi' && enabledIndicators[ind.key]) && chartData && (
+                    {maList.some(m => m.enabled) && chartData && (
                         <div style={{
                             position: 'absolute',
                             top: '8px',
@@ -3134,38 +3537,39 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                             zIndex: 15,
                             display: 'flex',
                             flexWrap: 'wrap',
-                            gap: '0.65rem',
+                            gap: '0.55rem 0.75rem',
                             pointerEvents: 'none',
                             fontSize: '0.71rem',
                             fontWeight: 600,
-                            background: isLight ? 'rgba(255,255,255,0.8)' : 'rgba(11,14,20,0.68)',
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            backdropFilter: 'blur(4px)',
+                            background: isLight ? 'rgba(255,255,255,0.84)' : 'rgba(11,14,20,0.72)',
+                            border: '1px solid var(--color-border-soft)',
+                            padding: '3px 9px',
+                            borderRadius: '7px',
+                            backdropFilter: 'blur(6px)',
                         }}>
-                            {INDICATOR_DEFS.filter(ind => ind.type !== 'rsi' && enabledIndicators[ind.key]).map(ind => {
-                                const arr = computedIndicators[ind.key] || [];
+                            {maList.filter(m => m.enabled).map(ma => {
+                                const entry = computedIndicators.maSeriesMap?.[ma.id];
+                                const arr = entry?.data || [];
                                 const ptMatch = (activeTimeKey && arr.find(p => String(p.time) === activeTimeKey))
                                     || (arr.length ? arr[arr.length - 1] : null);
                                 const val = ptMatch ? ptMatch.value : null;
-                                const param = indicatorParams[ind.key] || DEFAULT_INDICATOR_PARAMS[ind.key];
-                                const indColor = param.color || ind.color;
-                                const indLabel = `${ind.prefix} ${param.period || ind.period}`;
-                                const smoothArr = ind.key === 'ema' ? (computedIndicators.emaSmoothing || []) : [];
+                                const indColor = ma.color || '#2962ff';
+                                const indLabel = `${ma.type} ${ma.period}`;
+                                const smoothArr = entry?.smoothing || [];
                                 const smoothMatch = smoothArr.length
                                     ? ((activeTimeKey && smoothArr.find(p => String(p.time) === activeTimeKey)) || smoothArr[smoothArr.length - 1])
                                     : null;
                                 return (
                                     <span
-                                        key={ind.key}
+                                        key={ma.id}
                                         onClick={() => setShowIndicatorMenu(true)}
-                                        style={{ color: indColor, cursor: 'pointer', pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+                                        style={{ color: indColor, cursor: 'pointer', pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
                                         title={`Click to edit ${indLabel} settings`}
                                     >
                                         <span>{indLabel}: {val != null ? formatPrice(val) : '—'}</span>
                                         {smoothMatch && (
-                                            <span style={{ color: param.smoothingColor || '#f59e0b' }}>
-                                                {param.smoothingMethod}({param.smoothingLength || 10}): {formatPrice(smoothMatch.value)}
+                                            <span style={{ color: ma.smoothingColor || '#f59e0b' }}>
+                                                {ma.smoothingMethod}({ma.smoothingLength || 10}): {formatPrice(smoothMatch.value)}
                                             </span>
                                         )}
                                     </span>

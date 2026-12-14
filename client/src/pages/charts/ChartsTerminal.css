@@ -13,8 +13,9 @@
   flex-wrap: wrap;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: 13px;
   padding: 0.55rem 0.85rem;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
 }
 
 .charts-terminal__symbol-group {
@@ -158,8 +159,8 @@
 }
 
 .charts-terminal__idx-chip {
-  padding: 0.34rem 0.62rem;
-  border-radius: 7px;
+  padding: 0.35rem 0.68rem;
+  border-radius: 8px;
   border: 1px solid var(--color-border);
   background: var(--color-surface-alt);
   color: var(--color-text-dim);
@@ -167,12 +168,19 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.charts-terminal__idx-chip:hover {
+  border-color: rgba(212, 175, 55, 0.45);
+  color: var(--color-text);
 }
 
 .charts-terminal__idx-chip.active {
   background: var(--color-gold-soft);
   border-color: var(--color-gold);
   color: var(--color-gold);
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.18);
 }
 
 .charts-terminal__top-actions {
@@ -203,9 +211,9 @@
 /* Split Workspace */
 .charts-terminal__workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 325px;
+  grid-template-columns: minmax(0, 1fr) 332px;
   gap: 0.75rem;
-  align-items: stretch;
+  align-items: start;
 }
 
 .charts-terminal__workspace.is-full-chart {
@@ -224,8 +232,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  max-height: calc(100vh - 145px);
-  min-height: 540px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
 }
 
 .charts-terminal__source-tabs {
@@ -360,9 +367,21 @@
 }
 
 .charts-terminal__list-body {
-  flex: 1;
   overflow-y: auto;
-  min-height: 180px;
+  height: 368px;
+  min-height: 350px;
+  max-height: 410px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+}
+
+.charts-terminal__list-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.charts-terminal__list-body::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
 }
 
 .charts-terminal__list-empty {
@@ -379,7 +398,8 @@
   grid-template-columns: minmax(0, 1.55fr) 0.8fr 0.75fr 0.8fr;
   gap: 4px;
   align-items: center;
-  padding: 0.46rem 0.65rem;
+  padding: 0.4rem 0.65rem;
+  min-height: 40px;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--color-border-soft);
@@ -429,6 +449,7 @@
 .charts-terminal__row-num {
   text-align: right;
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--color-text);
@@ -714,6 +735,8 @@
   }
 
   .charts-terminal__list-body {
-    max-height: 230px;
+    height: auto;
+    min-height: 220px;
+    max-height: 360px;
   }
 }

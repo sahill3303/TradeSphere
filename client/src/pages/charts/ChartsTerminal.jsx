@@ -111,14 +111,14 @@ export default function ChartsTerminal() {
 
     const [chartHeight, setChartHeight] = useState(() =>
         typeof window !== 'undefined'
-            ? (window.innerWidth <= 768 ? 360 : Math.max(460, Math.min(640, window.innerHeight - 230)))
-            : 540
+            ? (window.innerWidth <= 768 ? 360 : Math.max(520, Math.min(720, window.innerHeight - 205)))
+            : 580
     );
 
     useEffect(() => {
         const onResize = () => {
             setChartHeight(
-                window.innerWidth <= 768 ? 360 : Math.max(460, Math.min(640, window.innerHeight - 230))
+                window.innerWidth <= 768 ? 360 : Math.max(520, Math.min(720, window.innerHeight - 205))
             );
         };
         window.addEventListener('resize', onResize);
