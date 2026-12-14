@@ -224,8 +224,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  max-height: calc(100vh - 180px);
-  min-height: 520px;
+  max-height: calc(100vh - 145px);
+  min-height: 540px;
 }
 
 .charts-terminal__source-tabs {
@@ -485,20 +485,48 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 195px;
+  max-width: 165px;
+}
+
+.charts-terminal__inspector-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.charts-terminal__fno-badge {
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: #60a5fa;
+}
+
+[data-theme='light'] .charts-terminal__fno-badge {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1d4ed8;
 }
 
 .charts-terminal__live-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.65rem;
+  font-size: 0.63rem;
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--color-gold-soft);
   color: var(--color-gold);
   flex-shrink: 0;
+  max-width: 112px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .charts-terminal__inspector-price {
@@ -518,6 +546,99 @@
 .charts-terminal__inspector-chg {
   font-size: 0.76rem;
   font-weight: 700;
+}
+
+/* Compact Fundamentals Grid in Bottom-Right Inspector */
+.charts-terminal__fund-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.45rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 9px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-soft);
+  margin: 0.05rem 0;
+}
+
+.charts-terminal__fund-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.charts-terminal__fund-k {
+  font-size: 0.61rem;
+  font-weight: 600;
+  color: var(--color-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.charts-terminal__fund-v {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.charts-terminal__fund-sector-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.3rem;
+  margin-top: 0.05rem;
+  border-top: 1px dashed var(--color-border-soft);
+  font-size: 0.66rem;
+}
+
+.charts-terminal__fund-sector-row span {
+  color: var(--color-text-dim);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.charts-terminal__fund-sector-row strong {
+  color: var(--color-gold);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+[data-theme='light'] .charts-terminal__fund-sector-row strong {
+  color: #b45309;
+}
+
+.charts-terminal__fund-skel-k,
+.charts-terminal__fund-skel-v {
+  display: block;
+  border-radius: 4px;
+  background: var(--color-border-soft);
+  animation: tsFundPulse 1.3s ease-in-out infinite;
+}
+
+.charts-terminal__fund-skel-k {
+  width: 58%;
+  height: 8px;
+  margin-bottom: 3px;
+}
+
+.charts-terminal__fund-skel-v {
+  width: 78%;
+  height: 11px;
+}
+
+@keyframes tsFundPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
 }
 
 .charts-terminal__inspector-actions {
@@ -588,7 +709,11 @@
   }
 
   .charts-terminal__right-panel {
-    max-height: 460px;
+    max-height: none;
     min-height: 360px;
+  }
+
+  .charts-terminal__list-body {
+    max-height: 230px;
   }
 }

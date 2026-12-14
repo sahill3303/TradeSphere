@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Parallelized and batched Trade Exit, Partial Booking, Add Shares, and Open Trade DB queries for ~3-4x faster execution",
-    "Added a clear global submission loader overlay so every submitted action shows live progress until completion"
+    "Added live stock fundamentals (Market Cap, P/E Ratio, Face Value, Book Value, ROE, 52W Range & Sector) in the Charts Terminal inspector panel",
+    "Added fast lightweight screener lookup and in-memory caching when switching symbols on Charts"
   ]
 }

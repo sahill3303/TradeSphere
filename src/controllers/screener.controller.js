@@ -378,15 +378,24 @@ Respond ONLY in valid JSON (no markdown fences):
 export const analyzeStock = async (req, res) => {
     const { symbol } = req.params;
     const horizon = req.query.horizon || '';
+    const isLite = req.query.lite === '1';
 
     if (!symbol) return res.status(400).json({ success: false, message: 'Stock symbol required.' });
 
     const cleanSym = normalizeSymbol(symbol);
     try {
-        const cacheKey = `${cleanSym}_${horizon}`;
-        const cached = cache.get(cacheKey);
-        if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-            return res.json({ success: true, cached: true, data: cached.data });
+        const fullCacheKey = `${cleanSym}_${horizon}`;
+        const cachedFull = cache.get(fullCacheKey) || (horizon ? cache.get(`${cleanSym}_`) : null);
+        if (cachedFull && Date.now() - cachedFull.timestamp < CACHE_TTL) {
+            return res.json({ success: true, cached: true, data: cachedFull.data });
+        }
+
+        const liteCacheKey = `${cleanSym}_lite`;
+        if (isLite) {
+            const cachedLite = cache.get(liteCacheKey);
+            if (cachedLite && Date.now() - cachedLite.timestamp < CACHE_TTL) {
+                return res.json({ success: true, cached: true, data: cachedLite.data });
+            }
         }
 
         // Step 1: Resolve company identity & fundamentals via Groww JSON + Live Quote
@@ -408,10 +417,10 @@ export const analyzeStock = async (req, res) => {
         if (bseCode) yahooCandidates.push(`${bseCode}.BO`);
         if (!nseCode && !bseCode) yahooCandidates.push(`${cleanSym}.NS`, `${cleanSym}.BO`);
 
-        // Step 2: Fetch Yahoo quoteSummary + Yahoo fundamentals-timeseries in parallel
+        // Step 2: Fetch Yahoo quoteSummary + Yahoo fundamentals-timeseries in parallel (skip heavy timeseries in lite mode)
         const [ySummaryRes, yTimeseriesRes] = await Promise.all([
             fetchYahooQuoteSummary(yahooCandidates),
-            fetchYahooTimeseries(yahooCandidates),
+            isLite ? Promise.resolve(null) : fetchYahooTimeseries(yahooCandidates),
         ]);
 
         if (!growwRes && !ySummaryRes) {
@@ -632,10 +641,10 @@ export const analyzeStock = async (req, res) => {
             corporateEvents,
         };
 
-        const apiKey = process.env.GEMINI_API_KEY;
+        const apiKey = isLite ? null : process.env.GEMINI_API_KEY;
         payload.aiSummary = apiKey ? await generateAISummary(payload, primarySymbol, apiKey) : null;
 
-        cache.set(cacheKey, { data: payload, timestamp: Date.now() });
+        cache.set(isLite ? liteCacheKey : fullCacheKey, { data: payload, timestamp: Date.now() });
         res.json({ success: true, data: payload });
     } catch (err) {
         console.error('Research analyzeStock error:', err.message);

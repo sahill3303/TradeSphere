@@ -27,6 +27,21 @@ const QUICK_INDICES = [
     { symbol: 'BANKNIFTY', name: 'NIFTY BANK' },
 ];
 
+const FUNDAMENTALS_CACHE_TTL_MS = 15 * 60 * 1000;
+
+function isIndexSymbol(sym) {
+    const s = String(sym || '').trim().toUpperCase();
+    if (!s) return true;
+    if (QUICK_INDICES.some(i => i.symbol === s)) return true;
+    return /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|INDIA\s*VIX)/i.test(s);
+}
+
+function formatCompactPrice(val) {
+    if (val == null || isNaN(Number(val))) return '—';
+    const num = Number(val);
+    return `₹${num.toLocaleString('en-IN', { maximumFractionDigits: num >= 100 ? 0 : 2 })}`;
+}
+
 function cleanSym(raw) {
     return String(raw || '').split(':').pop().replace(/\.(NS|BO)$/i, '').trim().toUpperCase();
 }
@@ -87,9 +102,12 @@ export default function ChartsTerminal() {
     const [addingWatchlistCat, setAddingWatchlistCat] = useState(false);
     const [newWlName, setNewWlName] = useState('');
     const [watchFeedback, setWatchFeedback] = useState('');
+    const [activeFundamentals, setActiveFundamentals] = useState(null);
+    const [fundamentalsLoading, setFundamentalsLoading] = useState(false);
     const searchWrapRef = useRef(null);
     const searchTimerRef = useRef(null);
     const autoPickedInitialRef = useRef(Boolean(searchParams.get('symbol')));
+    const fundamentalsCacheRef = useRef(new Map());
 
     const [chartHeight, setChartHeight] = useState(() =>
         typeof window !== 'undefined'
@@ -404,6 +422,47 @@ export default function ChartsTerminal() {
     const activeChg = activeQuote?.change != null ? Number(activeQuote.change) : null;
     const activeIsUp = (activeChg ?? activePct ?? 0) >= 0;
 
+    // Fetch & cache lightweight stock fundamentals (Market Cap, P/E, Face Value, Sector, ROE, 52W Range)
+    useEffect(() => {
+        const sym = cleanSym(activeSymbol);
+        if (!sym || isIndexSymbol(sym)) {
+            setActiveFundamentals(null);
+            setFundamentalsLoading(false);
+            return;
+        }
+
+        const cached = fundamentalsCacheRef.current.get(sym);
+        if (cached && Date.now() - cached.ts < FUNDAMENTALS_CACHE_TTL_MS) {
+            setActiveFundamentals(cached.data);
+            setFundamentalsLoading(false);
+            return;
+        }
+
+        let ignore = false;
+        setFundamentalsLoading(true);
+        setActiveFundamentals(null);
+
+        api.get(`/screener/${encodeURIComponent(sym)}?lite=1`)
+            .then(({ data }) => {
+                if (ignore) return;
+                if (data?.success && data.data) {
+                    fundamentalsCacheRef.current.set(sym, { data: data.data, ts: Date.now() });
+                    setActiveFundamentals(data.data);
+                    if (data.data.name) {
+                        setActiveStockName(prev => (!prev || prev === sym ? data.data.name : prev));
+                    }
+                }
+            })
+            .catch(() => {
+                if (!ignore) setActiveFundamentals(null);
+            })
+            .finally(() => {
+                if (!ignore) setFundamentalsLoading(false);
+            });
+
+        return () => { ignore = true; };
+    }, [activeSymbol]);
+
     const sourceCounts = {
         watchlist: new Set(watchlistRows.map(w => w.symbol)).size,
         research: researchRows.length,
@@ -689,14 +748,28 @@ export default function ChartsTerminal() {
                                     <StockLogo symbol={activeSymbol} size={28} />
                                     <div style={{ minWidth: 0 }}>
                                         <div className="charts-terminal__inspector-sym">{activeSymbol}</div>
-                                        <div className="charts-terminal__inspector-name">
-                                            {activeStockName !== activeSymbol ? activeStockName : 'NSE / BSE Equity'}
+                                        <div
+                                            className="charts-terminal__inspector-name"
+                                            title={activeStockName !== activeSymbol ? activeStockName : activeFundamentals?.companyInfo?.name || activeSymbol}
+                                        >
+                                            {activeStockName !== activeSymbol
+                                                ? activeStockName
+                                                : (activeFundamentals?.companyInfo?.name || (isIndexSymbol(activeSymbol) ? 'Benchmark Index' : 'NSE / BSE Equity'))}
                                         </div>
                                     </div>
                                 </div>
-                                <span className="charts-terminal__live-badge">
-                                    <Sparkles size={10} /> Terminal
-                                </span>
+                                <div className="charts-terminal__inspector-badges">
+                                    {activeFundamentals?.companyInfo?.fnoEnabled && (
+                                        <span className="charts-terminal__fno-badge">F&amp;O</span>
+                                    )}
+                                    <span className="charts-terminal__live-badge">
+                                        {isIndexSymbol(activeSymbol)
+                                            ? 'Index'
+                                            : (activeFundamentals?.companyInfo?.sector && activeFundamentals.companyInfo.sector !== 'Equity'
+                                                ? activeFundamentals.companyInfo.sector
+                                                : <><Sparkles size={10} /> Terminal</>)}
+                                    </span>
+                                </div>
                             </div>
 
                             {activeQuote?.price != null && (
@@ -711,6 +784,73 @@ export default function ChartsTerminal() {
                                         </span>
                                     )}
                                 </div>
+                            )}
+
+                            {/* Stock Fundamentals Snapshot (Market Cap, P/E, Face Value, Sector, Book Value / ROE, 52W Range) */}
+                            {!isIndexSymbol(activeSymbol) && (
+                                fundamentalsLoading && !activeFundamentals ? (
+                                    <div className="charts-terminal__fund-grid is-loading" aria-label="Loading stock details">
+                                        {[1, 2, 3, 4, 5, 6].map(i => (
+                                            <div key={i} className="charts-terminal__fund-cell">
+                                                <span className="charts-terminal__fund-skel-k" />
+                                                <span className="charts-terminal__fund-skel-v" />
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : activeFundamentals ? (
+                                    <div className="charts-terminal__fund-grid">
+                                        <div className="charts-terminal__fund-cell">
+                                            <span className="charts-terminal__fund-k">Market Cap</span>
+                                            <span className="charts-terminal__fund-v">
+                                                {activeFundamentals.ratios?.['Market Cap'] || activeFundamentals.valuation?.marketCap || '—'}
+                                            </span>
+                                        </div>
+                                        <div className="charts-terminal__fund-cell">
+                                            <span className="charts-terminal__fund-k">
+                                                P/E {activeFundamentals.valuation?.sectorPE != null ? `(Sec ${activeFundamentals.valuation.sectorPE})` : '(TTM)'}
+                                            </span>
+                                            <span className="charts-terminal__fund-v">
+                                                {activeFundamentals.valuation?.stockPE != null
+                                                    ? `${activeFundamentals.valuation.stockPE}x`
+                                                    : (activeFundamentals.ratios?.['Stock P/E'] || '—')}
+                                            </span>
+                                        </div>
+                                        <div className="charts-terminal__fund-cell">
+                                            <span className="charts-terminal__fund-k">Face Value</span>
+                                            <span className="charts-terminal__fund-v">
+                                                {activeFundamentals.ratios?.['Face Value'] || '—'}
+                                            </span>
+                                        </div>
+                                        <div className="charts-terminal__fund-cell">
+                                            <span className="charts-terminal__fund-k">Book Value</span>
+                                            <span className="charts-terminal__fund-v">
+                                                {activeFundamentals.ratios?.['Book Value'] || '—'}
+                                            </span>
+                                        </div>
+                                        <div className="charts-terminal__fund-cell">
+                                            <span className="charts-terminal__fund-k">ROE / Div Yld</span>
+                                            <span className="charts-terminal__fund-v">
+                                                {activeFundamentals.ratios?.ROE && activeFundamentals.ratios.ROE !== '—'
+                                                    ? `${activeFundamentals.ratios.ROE} / ${activeFundamentals.ratios?.['Dividend Yield'] || '0%'}`
+                                                    : (activeFundamentals.ratios?.['Dividend Yield'] || '—')}
+                                            </span>
+                                        </div>
+                                        <div className="charts-terminal__fund-cell">
+                                            <span className="charts-terminal__fund-k">52W Low – High</span>
+                                            <span className="charts-terminal__fund-v">
+                                                {activeFundamentals.corporateEvents?.week52Low != null && activeFundamentals.corporateEvents?.week52High != null
+                                                    ? `${formatCompactPrice(activeFundamentals.corporateEvents.week52Low)} – ${formatCompactPrice(activeFundamentals.corporateEvents.week52High)}`
+                                                    : '—'}
+                                            </span>
+                                        </div>
+                                        {activeFundamentals.companyInfo?.industry && activeFundamentals.companyInfo.industry !== '—' && (
+                                            <div className="charts-terminal__fund-sector-row" title={`${activeFundamentals.companyInfo.sector} • ${activeFundamentals.companyInfo.industry}`}>
+                                                <span>Sector</span>
+                                                <strong>{activeFundamentals.companyInfo.industry}</strong>
+                                            </div>
+                                        )}
+                                    </div>
+                                ) : null
                             )}
 
                             <div className="charts-terminal__inspector-actions">
