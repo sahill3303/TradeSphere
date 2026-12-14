@@ -1,8 +1,8 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Add multiple Moving Averages (EMA, SMA, WMA) in Chart Indicators with quick lengths, method switching, and one-click Duplicate",
-    "Expanded Charts Terminal right sidebar to show 9+ stocks above the Stock Info panel with refined chart polish",
-    "Fixed Dashboard Monthly Return Performance to switch cleanly between individual years (Jan-Dec) and All Years"
+    "Fixed Monthly Return Performance bar & equity hover popups so trade contributions never clip in year-wise or all-years view",
+    "Adjusted Charts Terminal right sidebar height so 8 stocks display cleanly at a time above Stock Info",
+    "Added Multi-MA Chart Indicators (EMA, SMA, WMA) with quick length chips and one-click Duplicate"
   ]
 }

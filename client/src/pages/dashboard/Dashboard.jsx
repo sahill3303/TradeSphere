@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     Users, Coins, Sparkles, BarChart2, TrendingUp, ClipboardList,
     PenTool, ChevronRight, Triangle, Info, Plus, Calendar,
@@ -98,9 +98,11 @@ export default function Dashboard() {
     const [monthlyLoading, setMonthlyLoading] = useState(() => !Array.isArray(initialCache?.monthlyPerformance));
     const [monthlyError, setMonthlyError] = useState(null);
     const [hoveredMonth, setHoveredMonth] = useState(null);
+    const [perfTooltipPos, setPerfTooltipPos] = useState(null);
     const [perfChartMode, setPerfChartMode] = useState('bars'); // 'bars' | 'equity'
     const [perfYear, setPerfYear] = useState('LATEST'); // 'LATEST' | 'ALL' | 'YYYY'
     const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
+    const perfCardRef = useRef(null);
 
     const handleOpenTradeClick = () => {
         if (summary && Number(summary.totalClients || 0) === 0) {
@@ -674,8 +676,30 @@ export default function Dashboard() {
                     ? 'All-Time Compounded'
                     : (resolvedYear === String(new Date().getFullYear()) ? `YTD ${resolvedYear} Compounded` : `${resolvedYear} Compounded`);
 
+                const openPerfTooltip = (e, item) => {
+                    const cardRect = perfCardRef.current?.getBoundingClientRect();
+                    const targetRect = e.currentTarget.getBoundingClientRect();
+                    setHoveredMonth(item.uniqueKey);
+                    if (cardRect && targetRect) {
+                        setPerfTooltipPos({
+                            x: targetRect.left + targetRect.width / 2 - cardRect.left,
+                            y: targetRect.top - cardRect.top,
+                            cardW: cardRect.width,
+                        });
+                    }
+                };
+                const closePerfTooltip = () => {
+                    setHoveredMonth(null);
+                    setPerfTooltipPos(null);
+                };
+                const activeTooltipItem = hoveredMonth
+                    ? (perfChartMode === 'equity'
+                        ? equitySeries.find(m => m.uniqueKey === hoveredMonth)
+                        : barChartItems.find(m => m.uniqueKey === hoveredMonth))
+                    : null;
+
                 return (
-                <div className="card dashboard-panel-card">
+                <div className="card dashboard-panel-card" ref={perfCardRef} style={{ position: 'relative', overflow: 'visible' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-md)', flexWrap: 'wrap', gap: '0.75rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                             {perfChartMode === 'equity' ? <TrendingUp size={18} className="text-gold" /> : <BarChart2 size={18} className="text-gold" />}
@@ -781,7 +805,7 @@ export default function Dashboard() {
                         const eqMinWidth = len > 12 ? `${len * 52}px` : '100%';
 
                         return (
-                            <div style={{ overflowX: 'auto', paddingBottom: '2px' }}>
+                            <div style={{ overflowX: len > 12 ? 'auto' : 'visible', paddingBottom: '2px' }}>
                               <div style={{ minWidth: eqMinWidth }}>
                                 <div style={{ position: 'relative', height: '195px', padding: '8px 0 8px 46px' }}>
                                     <div style={{
@@ -821,17 +845,15 @@ export default function Dashboard() {
                                             )}
                                         </svg>
 
-                                        {points.map((p, idx) => {
+                                        {points.map((p) => {
                                             const isHovered = hoveredMonth === p.uniqueKey;
                                             const ptColor = p.cumulativePct >= 0 ? '#10b981' : '#ef4444';
-                                            const tooltipPos = idx === 0
-                                                ? { left: 0, transform: 'none' }
-                                                : (idx === points.length - 1 ? { right: 0, left: 'auto', transform: 'none' } : { left: '50%', transform: 'translateX(-50%)' });
                                             return (
                                                 <div
                                                     key={p.uniqueKey}
-                                                    onMouseEnter={() => setHoveredMonth(p.uniqueKey)}
-                                                    onMouseLeave={() => setHoveredMonth(null)}
+                                                    onMouseEnter={(e) => openPerfTooltip(e, p)}
+                                                    onMouseLeave={closePerfTooltip}
+                                                    onClick={(e) => openPerfTooltip(e, p)}
                                                     style={{
                                                         position: 'absolute',
                                                         left: `${p.leftPct}%`,
@@ -882,53 +904,6 @@ export default function Dashboard() {
                                                     }}>
                                                         {p.cumulativePct >= 0 ? '+' : ''}{p.cumulativePct.toFixed(1)}%
                                                     </span>
-
-                                                    {isHovered && (
-                                                        <div style={{
-                                                            position: 'absolute',
-                                                            bottom: '100%',
-                                                            ...tooltipPos,
-                                                            marginBottom: '10px',
-                                                            background: 'var(--color-surface-alt)',
-                                                            border: '1px solid var(--color-border)',
-                                                            borderRadius: 'var(--radius-md)',
-                                                            padding: '10px 12px',
-                                                            boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
-                                                            width: 'max-content',
-                                                            minWidth: '175px',
-                                                            maxWidth: '230px',
-                                                            pointerEvents: 'none',
-                                                            zIndex: 30,
-                                                        }}>
-                                                            <h4 style={{ margin: '0 0 6px 0', fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text)', borderBottom: '1px solid var(--color-border)', paddingBottom: '5px' }}>
-                                                                {p.fullLabel} Equity Snapshot
-                                                            </h4>
-                                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: '3px' }}>
-                                                                <span style={{ color: 'var(--color-text-dim)' }}>Month Return:</span>
-                                                                <strong style={{ color: p.monthlyPct >= 0 ? '#34d399' : '#f87171' }}>
-                                                                    {p.monthlyPct >= 0 ? '+' : ''}{p.monthlyPct.toFixed(1)}%
-                                                                </strong>
-                                                            </div>
-                                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: p.stocks?.length ? '6px' : 0 }}>
-                                                                <span style={{ color: 'var(--color-text-dim)' }}>Cumulative:</span>
-                                                                <strong style={{ color: ptColor }}>
-                                                                    {p.cumulativePct >= 0 ? '+' : ''}{p.cumulativePct.toFixed(1)}%
-                                                                </strong>
-                                                            </div>
-                                                            {p.stocks && p.stocks.length > 0 && (
-                                                                <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '5px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                                                    {p.stocks.slice(0, 4).map((stk, sIdx) => (
-                                                                        <div key={sIdx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
-                                                                            <span style={{ color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '115px' }}>{stk.stock_name}</span>
-                                                                            <span style={{ color: stk.returnPercentage >= 0 ? 'var(--color-success)' : 'var(--color-danger)', fontWeight: 600 }}>
-                                                                                {stk.returnPercentage > 0 ? '+' : ''}{stk.returnPercentage.toFixed(1)}%
-                                                                            </span>
-                                                                        </div>
-                                                                    ))}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    )}
                                                 </div>
                                             );
                                         })}
@@ -971,7 +946,7 @@ export default function Dashboard() {
                         const maxAbs = Math.max(...barChartItems.map(m => Math.abs(m.returnPercentage || 0)), 1);
                         const barMinWidth = barChartItems.length > 12 ? `${barChartItems.length * 46}px` : '100%';
                         return (
-                            <div style={{ overflowX: 'auto', paddingBottom: '2px' }}>
+                            <div style={{ overflowX: barChartItems.length > 12 ? 'auto' : 'visible', paddingBottom: '2px' }}>
                               <div style={{ minWidth: barMinWidth }}>
                                 <div style={{ display: 'flex', height: '185px', position: 'relative', gap: '8px', padding: '24px 0 22px 0' }}>
                                     {/* Zero Line */}
@@ -982,62 +957,15 @@ export default function Dashboard() {
                                         const isPositive = val >= 0;
                                         const heightPct = (Math.abs(val) / maxAbs) * 38; // 38% keeps bars and percentage tags well within bounds
                                         const isHovered = hoveredMonth === m.uniqueKey;
-                                        const tooltipAlign = mIdx <= 1
-                                            ? { left: 0, transform: 'none' }
-                                            : (mIdx >= barChartItems.length - 2 ? { right: 0, left: 'auto', transform: 'none' } : { left: '50%', transform: 'translateX(-50%)' });
 
                                         return (
                                             <div
                                                 key={m.uniqueKey}
-                                                style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', zIndex: isHovered ? 10 : 1 }}
-                                                onMouseEnter={() => setHoveredMonth(m.uniqueKey)}
-                                                onMouseLeave={() => setHoveredMonth(null)}
+                                                style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', zIndex: isHovered ? 10 : 1, cursor: !m.isEmptyMonth ? 'pointer' : 'default' }}
+                                                onMouseEnter={(e) => { if (!m.isEmptyMonth) openPerfTooltip(e, m); }}
+                                                onMouseLeave={closePerfTooltip}
+                                                onClick={(e) => { if (!m.isEmptyMonth) openPerfTooltip(e, m); }}
                                             >
-                                                {/* Tooltip */}
-                                                {isHovered && !m.isEmptyMonth && m.stocks && m.stocks.length > 0 && (
-                                                    <div style={{
-                                                        position: 'absolute',
-                                                        bottom: '100%',
-                                                        ...tooltipAlign,
-                                                        marginBottom: '12px',
-                                                        background: 'var(--color-surface-alt)',
-                                                        border: '1px solid var(--color-border)',
-                                                        borderRadius: 'var(--radius-md)',
-                                                        padding: '12px',
-                                                        boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
-                                                        width: 'max-content',
-                                                        minWidth: '165px',
-                                                        maxWidth: '230px',
-                                                        pointerEvents: 'none',
-                                                        animation: 'fadeInUp 0.2s ease-out',
-                                                        zIndex: 20
-                                                    }}>
-                                                        <h4 style={{ margin: '0 0 8px 0', fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text)', borderBottom: '1px solid var(--color-border)', paddingBottom: '6px' }}>
-                                                            {m.fullLabel} Contributions
-                                                        </h4>
-                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                                            {m.stocks.map((stk, idx) => (
-                                                                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem' }}>
-                                                                    <span style={{ color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '120px', paddingRight: '12px' }}>
-                                                                        {stk.stock_name}
-                                                                    </span>
-                                                                    <span style={{
-                                                                        color: stk.returnPercentage >= 0 ? 'var(--color-success)' : 'var(--color-danger)',
-                                                                        fontWeight: 600
-                                                                    }}>
-                                                                        {stk.returnPercentage > 0 ? '+' : ''}{stk.returnPercentage.toFixed(1)}%
-                                                                    </span>
-                                                                </div>
-                                                            ))}
-                                                            {m.averageCapital > 0 && (
-                                                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginTop: '4px', paddingTop: '6px', borderTop: '1px solid var(--color-border)' }}>
-                                                                    <span style={{ color: 'var(--color-text-dim)' }}>Avg Capital:</span>
-                                                                    <span style={{ fontWeight: 600 }}>₹{m.averageCapital.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                )}
 
                                                 {/* Top Half (Positive) */}
                                                 <div style={{ height: '50%', width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
@@ -1118,6 +1046,67 @@ export default function Dashboard() {
                             </div>
                         );
                     })()}
+
+                    {/* Floating Card-Level Tooltip (unclipped even inside scrollable multi-year charts) */}
+                    {activeTooltipItem && !activeTooltipItem.isEmptyMonth && perfTooltipPos && (
+                        <div style={{
+                            position: 'absolute',
+                            left: `${Math.max(12, Math.min((perfTooltipPos.cardW || 600) - 235, perfTooltipPos.x - 105))}px`,
+                            top: `${Math.max(12, perfTooltipPos.y - 8)}px`,
+                            transform: 'translateY(-100%)',
+                            background: 'var(--color-surface-alt)',
+                            border: '1px solid var(--color-border)',
+                            borderRadius: 'var(--radius-md)',
+                            padding: '11px 13px',
+                            boxShadow: '0 12px 32px rgba(0,0,0,0.55)',
+                            width: 'max-content',
+                            minWidth: '185px',
+                            maxWidth: '235px',
+                            pointerEvents: 'none',
+                            animation: 'fadeInUp 0.16s ease-out',
+                            zIndex: 50,
+                        }}>
+                            <h4 style={{ margin: '0 0 6px 0', fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text)', borderBottom: '1px solid var(--color-border)', paddingBottom: '5px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                                <span>{activeTooltipItem.fullLabel}</span>
+                                <span style={{ color: Number(activeTooltipItem.returnPercentage || 0) >= 0 ? '#34d399' : '#f87171' }}>
+                                    {Number(activeTooltipItem.returnPercentage || 0) >= 0 ? '+' : ''}{Number(activeTooltipItem.returnPercentage || 0).toFixed(1)}%
+                                </span>
+                            </h4>
+                            {perfChartMode === 'equity' && activeTooltipItem.cumulativePct != null && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', marginBottom: '5px' }}>
+                                    <span style={{ color: 'var(--color-text-dim)' }}>Cumulative:</span>
+                                    <strong style={{ color: activeTooltipItem.cumulativePct >= 0 ? '#34d399' : '#f87171' }}>
+                                        {activeTooltipItem.cumulativePct >= 0 ? '+' : ''}{activeTooltipItem.cumulativePct.toFixed(1)}%
+                                    </strong>
+                                </div>
+                            )}
+                            {activeTooltipItem.stocks && activeTooltipItem.stocks.length > 0 && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                    {activeTooltipItem.stocks.slice(0, 6).map((stk, idx) => (
+                                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.73rem' }}>
+                                            <span style={{ color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '130px', paddingRight: '10px' }}>
+                                                {stk.stock_name}
+                                            </span>
+                                            <span style={{ color: stk.returnPercentage >= 0 ? 'var(--color-success)' : 'var(--color-danger)', fontWeight: 600 }}>
+                                                {stk.returnPercentage > 0 ? '+' : ''}{stk.returnPercentage.toFixed(1)}%
+                                            </span>
+                                        </div>
+                                    ))}
+                                    {activeTooltipItem.stocks.length > 6 && (
+                                        <div style={{ fontSize: '0.67rem', color: 'var(--color-text-muted)' }}>
+                                            +{activeTooltipItem.stocks.length - 6} more trades
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                            {activeTooltipItem.averageCapital > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', marginTop: '5px', paddingTop: '5px', borderTop: '1px solid var(--color-border)' }}>
+                                    <span style={{ color: 'var(--color-text-dim)' }}>Avg Capital:</span>
+                                    <span style={{ fontWeight: 600 }}>₹{activeTooltipItem.averageCapital.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
                 );
             })()}
