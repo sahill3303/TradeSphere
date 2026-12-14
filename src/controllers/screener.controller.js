@@ -126,7 +126,7 @@ async function fetchYahooQuoteSummary(symbolCandidates) {
             const json = await res.json();
             const result = json?.quoteSummary?.result?.[0];
             if (result) return { ticker, data: result };
-        } catch (_) {}
+        } catch (_) { }
     }
     return null;
 }
@@ -134,13 +134,31 @@ async function fetchYahooQuoteSummary(symbolCandidates) {
 async function fetchYahooTimeseries(symbolCandidates) {
     const types = [
         'quarterlyTotalRevenue',
+        'quarterlyOperatingRevenue',
         'quarterlyEBITDA',
+        'quarterlyNormalizedEBITDA',
         'quarterlyOperatingIncome',
+        'quarterlyEBIT',
+        'quarterlyTotalExpenses',
+        'quarterlyInterestExpense',
+        'quarterlyPretaxIncome',
+        'quarterlyTaxProvision',
         'quarterlyNetIncome',
+        'quarterlyDilutedEPS',
+        'quarterlyBasicEPS',
         'annualTotalRevenue',
+        'annualOperatingRevenue',
         'annualEBITDA',
+        'annualNormalizedEBITDA',
         'annualOperatingIncome',
+        'annualEBIT',
+        'annualTotalExpenses',
+        'annualInterestExpense',
+        'annualPretaxIncome',
+        'annualTaxProvision',
         'annualNetIncome',
+        'annualDilutedEPS',
+        'annualBasicEPS',
     ].join(',');
 
     const period1 = Math.floor(Date.now() / 1000) - 5 * 365 * 24 * 3600;
@@ -154,7 +172,7 @@ async function fetchYahooTimeseries(symbolCandidates) {
             const json = await res.json();
             const items = json?.timeseries?.result || [];
             if (items.length > 0) return { ticker, items };
-        } catch (_) {}
+        } catch (_) { }
     }
     return null;
 }
@@ -163,34 +181,56 @@ function buildFinancialTable(seriesItems, isQuarterly) {
     const prefix = isQuarterly ? 'quarterly' : 'annual';
     const byDate = new Map();
 
-    const metricMap = {
-        [`${prefix}TotalRevenue`]: 'revenue',
-        [`${prefix}EBITDA`]: 'ebitda',
-        [`${prefix}OperatingIncome`]: 'ebit',
-        [`${prefix}NetIncome`]: 'netIncome',
-    };
+    // Ordered primary keys before fallback aliases so primary values take precedence when both exist
+    const metricEntries = [
+        [`${prefix}TotalRevenue`, 'revenue', false],
+        [`${prefix}OperatingRevenue`, 'revenue', true],
+        [`${prefix}EBITDA`, 'ebitda', false],
+        [`${prefix}NormalizedEBITDA`, 'ebitda', true],
+        [`${prefix}OperatingIncome`, 'ebit', false],
+        [`${prefix}EBIT`, 'ebit', true],
+        [`${prefix}TotalExpenses`, 'expenses', false],
+        [`${prefix}InterestExpense`, 'interest', false],
+        [`${prefix}PretaxIncome`, 'pbt', false],
+        [`${prefix}TaxProvision`, 'tax', false],
+        [`${prefix}NetIncome`, 'netIncome', false],
+        [`${prefix}DilutedEPS`, 'eps', false],
+        [`${prefix}BasicEPS`, 'eps', true],
+    ];
+    const metricLookup = new Map(metricEntries.map(([k, field, isFallback]) => [k, { field, isFallback }]));
 
     for (const item of seriesItems || []) {
         const typeKey = item?.meta?.type?.[0];
-        const field = metricMap[typeKey];
-        if (!field) continue;
+        const meta = metricLookup.get(typeKey);
+        if (!meta) continue;
 
         for (const point of item[typeKey] || []) {
             const d = point?.asOfDate;
             const v = point?.reportedValue?.raw;
             if (!d || v == null || isNaN(v)) continue;
             if (!byDate.has(d)) byDate.set(d, { date: d });
-            byDate.get(d)[field] = Number(v);
+            const bucket = byDate.get(d);
+            if (!meta.isFallback || bucket[meta.field] == null) {
+                bucket[meta.field] = Number(v);
+            }
         }
     }
 
     const sortedPeriods = Array.from(byDate.values())
-        .filter(p => p.revenue != null || p.netIncome != null)
+        .filter(p => p.revenue != null || p.netIncome != null || p.ebitda != null)
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(isQuarterly ? -6 : -5);
 
     if (sortedPeriods.length === 0) {
-        return { headers: [], rows: [], latestGrowthPct: null, latestEbitdaMarginPct: null };
+        return {
+            headers: [],
+            rows: [],
+            latestGrowthPct: null,
+            latestEbitdaMarginPct: null,
+            latestPatMarginPct: null,
+            latestPatGrowthPct: null,
+            summary: null,
+        };
     }
 
     const formatPeriodLabel = (dateStr) => {
@@ -203,35 +243,42 @@ function buildFinancialTable(seriesItems, isQuarterly) {
         return `${mLabel} '${y.slice(2)}`;
     };
 
-    const headers = ['Metric (₹ Cr)', ...sortedPeriods.map(p => formatPeriodLabel(p.date))];
-
-    const salesRow = ['Sales / Revenue', ...sortedPeriods.map(p => formatCrCell(p.revenue))];
-    const growthRow = [
-        isQuarterly ? 'Sales Growth (QoQ %)' : 'Sales Growth (YoY %)',
+    const calcPctChangeRow = (label, field) => [
+        label,
         ...sortedPeriods.map((p, idx) => {
-            if (idx === 0 || p.revenue == null || sortedPeriods[idx - 1].revenue == null || sortedPeriods[idx - 1].revenue === 0) {
-                return '—';
-            }
-            const g = ((p.revenue - sortedPeriods[idx - 1].revenue) / Math.abs(sortedPeriods[idx - 1].revenue)) * 100;
+            const prevVal = idx > 0 ? sortedPeriods[idx - 1][field] : null;
+            if (idx === 0 || p[field] == null || prevVal == null || prevVal === 0) return '—';
+            const g = ((p[field] - prevVal) / Math.abs(prevVal)) * 100;
             return `${g >= 0 ? '+' : ''}${g.toFixed(1)}%`;
         }),
     ];
-    const ebitdaRow = ['EBITDA', ...sortedPeriods.map(p => formatCrCell(p.ebitda))];
-    const ebitdaMarginRow = [
-        'EBITDA Margin %',
+
+    const calcMarginRow = (label, field) => [
+        label,
         ...sortedPeriods.map(p => {
-            if (p.ebitda == null || !p.revenue) return '—';
-            return `${((p.ebitda / p.revenue) * 100).toFixed(1)}%`;
+            if (p[field] == null || !p.revenue) return '—';
+            return `${((p[field] / p.revenue) * 100).toFixed(1)}%`;
         }),
     ];
+
+    const headers = ['Metric (₹ Cr)', ...sortedPeriods.map(p => formatPeriodLabel(p.date))];
+
+    const salesRow = ['Sales / Revenue', ...sortedPeriods.map(p => formatCrCell(p.revenue))];
+    const growthRow = calcPctChangeRow(isQuarterly ? 'Sales Growth (QoQ %)' : 'Sales Growth (YoY %)', 'revenue');
+    const expensesRow = ['Total Expenses', ...sortedPeriods.map(p => formatCrCell(p.expenses))];
+    const ebitdaRow = ['EBITDA', ...sortedPeriods.map(p => formatCrCell(p.ebitda))];
+    const ebitdaMarginRow = calcMarginRow('EBITDA Margin %', 'ebitda');
     const opRow = ['Operating Profit (EBIT)', ...sortedPeriods.map(p => formatCrCell(p.ebit))];
+    const opMarginRow = calcMarginRow('Operating Margin %', 'ebit');
+    const interestRow = ['Interest', ...sortedPeriods.map(p => formatCrCell(p.interest))];
+    const pbtRow = ['Profit Before Tax (PBT)', ...sortedPeriods.map(p => formatCrCell(p.pbt))];
+    const taxRow = ['Tax', ...sortedPeriods.map(p => formatCrCell(p.tax))];
     const patRow = ['Net Profit (PAT)', ...sortedPeriods.map(p => formatCrCell(p.netIncome))];
-    const patMarginRow = [
-        'Net Profit Margin %',
-        ...sortedPeriods.map(p => {
-            if (p.netIncome == null || !p.revenue) return '—';
-            return `${((p.netIncome / p.revenue) * 100).toFixed(1)}%`;
-        }),
+    const patMarginRow = calcMarginRow('PAT Margin %', 'netIncome');
+    const patGrowthRow = calcPctChangeRow(isQuarterly ? 'PAT Growth (QoQ %)' : 'PAT Growth (YoY %)', 'netIncome');
+    const epsRow = [
+        'EPS (₹)',
+        ...sortedPeriods.map(p => (p.eps != null ? `₹${Number(p.eps).toFixed(2)}` : '—')),
     ];
 
     const last = sortedPeriods[sortedPeriods.length - 1];
@@ -239,16 +286,49 @@ function buildFinancialTable(seriesItems, isQuarterly) {
     const latestGrowthPct = (last?.revenue != null && prev?.revenue)
         ? Number((((last.revenue - prev.revenue) / Math.abs(prev.revenue)) * 100).toFixed(2))
         : null;
+    const latestPatGrowthPct = (last?.netIncome != null && prev?.netIncome)
+        ? Number((((last.netIncome - prev.netIncome) / Math.abs(prev.netIncome)) * 100).toFixed(2))
+        : null;
     const latestEbitdaMarginPct = (last?.ebitda != null && last?.revenue)
         ? Number(((last.ebitda / last.revenue) * 100).toFixed(2))
+        : null;
+    const latestPatMarginPct = (last?.netIncome != null && last?.revenue)
+        ? Number(((last.netIncome / last.revenue) * 100).toFixed(2))
         : null;
 
     return {
         headers,
-        rows: [salesRow, growthRow, ebitdaRow, ebitdaMarginRow, opRow, patRow, patMarginRow],
+        rows: [
+            salesRow,
+            growthRow,
+            expensesRow,
+            ebitdaRow,
+            ebitdaMarginRow,
+            opRow,
+            opMarginRow,
+            interestRow,
+            pbtRow,
+            taxRow,
+            patRow,
+            patMarginRow,
+            patGrowthRow,
+            epsRow,
+        ],
         latestGrowthPct,
+        latestPatGrowthPct,
         latestEbitdaMarginPct,
+        latestPatMarginPct,
         latestEbitdaCr: last?.ebitda != null ? Number((last.ebitda / 1e7).toFixed(2)) : null,
+        summary: {
+            period: formatPeriodLabel(last.date),
+            salesCr: formatCrCell(last.revenue),
+            salesGrowthPct: latestGrowthPct,
+            ebitdaCr: formatCrCell(last.ebitda),
+            ebitdaMarginPct: latestEbitdaMarginPct,
+            patCr: formatCrCell(last.netIncome),
+            patMarginPct: latestPatMarginPct,
+            patGrowthPct: latestPatGrowthPct,
+        },
     };
 }
 

@@ -1,8 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Fixed Monthly Return Performance bar & equity hover popups so trade contributions never clip in year-wise or all-years view",
-    "Adjusted Charts Terminal right sidebar height so 8 stocks display cleanly at a time above Stock Info",
-    "Added Multi-MA Chart Indicators (EMA, SMA, WMA) with quick length chips and one-click Duplicate"
+    "Research Quarterly & Yearly P&L now shows full Sales, Sales Growth %, Expenses, EBITDA, EBITDA Margin %, EBIT, Operating Margin %, Interest, PBT, Tax, PAT, PAT Margin % & PAT Growth %",
+    "Added a Latest P&L Comparison summary strip and sticky tabular layout in Research for easy side-by-side comparison"
   ]
 }

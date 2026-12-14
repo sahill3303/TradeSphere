@@ -1007,9 +1007,29 @@ function StockAnalysis() {
                     {/* TAB 2: QUARTERLY & YEARLY FINANCIALS */}
                     {reportTab === 'financials' && (data.quarterly?.rows?.length > 0 || data.annual?.rows?.length > 0) && (() => {
                         const resultsData = resultsView === 'quarterly' ? data.quarterly : data.annual;
+                        const visibleRows = (resultsData?.rows || []).filter(row => row.slice(1).some(isAvailable));
+                        const headers = resultsData?.headers || [];
+                        const latestPeriodHeader = headers.length > 1 ? headers[headers.length - 1] : '';
+                        const findLatestRowVal = (matchStr) => {
+                            const found = visibleRows.find(r => String(r[0] || '').toLowerCase().includes(matchStr));
+                            return found && found.length > 1 ? found[found.length - 1] : null;
+                        };
+                        const s = resultsData?.summary || {
+                            period: latestPeriodHeader,
+                            salesCr: findLatestRowVal('sales / revenue'),
+                            salesGrowthPct: resultsData?.latestGrowthPct ?? null,
+                            ebitdaCr: findLatestRowVal('ebitda'),
+                            ebitdaMarginPct: resultsData?.latestEbitdaMarginPct ?? null,
+                            patCr: findLatestRowVal('net profit (pat)'),
+                            patMarginPct: resultsData?.latestPatMarginPct ?? null,
+                            patGrowthPct: resultsData?.latestPatGrowthPct ?? null,
+                        };
+                        const periodModeTag = resultsView === 'quarterly' ? 'QoQ' : 'YoY';
+                        const hasSnapshot = isAvailable(s?.salesCr) || isAvailable(s?.ebitdaCr) || isAvailable(s?.patCr);
+
                         return (
                             <SectionCard
-                                title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Calendar size={18} /> {resultsView === 'quarterly' ? 'Quarterly' : 'Yearly'} Performance (₹ Cr)</span>}
+                                title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Calendar size={18} /> {resultsView === 'quarterly' ? 'Quarterly' : 'Yearly'} P&amp;L Comparison (₹ Cr)</span>}
                                 action={
                                     <div style={{ display: 'flex', gap: '4px', background: 'var(--color-surface)', padding: '2px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)' }}>
                                         <button onClick={() => setResultsView('quarterly')} style={{ background: resultsView === 'quarterly' ? 'var(--color-surface-alt)' : 'transparent', color: resultsView === 'quarterly' ? 'var(--color-text)' : 'var(--color-text-dim)', border: 'none', padding: '4px 10px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}>Quarterly</button>
@@ -1017,37 +1037,153 @@ function StockAnalysis() {
                                     </div>
                                 }
                             >
+                                {hasSnapshot && (
+                                    <div style={{
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                                        gap: '0.65rem',
+                                        marginBottom: '1rem',
+                                    }}>
+                                        <div style={{ background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '0.65rem 0.85rem' }}>
+                                            <div style={{ fontSize: '0.66rem', color: 'var(--color-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.22rem' }}>
+                                                Sales {s?.period ? `(${s.period})` : ''}
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                                <span style={{ fontSize: '0.96rem', fontWeight: 800, color: 'var(--color-text)' }}>
+                                                    {isAvailable(s?.salesCr) ? `₹${s.salesCr} Cr` : '—'}
+                                                </span>
+                                                {s?.salesGrowthPct != null && (
+                                                    <span style={{
+                                                        fontSize: '0.7rem',
+                                                        fontWeight: 700,
+                                                        padding: '1px 6px',
+                                                        borderRadius: '999px',
+                                                        background: s.salesGrowthPct >= 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+                                                        color: s.salesGrowthPct >= 0 ? '#34d399' : '#f87171',
+                                                    }}>
+                                                        {s.salesGrowthPct >= 0 ? '+' : ''}{Number(s.salesGrowthPct).toFixed(1)}% {periodModeTag}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div style={{ background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '0.65rem 0.85rem' }}>
+                                            <div style={{ fontSize: '0.66rem', color: 'var(--color-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.22rem' }}>
+                                                EBITDA &amp; Margin
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                                <span style={{ fontSize: '0.96rem', fontWeight: 800, color: 'var(--color-text)' }}>
+                                                    {isAvailable(s?.ebitdaCr) ? `₹${s.ebitdaCr} Cr` : '—'}
+                                                </span>
+                                                {s?.ebitdaMarginPct != null && (
+                                                    <span style={{
+                                                        fontSize: '0.7rem',
+                                                        fontWeight: 700,
+                                                        padding: '1px 6px',
+                                                        borderRadius: '999px',
+                                                        background: 'rgba(56, 189, 248, 0.14)',
+                                                        color: '#38bdf8',
+                                                    }}>
+                                                        {Number(s.ebitdaMarginPct).toFixed(1)}% Margin
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div style={{ background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '0.65rem 0.85rem' }}>
+                                            <div style={{ fontSize: '0.66rem', color: 'var(--color-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.22rem' }}>
+                                                PAT &amp; Net Margin
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                                <span style={{ fontSize: '0.96rem', fontWeight: 800, color: 'var(--color-text)' }}>
+                                                    {isAvailable(s?.patCr) ? `₹${s.patCr} Cr` : '—'}
+                                                </span>
+                                                {s?.patMarginPct != null && (
+                                                    <span style={{
+                                                        fontSize: '0.7rem',
+                                                        fontWeight: 700,
+                                                        padding: '1px 6px',
+                                                        borderRadius: '999px',
+                                                        background: 'rgba(56, 189, 248, 0.14)',
+                                                        color: '#38bdf8',
+                                                    }}>
+                                                        {Number(s.patMarginPct).toFixed(1)}%
+                                                    </span>
+                                                )}
+                                                {s?.patGrowthPct != null && (
+                                                    <span style={{
+                                                        fontSize: '0.7rem',
+                                                        fontWeight: 700,
+                                                        padding: '1px 6px',
+                                                        borderRadius: '999px',
+                                                        background: s.patGrowthPct >= 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+                                                        color: s.patGrowthPct >= 0 ? '#34d399' : '#f87171',
+                                                    }}>
+                                                        {s.patGrowthPct >= 0 ? '+' : ''}{Number(s.patGrowthPct).toFixed(1)}% {periodModeTag}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
                                 <div className="table-container">
                                     <table className="data-table">
                                         <thead>
                                             <tr>
-                                                {resultsData?.headers?.map((h, i) => <th key={i}>{h}</th>)}
+                                                {headers.map((h, i) => (
+                                                    <th
+                                                        key={i}
+                                                        style={{
+                                                            textAlign: i === 0 ? 'left' : 'right',
+                                                            ...(i === 0 ? { position: 'sticky', left: 0, zIndex: 2, background: 'var(--color-surface)' } : {}),
+                                                            ...(i === headers.length - 1 && headers.length > 1 ? { color: 'var(--color-gold)' } : {}),
+                                                        }}
+                                                    >
+                                                        {h}
+                                                    </th>
+                                                ))}
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {resultsData?.rows?.filter(row => row.slice(1).some(isAvailable)).map((row, i) => {
+                                            {visibleRows.map((row, i) => {
                                                 const labelLower = String(row[0] || '').toLowerCase();
                                                 const isGrowthRow = labelLower.includes('growth');
                                                 const isMarginRow = labelLower.includes('margin');
-                                                const isKeyRow = labelLower.includes('ebitda') || labelLower.includes('sales') || labelLower.includes('net profit');
+                                                const isKeyRow = labelLower.includes('ebitda') || labelLower.includes('sales') || labelLower.includes('net profit') || labelLower.includes('operating profit');
+                                                const isSubRow = isGrowthRow || isMarginRow;
                                                 return (
-                                                    <tr key={i} style={isGrowthRow || isMarginRow ? { background: 'rgba(255,255,255,0.015)' } : undefined}>
+                                                    <tr key={i} style={isSubRow ? { background: 'rgba(255,255,255,0.018)' } : undefined}>
                                                         {row.map((cell, j) => {
-                                                            let cellColor = j === 0 ? 'var(--color-text)' : 'var(--color-text-dim)';
+                                                            let cellColor = j === 0
+                                                                ? (isSubRow ? 'var(--color-text-dim)' : 'var(--color-text)')
+                                                                : 'var(--color-text)';
                                                             if (j > 0 && isGrowthRow && cell !== '—') {
                                                                 cellColor = String(cell).startsWith('-') ? '#f87171' : '#4ade80';
                                                             } else if (j > 0 && isMarginRow && cell !== '—') {
                                                                 cellColor = '#38bdf8';
+                                                            } else if (j > 0 && !isKeyRow && !isSubRow) {
+                                                                cellColor = 'var(--color-text-dim)';
                                                             }
                                                             return (
                                                                 <td
                                                                     key={j}
                                                                     style={{
-                                                                        fontWeight: j === 0 ? (isKeyRow ? 700 : 600) : (isGrowthRow || isMarginRow ? 600 : 400),
+                                                                        textAlign: j === 0 ? 'left' : 'right',
+                                                                        fontVariantNumeric: j > 0 ? 'tabular-nums' : undefined,
+                                                                        fontWeight: j === 0 ? (isKeyRow && !isSubRow ? 700 : 600) : (isKeyRow || isSubRow ? 600 : 400),
+                                                                        fontSize: isSubRow ? '0.8rem' : undefined,
                                                                         color: cellColor,
+                                                                        ...(j === 0 ? {
+                                                                            position: 'sticky',
+                                                                            left: 0,
+                                                                            zIndex: 1,
+                                                                            background: 'var(--color-surface)',
+                                                                            paddingLeft: isSubRow ? '1.35rem' : undefined,
+                                                                        } : {}),
                                                                     }}
                                                                 >
-                                                                    {cell}
+                                                                    {j === 0 && isSubRow ? `↳ ${cell}` : cell}
                                                                 </td>
                                                             );
                                                         })}
