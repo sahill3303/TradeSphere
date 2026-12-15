@@ -5,9 +5,10 @@ import { fetchBatchPricesCached, startMarketAwarePolling, normalizeClientSymbol 
 import {
     PieChart, Shield, TrendingUp, TrendingDown, Plus, LayoutGrid, Table as TableIcon,
     Search, Calendar, ArrowUpRight, ArrowDownRight, MoreVertical, Eye,
-    Trash2, Tag, Check, RefreshCw, Layers, Award, Sparkles, AlertCircle, X, Pencil, ScrollText, Split, Loader2
+    Trash2, Tag, Check, RefreshCw, Layers, Award, Sparkles, AlertCircle, X, Pencil, ScrollText, Split, Loader2, Download
 } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
+import { downloadPortfolioWorkbook } from '../../utils/tradeReports';
 import { KpiSkeleton, CardSkeleton, TableSkeleton, ChartSkeleton } from '../../components/common/Skeleton';
 import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
@@ -1026,6 +1027,21 @@ export default function PortfolioList() {
                 </div>
 
                 <div className="portfolio-header__actions">
+                    {investmentTrades.length > 0 && (
+                        <button
+                            type="button"
+                            className="btn-portfolio-report"
+                            onClick={() => downloadPortfolioWorkbook({
+                                holdings: investmentTrades,
+                                prices,
+                                priceDetails,
+                            })}
+                            title="Download complete multi-sheet Excel report (Current Holdings, Exited Stocks & Summary)"
+                        >
+                            <Download size={15} />
+                            <span>Download Report</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         className="btn-open-position"

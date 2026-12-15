@@ -9,8 +9,9 @@ import {
     Coins, Rocket, Landmark, TrendingUp, TrendingDown, Zap, Target, 
     Shield, Scale, ScrollText, Globe, Plus, X, Trash2, Edit3, 
     History, CheckCircle2, ChevronRight, Sliders, ArrowUpRight, ArrowDownRight, Layers,
-    LayoutGrid, Table as TableIcon, LogOut, Loader2
+    LayoutGrid, Table as TableIcon, LogOut, Loader2, Download
 } from 'lucide-react';
+import { downloadPaperWorkbook } from '../../utils/tradeReports';
 import './PaperTrade.css';
 
 const STRATEGY_OPTIONS = [
@@ -469,6 +470,16 @@ export default function PaperTrade() {
                     </p>
                 </div>
                 <div className="paper-mobile-header__actions">
+                    {trades.length > 0 && (
+                        <button
+                            type="button"
+                            className="btn-paper-action btn-download-report"
+                            onClick={() => downloadPaperWorkbook({ trades, prices, summary })}
+                            title="Download complete Paper Trading & Portfolio Excel report (.xlsx)"
+                        >
+                            <Download size={15} /> <span>Report</span>
+                        </button>
+                    )}
                     <button
                         className="btn-paper-action btn-add-funds"
                         onClick={() => {

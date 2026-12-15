@@ -5,11 +5,12 @@ import {
     Shield, ScrollText, Globe, Rocket, Plus, RefreshCw, X,
     LayoutGrid, Table as TableIcon, Layers, Pencil, Check,
     MoreVertical, Tag, CheckSquare, PieChart, Split, Sparkles,
-    History, Edit3, Loader2, FileSpreadsheet
+    History, Edit3, Loader2, FileSpreadsheet, Download
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
 import { fetchBatchPricesCached, startMarketAwarePolling } from '../../utils/priceClient';
+import { downloadTradesWorkbook } from '../../utils/tradeReports';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { Skeleton, KpiSkeleton, CardSkeleton, TableSkeleton, LoadingBanner } from '../../components/common/Skeleton';
@@ -1281,7 +1282,22 @@ export default function TradesList() {
                         Track active intraday, swing & MTF setups, manage lists, and record exit execution.
                     </p>
                 </div>
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', flexShrink: 0 }}>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', flexShrink: 0, alignItems: 'center' }}>
+                    {scopedBaseTrades.length > 0 && (
+                        <button
+                            type="button"
+                            className="btn-paper-action btn-download-report"
+                            onClick={() => downloadTradesWorkbook({
+                                trades: scopedBaseTrades,
+                                deletedTrades: deleted,
+                                prices,
+                                scopeLabel: activeListData ? activeListData.name : 'All Accounts',
+                            })}
+                            title="Download complete multi-sheet Excel report (Active Trades, Closed Trades & Summary)"
+                        >
+                            <Download size={15} /> <span>Download Report</span>
+                        </button>
+                    )}
                     <button
                         className="btn-paper-action btn-new-trade"
                         onClick={handleOpenTradeAction}

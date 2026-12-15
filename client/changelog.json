@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Fixed Weekly (1W) and Monthly (1M) candles so current-week and current-month OHLC, Volume, and EMA/SMA readings match TradingView",
-    "Research Quarterly & Yearly P&L now shows full Sales, Sales Growth %, Expenses, EBITDA, EBITDA Margin %, EBIT, PAT & PAT Margin %"
+    "Added one-click Download Report (.xlsx) in Trades, Investment Portfolio, and Paper Trading with separate Excel sheets for Active Trades, Closed Trades, Current Holdings, Exited Stocks, Paper Portfolio & Summary",
+    "Fixed Weekly (1W) and Monthly (1M) candles so current-week and current-month OHLC, Volume, and EMA/SMA readings match TradingView"
   ]
 }

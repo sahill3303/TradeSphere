@@ -99,6 +99,31 @@
     transform: translateY(-1px);
 }
 
+.btn-download-report {
+    background: var(--color-surface-alt, rgba(255, 255, 255, 0.05));
+    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
+    color: var(--color-text, #f8fafc);
+}
+
+.btn-download-report:hover {
+    background: var(--color-gold-soft, rgba(212, 175, 55, 0.12));
+    border-color: var(--color-gold);
+    color: var(--color-gold);
+    transform: translateY(-1px);
+}
+
+[data-theme='light'] .btn-download-report {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #0f172a;
+}
+
+[data-theme='light'] .btn-download-report:hover {
+    background: #fef3c7;
+    border-color: #d97706;
+    color: #92400e;
+}
+
 [data-theme='light'] .btn-add-funds,
 [data-theme='light'] .btn-new-trade {
     background: linear-gradient(135deg, #d4af37 0%, #b8972e 100%) !important;
