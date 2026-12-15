@@ -662,6 +662,118 @@ function normalizeChartTimeframe(raw) {
     return '1D';
 }
 
+function toIstDateKey(t) {
+    return typeof t === 'number'
+        ? new Date((t + 19800) * 1000).toISOString().slice(0, 10)
+        : String(t);
+}
+
+function toIstWeekStartKey(isoDate) {
+    const dt = new Date(`${isoDate}T00:00:00Z`);
+    if (isNaN(dt.getTime())) return isoDate;
+    const day = dt.getUTCDay();
+    const diff = day === 0 ? -6 : 1 - day;
+    dt.setUTCDate(dt.getUTCDate() + diff);
+    return dt.toISOString().slice(0, 10);
+}
+
+function toIstMonthKey(isoDate) {
+    return /^\d{4}-\d{2}-\d{2}/.test(isoDate) ? `${isoDate.slice(0, 7)}-01` : isoDate;
+}
+
+function getBucketTimeKey(rawDateStr, rangeKey) {
+    if (rangeKey === '1W') return toIstWeekStartKey(rawDateStr);
+    if (rangeKey === '1M') return toIstMonthKey(rawDateStr);
+    return rawDateStr;
+}
+
+function parseDailyBarsFromYahooResult(result) {
+    if (!result) return [];
+    const meta = result.meta || {};
+    const timestamps = result.timestamp || [];
+    const quote = result.indicators?.quote?.[0] || {};
+    const { open = [], high = [], low = [], close = [], volume = [] } = quote;
+    const regDateKey = meta.regularMarketTime ? toIstDateKey(Number(meta.regularMarketTime)) : null;
+
+    const byDate = new Map();
+    for (let i = 0; i < timestamps.length; i++) {
+        const ts = timestamps[i];
+        if (ts == null) continue;
+        const dateKey = toIstDateKey(Number(ts));
+        const isLastBar = i === timestamps.length - 1;
+        const isLiveBar = isLastBar && meta.regularMarketPrice != null && !isNaN(meta.regularMarketPrice)
+            && (!regDateKey || dateKey === regDateKey);
+
+        let c = close[i];
+        if ((c == null || isNaN(c)) && isLiveBar) c = Number(meta.regularMarketPrice);
+        if (c == null || isNaN(c)) continue;
+
+        let o = open[i] != null && !isNaN(open[i]) ? open[i] : (isLiveBar && meta.regularMarketOpen != null ? meta.regularMarketOpen : c);
+        let h = high[i] != null && !isNaN(high[i]) ? high[i] : Math.max(o, c);
+        let l = low[i] != null && !isNaN(low[i]) ? low[i] : Math.min(o, c);
+        let v = volume[i] != null && !isNaN(volume[i]) ? volume[i] : 0;
+
+        if (isLiveBar) {
+            if (meta.regularMarketDayHigh != null && !isNaN(meta.regularMarketDayHigh)) {
+                h = Math.max(h, meta.regularMarketDayHigh, o, c);
+            }
+            if (meta.regularMarketDayLow != null && !isNaN(meta.regularMarketDayLow)) {
+                l = Math.min(l, meta.regularMarketDayLow, o, c);
+            }
+            if (!v && meta.regularMarketVolume != null && !isNaN(meta.regularMarketVolume)) {
+                v = meta.regularMarketVolume;
+            }
+        }
+
+        byDate.set(dateKey, {
+            time: dateKey,
+            open: Number(o),
+            high: Number(h),
+            low: Number(l),
+            close: Number(c),
+            volume: Math.round(v),
+        });
+    }
+
+    if (regDateKey && !byDate.has(regDateKey) && meta.regularMarketPrice != null && !isNaN(meta.regularMarketPrice)) {
+        const liveC = Number(meta.regularMarketPrice);
+        const liveO = Number(meta.regularMarketOpen ?? liveC);
+        const liveH = Math.max(liveO, liveC, Number(meta.regularMarketDayHigh ?? liveC));
+        const liveL = Math.min(liveO, liveC, Number(meta.regularMarketDayLow ?? liveC));
+        byDate.set(regDateKey, {
+            time: regDateKey,
+            open: liveO,
+            high: liveH,
+            low: liveL,
+            close: liveC,
+            volume: Math.round(meta.regularMarketVolume || 0),
+        });
+    }
+
+    return Array.from(byDate.values()).sort((a, b) => a.time.localeCompare(b.time));
+}
+
+function buildBucketCandleFromDaily(dailyBars, targetBucketKey, rangeKey) {
+    const matching = dailyBars.filter(b => getBucketTimeKey(b.time, rangeKey) === targetBucketKey);
+    if (!matching.length) return null;
+    let high = -Infinity;
+    let low = Infinity;
+    let vol = 0;
+    for (const b of matching) {
+        if (b.high > high) high = b.high;
+        if (b.low < low) low = b.low;
+        vol += Number(b.volume || 0);
+    }
+    return {
+        time: targetBucketKey,
+        open: Number(matching[0].open.toFixed(2)),
+        high: Number(high.toFixed(2)),
+        low: Number(low.toFixed(2)),
+        close: Number(matching[matching.length - 1].close.toFixed(2)),
+        volume: Math.round(vol),
+    };
+}
+
 /**
  * Fetches OHLCV historical chart candles for a stock from Yahoo Finance JSON Chart API.
  */
@@ -672,7 +784,9 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
     const rangeKey = normalizeChartTimeframe(rawRange);
     const cfg = CHART_RANGE_CONFIG[rangeKey];
     const cacheKey = `${cleanSym}_${rangeKey}`;
-    const ttl = cfg.intraday && isIndianMarketActiveIST() ? 60 * 1000 : 15 * 60 * 1000;
+    const ttl = isIndianMarketActiveIST()
+        ? (cfg.intraday ? 60 * 1000 : 2 * 60 * 1000)
+        : 15 * 60 * 1000;
 
     const cached = chartCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < ttl) {
@@ -685,14 +799,24 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
         ? fetchScreenerAdjustedSeries(cleanSym).catch(() => [])
         : Promise.resolve([]);
 
+    const yahooHeaders = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'application/json',
+    };
+
     for (const ticker of tickersToTry) {
         try {
             const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${cfg.yahooRange}&interval=${cfg.interval}&events=div,split`;
+            // For 1W / 1M, also fetch recent daily bars in parallel so the active week/month candle merges all intra-period sessions accurately
+            const dailyPatchPromise = (rangeKey === '1W' || rangeKey === '1M')
+                ? fetch(
+                    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=2mo&interval=1d&events=div,split`,
+                    { headers: yahooHeaders, signal: AbortSignal.timeout(5500) }
+                ).then(r => (r.ok ? r.json() : null)).catch(() => null)
+                : Promise.resolve(null);
+
             const res = await fetch(url, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                    'Accept': 'application/json',
-                },
+                headers: yahooHeaders,
                 signal: AbortSignal.timeout(6500),
             });
             if (!res.ok) continue;
@@ -706,33 +830,28 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
             const quote = result.indicators?.quote?.[0] || {};
             const { open = [], high = [], low = [], close = [], volume = [] } = quote;
 
-            const seenTimes = new Set();
-            let candles = [];
-            const toIstDateKey = (t) => (typeof t === 'number'
-                ? new Date((t + 19800) * 1000).toISOString().slice(0, 10)
-                : String(t));
+            const bucketMap = new Map();
             const regDateKey = !cfg.intraday && meta.regularMarketTime
                 ? toIstDateKey(Number(meta.regularMarketTime))
                 : null;
+            const liveBucketKey = regDateKey ? getBucketTimeKey(regDateKey, rangeKey) : null;
 
             for (let i = 0; i < timestamps.length; i++) {
                 const ts = timestamps[i];
+                if (ts == null) continue;
                 const isLastBar = !cfg.intraday && i === timestamps.length - 1;
-                let timeKey;
-                if (cfg.intraday) {
-                    timeKey = Number(ts);
-                } else {
-                    timeKey = toIstDateKey(Number(ts));
-                }
+                const timeKey = cfg.intraday
+                    ? Number(ts)
+                    : getBucketTimeKey(toIstDateKey(Number(ts)), rangeKey);
 
                 // Yahoo often returns close[last] = null on the latest trading day while providing live OHLCV in meta
                 const isLiveMarketBar = isLastBar && meta.regularMarketPrice != null && !isNaN(meta.regularMarketPrice)
-                    && (!regDateKey || timeKey === regDateKey);
+                    && (!liveBucketKey || timeKey === liveBucketKey);
                 let c = close[i];
                 if ((c == null || isNaN(c)) && isLiveMarketBar) {
                     c = Number(meta.regularMarketPrice);
                 }
-                if (ts == null || c == null || isNaN(c)) continue;
+                if (c == null || isNaN(c)) continue;
 
                 let o = open[i] != null && !isNaN(open[i]) ? open[i] : (isLiveMarketBar && meta.regularMarketOpen != null ? meta.regularMarketOpen : c);
                 let h = high[i] != null && !isNaN(high[i]) ? high[i] : Math.max(o, c);
@@ -751,10 +870,19 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
                     }
                 }
 
-                if (seenTimes.has(timeKey)) continue;
-                seenTimes.add(timeKey);
+                if (bucketMap.has(timeKey)) {
+                    // Merge intra-week / intra-month entries (e.g. Yahoo's extra trailing daily bar) into the single period bar
+                    if (!cfg.intraday && (rangeKey === '1W' || rangeKey === '1M')) {
+                        const existing = bucketMap.get(timeKey);
+                        existing.high = Number(Math.max(existing.high, h).toFixed(2));
+                        existing.low = Number(Math.min(existing.low, l).toFixed(2));
+                        existing.close = Number(c.toFixed(2));
+                        existing.volume += Math.round(v);
+                    }
+                    continue;
+                }
 
-                candles.push({
+                bucketMap.set(timeKey, {
                     time: timeKey,
                     open: Number(o.toFixed(2)),
                     high: Number(h.toFixed(2)),
@@ -764,7 +892,30 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
                 });
             }
 
+            let candles = Array.from(bucketMap.values());
             if (candles.length === 0) continue;
+
+            // Rebuild the ongoing week/month candle directly from daily bars so mid-week/mid-month volume & OHLC stay 100% accurate
+            if (rangeKey === '1W' || rangeKey === '1M') {
+                const dailyJson = await dailyPatchPromise;
+                const dailyResult = dailyJson?.chart?.result?.[0];
+                const dailyBars = parseDailyBarsFromYahooResult(dailyResult);
+                if (dailyBars.length > 0) {
+                    const activeBucketKey = getBucketTimeKey(
+                        regDateKey || dailyBars[dailyBars.length - 1].time,
+                        rangeKey
+                    );
+                    const rebuiltActiveBar = buildBucketCandleFromDaily(dailyBars, activeBucketKey, rangeKey);
+                    if (rebuiltActiveBar) {
+                        const existingIdx = candles.findIndex(c => c.time === activeBucketKey);
+                        if (existingIdx >= 0) {
+                            candles[existingIdx] = rebuiltActiveBar;
+                        } else if (activeBucketKey > candles[candles.length - 1].time) {
+                            candles.push(rebuiltActiveBar);
+                        }
+                    }
+                }
+            }
 
             // If Yahoo's daily history omits today's bar altogether while meta has today's session data, append it
             if (!cfg.intraday && rangeKey === '1D' && regDateKey && meta.regularMarketPrice != null && !isNaN(meta.regularMarketPrice)) {

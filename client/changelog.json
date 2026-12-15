@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Research Quarterly & Yearly P&L now shows full Sales, Sales Growth %, Expenses, EBITDA, EBITDA Margin %, EBIT, Operating Margin %, Interest, PBT, Tax, PAT, PAT Margin % & PAT Growth %",
-    "Added a Latest P&L Comparison summary strip and sticky tabular layout in Research for easy side-by-side comparison"
+    "Fixed Weekly (1W) and Monthly (1M) candles so current-week and current-month OHLC, Volume, and EMA/SMA readings match TradingView",
+    "Research Quarterly & Yearly P&L now shows full Sales, Sales Growth %, Expenses, EBITDA, EBITDA Margin %, EBIT, PAT & PAT Margin %"
   ]
 }
