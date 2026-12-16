@@ -43,6 +43,7 @@ import Settings from './pages/settings/Settings';
 import Profile from './pages/profile/Profile';
 import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard';
 import Intelligence from './pages/intelligence/Intelligence';
+import MarketOverview from './pages/market/MarketOverview';
 
 function RootRoute() {
   const { token, loading } = useAuth();
@@ -120,6 +121,7 @@ export default function App() {
                     <Route path="/analysis" element={<Layout><Analysis /></Layout>} />
                     <Route path="/watchlist" element={<Layout><Watchlist /></Layout>} />
                     <Route path="/charts" element={<Layout><ChartsTerminal /></Layout>} />
+                    <Route path="/market-overview" element={<Layout><MarketOverview /></Layout>} />
                     <Route path="/intelligence" element={<Layout><Intelligence /></Layout>} />
                     <Route path="/settings" element={<Layout><Settings /></Layout>} />
                     <Route path="/profile" element={<Layout><Profile /></Layout>} />

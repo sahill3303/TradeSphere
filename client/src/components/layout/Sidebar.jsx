@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
-    TrendingUp, Briefcase, FileText, Shield, Settings, Zap, X, CandlestickChart,
+    TrendingUp, Briefcase, FileText, Shield, Settings, Zap, X, CandlestickChart, Globe,
     PieChart, ScrollText, Microscope, LayoutDashboard, Users, Sparkles, ArrowRight, ExternalLink, Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -35,6 +35,14 @@ const navGroups = [
                 key: 'charts',
                 summary: 'Full TradingView-style charting terminal with drawing tools, indicators & a quick right panel to browse stocks from your Watchlist, Research, Trades, Portfolio & Paper Portfolio.',
                 howToUse: 'Pick any stock category from the right sidebar (Watchlist, Research, Trades, Portfolio, Paper) and tap a stock to inspect its chart.'
+            },
+            {
+                to: '/market-overview',
+                label: 'Market Overview',
+                icon: <Globe size={18} />,
+                key: 'marketOverview',
+                summary: 'Live snapshot of Indian & Global indices (NIFTY, SENSEX, XAU/USD, Brent, NASDAQ), Large/Mid/Small Cap movers, 52W highs & lows, volume shockers & stock screener.',
+                howToUse: 'Loads only when opened and keeps your snapshot until you click Reload.'
             },
             {
                 to: '/intelligence',

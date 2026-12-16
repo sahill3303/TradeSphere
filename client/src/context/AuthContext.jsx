@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import api from '../api/axios';
 import { clearLegacyRecentResearch } from '../utils/recentResearch';
 import { clearDashboardCache } from '../utils/dashboardCache';
+import { clearMarketOverviewCache } from '../utils/marketOverviewCache';
 
 const AuthContext = createContext(null);
 
@@ -214,6 +215,7 @@ export function AuthProvider({ children }) {
         localStorage.removeItem(AVATAR_CACHE_KEY);
         clearLegacyRecentResearch();
         clearDashboardCache();
+        clearMarketOverviewCache();
         localStorage.removeItem('sidebarFeatures');
         localStorage.removeItem('accentColor');
         localStorage.removeItem('theme');
