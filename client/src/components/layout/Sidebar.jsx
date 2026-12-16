@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
-    TrendingUp, Briefcase, FileText, Shield, Settings, Zap, X, CandlestickChart, Globe,
+    TrendingUp, Briefcase, FileText, Shield, Settings, Zap, X, CandlestickChart, Globe, SlidersHorizontal,
     PieChart, ScrollText, Microscope, LayoutDashboard, Users, Sparkles, ArrowRight, ExternalLink, Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -86,6 +86,14 @@ const navGroups = [
     {
         title: 'RESEARCH',
         items: [
+            {
+                to: '/screener',
+                label: 'Screener',
+                icon: <SlidersHorizontal size={18} />,
+                key: 'screener',
+                summary: 'Full multi-criteria NSE stock screener — filter 750+ stocks by Sector, Market Cap, P/E, P/B, Dividend Yield, 50/200 DMA trends, 52W highs/lows & Volume spikes.',
+                howToUse: 'Pick a ready-made scan (like Golden Cross or Breakout) or build & save your own custom filter rules.'
+            },
             {
                 to: '/analysis',
                 label: 'Research',

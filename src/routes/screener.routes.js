@@ -1,12 +1,16 @@
 import express from 'express';
 import { analyzeStock } from '../controllers/screener.controller.js';
 import { getMarketOverview } from '../controllers/marketOverview.controller.js';
+import { getScreenerStocks } from '../controllers/stockScreener.controller.js';
 import { fetchBatchPrices, fetchStockChart, isIndianMarketActiveIST } from '../services/screenerPrice.service.js';
 
 const router = express.Router();
 
 // GET /api/screener/market-overview?force=1
 router.get('/market-overview', getMarketOverview);
+
+// GET /api/screener/stocks?force=1
+router.get('/stocks', getScreenerStocks);
 
 // GET /api/screener/prices?symbols=RELIANCE,TCS
 router.get('/prices', async (req, res) => {
