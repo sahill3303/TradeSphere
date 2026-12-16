@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     SlidersHorizontal, RefreshCw, Search, CandlestickChart, Microscope,
-    Rocket, Download, Clock, X, RotateCcw, BookmarkPlus, Trash2, Sparkles
+    Rocket, Download, Clock, X, RotateCcw, BookmarkPlus, Sparkles
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
@@ -18,11 +18,23 @@ import './StockScreener.css';
 
 const DEFAULT_FILTERS = {
     search: '',
-    capTier: 'all', // 'all' | 'Large' | 'Mid' | 'Small'
+    capTier: 'all',
     sector: 'all',
-    dmaRule: 'all', // 'all' | 'above_50' | 'above_200' | 'above_both' | 'golden_cross' | 'below_200'
-    range52w: 'all', // 'all' | 'near_52h_5' | 'near_52h_10' | 'near_52l_10' | 'near_52l_20'
-    volRule: 'all', // 'all' | 'spike_1_5' | 'spike_2' | 'spike_3' | 'high_1m'
+    dmaRule: 'all',
+    range52w: 'all',
+    volRule: 'all',
+    growthRule: 'all', // 'all' | 'ebitda_gt_pat_yoy' | 'ebitda_gt_pat_qoq' | 'pat_gt_sales_yoy' | 'all_positive_growth' | 'high_growth_15'
+    rsiRule: 'all',    // 'all' | 'oversold' | 'bullish' | 'overbought'
+    minYoySales: '',
+    maxYoySales: '',
+    minQoqSales: '',
+    maxQoqSales: '',
+    minEbitdaGrowth: '',
+    minPatGrowth: '',
+    minRoe: '',
+    minEbitdaMargin: '',
+    minPatMargin: '',
+    maxDebtEq: '',
     minPrice: '',
     maxPrice: '',
     minChg: '',
@@ -33,7 +45,6 @@ const DEFAULT_FILTERS = {
     maxPE: '',
     maxPB: '',
     minDivYield: '',
-    min1Y: '',
 };
 
 const BUILTIN_PRESETS = [
@@ -44,16 +55,34 @@ const BUILTIN_PRESETS = [
         sort: { field: 'marketCapCr', dir: 'desc' },
     },
     {
+        id: 'ebitda_gt_pat',
+        label: 'EBITDA Gr > Profit Gr',
+        filters: { ...DEFAULT_FILTERS, growthRule: 'ebitda_gt_pat_yoy', minEbitdaGrowth: '10' },
+        sort: { field: 'ebitdaYoyGrowth', dir: 'desc' },
+    },
+    {
+        id: 'sales_yoy_qoq',
+        label: 'YoY & QoQ Sales ≥ 10%',
+        filters: { ...DEFAULT_FILTERS, minYoySales: '10', minQoqSales: '10' },
+        sort: { field: 'yoySalesGrowth', dir: 'desc' },
+    },
+    {
+        id: 'pat_gt_sales',
+        label: 'PAT Gr > Sales Gr',
+        filters: { ...DEFAULT_FILTERS, growthRule: 'pat_gt_sales_yoy', minYoySales: '5', minPatGrowth: '15' },
+        sort: { field: 'patYoyGrowth', dir: 'desc' },
+    },
+    {
+        id: 'quality_compounders',
+        label: 'Quality Compounders (ROE ≥ 15%)',
+        filters: { ...DEFAULT_FILTERS, growthRule: 'all_positive_growth', minRoe: '15', maxDebtEq: '0.6' },
+        sort: { field: 'roePct', dir: 'desc' },
+    },
+    {
         id: 'golden_cross',
         label: 'Golden Cross (50 > 200 DMA)',
         filters: { ...DEFAULT_FILTERS, dmaRule: 'golden_cross' },
         sort: { field: 'percentChange', dir: 'desc' },
-    },
-    {
-        id: 'trend_leaders',
-        label: 'Trend Leaders (> 50 & 200 DMA)',
-        filters: { ...DEFAULT_FILTERS, dmaRule: 'above_both', minChg: '0', min1Y: '15' },
-        sort: { field: 'yearChangePct', dir: 'desc' },
     },
     {
         id: 'breakout_52h',
@@ -72,12 +101,6 @@ const BUILTIN_PRESETS = [
         label: 'Value (Low P/E & P/B)',
         filters: { ...DEFAULT_FILTERS, minPE: '1', maxPE: '20', maxPB: '3.5' },
         sort: { field: 'trailingPE', dir: 'asc' },
-    },
-    {
-        id: 'div_yield',
-        label: 'Dividend Compounders',
-        filters: { ...DEFAULT_FILTERS, minDivYield: '1.5', minPE: '1' },
-        sort: { field: 'dividendYieldPct', dir: 'desc' },
     },
     {
         id: 'near_52l',
@@ -104,6 +127,12 @@ function readSavedScreens(userKey) {
 function fmtPrice(val) {
     if (val == null || isNaN(Number(val))) return '—';
     return `₹${Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtPctBadge(val) {
+    if (val == null || isNaN(Number(val))) return '—';
+    const num = Number(val);
+    return `${num >= 0 ? '+' : ''}${num.toFixed(1)}%`;
 }
 
 function fmtVolume(v) {
@@ -160,7 +189,6 @@ export default function StockScreener() {
     const [showAdvanced, setShowAdvanced] = useState(true);
     const [visibleLimit, setVisibleLimit] = useState(60);
 
-    // Custom saved user screener presets
     const [savedScreens, setSavedScreens] = useState(() => readSavedScreens(userKey));
     const [savingPrompt, setSavingPrompt] = useState(false);
     const [newScreenName, setNewScreenName] = useState('');
@@ -254,55 +282,93 @@ export default function StockScreener() {
 
     const filteredStocks = useMemo(() => {
         const q = filters.search.trim().toLowerCase();
-        const minP = filters.minPrice !== '' ? Number(filters.minPrice) : null;
-        const maxP = filters.maxPrice !== '' ? Number(filters.maxPrice) : null;
-        const minC = filters.minChg !== '' ? Number(filters.minChg) : null;
-        const maxC = filters.maxChg !== '' ? Number(filters.maxChg) : null;
-        const minM = filters.minMcap !== '' ? Number(filters.minMcap) : null;
-        const maxM = filters.maxMcap !== '' ? Number(filters.maxMcap) : null;
-        const minPe = filters.minPE !== '' ? Number(filters.minPE) : null;
-        const maxPe = filters.maxPE !== '' ? Number(filters.maxPE) : null;
-        const maxPb = filters.maxPB !== '' ? Number(filters.maxPB) : null;
-        const minDiv = filters.minDivYield !== '' ? Number(filters.minDivYield) : null;
-        const min1Y = filters.min1Y !== '' ? Number(filters.min1Y) : null;
+        const optNum = (v) => (v !== '' && v != null && !isNaN(Number(v)) ? Number(v) : null);
+
+        const minYoyS = optNum(filters.minYoySales);
+        const maxYoyS = optNum(filters.maxYoySales);
+        const minQoqS = optNum(filters.minQoqSales);
+        const maxQoqS = optNum(filters.maxQoqSales);
+        const minEbitdaG = optNum(filters.minEbitdaGrowth);
+        const minPatG = optNum(filters.minPatGrowth);
+        const minRoe = optNum(filters.minRoe);
+        const minEbitdaM = optNum(filters.minEbitdaMargin);
+        const minPatM = optNum(filters.minPatMargin);
+        const maxDe = optNum(filters.maxDebtEq);
+
+        const minP = optNum(filters.minPrice);
+        const maxP = optNum(filters.maxPrice);
+        const minC = optNum(filters.minChg);
+        const maxC = optNum(filters.maxChg);
+        const minM = optNum(filters.minMcap);
+        const maxM = optNum(filters.maxMcap);
+        const minPe = optNum(filters.minPE);
+        const maxPe = optNum(filters.maxPE);
+        const maxPb = optNum(filters.maxPB);
+        const minDiv = optNum(filters.minDivYield);
 
         const matching = allStocks.filter(s => {
             if (q && !s.symbol.toLowerCase().includes(q) && !String(s.name || '').toLowerCase().includes(q)) return false;
             if (filters.capTier !== 'all' && s.capTier !== filters.capTier) return false;
             if (filters.sector !== 'all' && s.sector !== filters.sector) return false;
 
-            // Moving Average checks
+            // Comparative Fundamental & Growth Rules
+            if (filters.growthRule === 'ebitda_gt_pat_yoy') {
+                if (s.ebitdaYoyGrowth == null || s.patYoyGrowth == null || s.ebitdaYoyGrowth <= s.patYoyGrowth) return false;
+            } else if (filters.growthRule === 'ebitda_gt_pat_qoq') {
+                if (s.ebitdaQoqGrowth == null || s.patQoqGrowth == null || s.ebitdaQoqGrowth <= s.patQoqGrowth) return false;
+            } else if (filters.growthRule === 'pat_gt_sales_yoy') {
+                if (s.patYoyGrowth == null || s.yoySalesGrowth == null || s.patYoyGrowth <= s.yoySalesGrowth) return false;
+            } else if (filters.growthRule === 'all_positive_growth') {
+                if (!(s.yoySalesGrowth > 0 && s.qoqSalesGrowth > 0 && s.patYoyGrowth > 0)) return false;
+            } else if (filters.growthRule === 'high_growth_15') {
+                if (!(s.yoySalesGrowth >= 15 && s.patYoyGrowth >= 15)) return false;
+            }
+
+            // Explicit Growth & Profitability Thresholds
+            if (minYoyS != null && (s.yoySalesGrowth == null || s.yoySalesGrowth < minYoyS)) return false;
+            if (maxYoyS != null && (s.yoySalesGrowth == null || s.yoySalesGrowth > maxYoyS)) return false;
+            if (minQoqS != null && (s.qoqSalesGrowth == null || s.qoqSalesGrowth < minQoqS)) return false;
+            if (maxQoqS != null && (s.qoqSalesGrowth == null || s.qoqSalesGrowth > maxQoqS)) return false;
+            if (minEbitdaG != null && (s.ebitdaYoyGrowth == null || s.ebitdaYoyGrowth < minEbitdaG)) return false;
+            if (minPatG != null && (s.patYoyGrowth == null || s.patYoyGrowth < minPatG)) return false;
+            if (minRoe != null && (s.roePct == null || s.roePct < minRoe)) return false;
+            if (minEbitdaM != null && (s.ebitdaMarginPct == null || s.ebitdaMarginPct < minEbitdaM)) return false;
+            if (minPatM != null && (s.patMarginPct == null || s.patMarginPct < minPatM)) return false;
+            if (maxDe != null && (s.debtToEquity == null || s.debtToEquity > maxDe)) return false;
+
+            // Technicals (Moving Averages, RSI, 52W, Volume)
             if (filters.dmaRule === 'above_50' && !(s.ma50 && s.price > s.ma50)) return false;
             if (filters.dmaRule === 'above_200' && !(s.ma200 && s.price > s.ma200)) return false;
             if (filters.dmaRule === 'above_both' && !(s.ma50 && s.ma200 && s.price > s.ma50 && s.price > s.ma200)) return false;
             if (filters.dmaRule === 'golden_cross' && !(s.ma50 && s.ma200 && s.ma50 > s.ma200 && s.price > s.ma50)) return false;
             if (filters.dmaRule === 'below_200' && !(s.ma200 && s.price < s.ma200)) return false;
 
-            // 52-Week position checks
+            if (filters.rsiRule === 'oversold' && !(s.rsi14 != null && s.rsi14 <= 35)) return false;
+            if (filters.rsiRule === 'bullish' && !(s.rsi14 != null && s.rsi14 >= 50 && s.rsi14 <= 70)) return false;
+            if (filters.rsiRule === 'overbought' && !(s.rsi14 != null && s.rsi14 >= 70)) return false;
+
             if (filters.range52w === 'near_52h_5' && !(s.pctFrom52High != null && s.pctFrom52High >= -5)) return false;
             if (filters.range52w === 'near_52h_10' && !(s.pctFrom52High != null && s.pctFrom52High >= -10)) return false;
             if (filters.range52w === 'near_52l_10' && !(s.pctFrom52Low != null && s.pctFrom52Low <= 10)) return false;
             if (filters.range52w === 'near_52l_15' && !(s.pctFrom52Low != null && s.pctFrom52Low <= 15)) return false;
             if (filters.range52w === 'near_52l_20' && !(s.pctFrom52Low != null && s.pctFrom52Low <= 20)) return false;
 
-            // Volume checks
             if (filters.volRule === 'spike_1_5' && !(s.volRatio != null && s.volRatio >= 1.5)) return false;
             if (filters.volRule === 'spike_2' && !(s.volRatio != null && s.volRatio >= 2)) return false;
             if (filters.volRule === 'spike_3' && !(s.volRatio != null && s.volRatio >= 3)) return false;
             if (filters.volRule === 'high_1m' && !(s.volume >= 1_000_000)) return false;
 
-            // Numeric range filters
-            if (minP != null && !isNaN(minP) && s.price < minP) return false;
-            if (maxP != null && !isNaN(maxP) && s.price > maxP) return false;
-            if (minC != null && !isNaN(minC) && s.percentChange < minC) return false;
-            if (maxC != null && !isNaN(maxC) && s.percentChange > maxC) return false;
-            if (minM != null && !isNaN(minM) && s.marketCapCr < minM) return false;
-            if (maxM != null && !isNaN(maxM) && s.marketCapCr > maxM) return false;
-            if (minPe != null && !isNaN(minPe) && (s.trailingPE == null || s.trailingPE < minPe)) return false;
-            if (maxPe != null && !isNaN(maxPe) && (s.trailingPE == null || s.trailingPE <= 0 || s.trailingPE > maxPe)) return false;
-            if (maxPb != null && !isNaN(maxPb) && (s.priceToBook == null || s.priceToBook <= 0 || s.priceToBook > maxPb)) return false;
-            if (minDiv != null && !isNaN(minDiv) && (s.dividendYieldPct == null || s.dividendYieldPct < minDiv)) return false;
-            if (min1Y != null && !isNaN(min1Y) && (s.yearChangePct == null || s.yearChangePct < min1Y)) return false;
+            // Price, Valuation & Market Cap
+            if (minP != null && s.price < minP) return false;
+            if (maxP != null && s.price > maxP) return false;
+            if (minC != null && s.percentChange < minC) return false;
+            if (maxC != null && s.percentChange > maxC) return false;
+            if (minM != null && s.marketCapCr < minM) return false;
+            if (maxM != null && s.marketCapCr > maxM) return false;
+            if (minPe != null && (s.trailingPE == null || s.trailingPE < minPe)) return false;
+            if (maxPe != null && (s.trailingPE == null || s.trailingPE <= 0 || s.trailingPE > maxPe)) return false;
+            if (maxPb != null && (s.priceToBook == null || s.priceToBook <= 0 || s.priceToBook > maxPb)) return false;
+            if (minDiv != null && (s.dividendYieldPct == null || s.dividendYieldPct < minDiv)) return false;
 
             return true;
         });
@@ -347,16 +413,23 @@ export default function StockScreener() {
             { header: 'CMP ₹', width: 13 },
             { header: 'Chg %', width: 11 },
             { header: 'Market Cap Cr', width: 16 },
+            { header: 'YoY Sales Gr %', width: 15 },
+            { header: 'QoQ Sales Gr %', width: 15 },
+            { header: 'EBITDA Gr YoY %', width: 16 },
+            { header: 'PAT Gr YoY %', width: 14 },
+            { header: 'EBITDA Margin %', width: 15 },
+            { header: 'PAT Margin %', width: 13 },
+            { header: 'ROE %', width: 11 },
+            { header: 'Debt/Eq', width: 10 },
             { header: 'P/E', width: 10 },
             { header: 'P/B', width: 10 },
-            { header: 'Div Yield %', width: 12 },
             { header: '50 DMA ₹', width: 13 },
             { header: '200 DMA ₹', width: 13 },
+            { header: 'RSI (14)', width: 10 },
             { header: '52W Low ₹', width: 13 },
             { header: '52W High ₹', width: 13 },
             { header: '1Y Return %', width: 13 },
             { header: 'Volume', width: 14 },
-            { header: 'Vol / 3M Avg', width: 13 },
         ];
         const rows = filteredStocks.map((s, idx) => [
             { v: idx + 1, type: 'int' },
@@ -367,16 +440,23 @@ export default function StockScreener() {
             { v: s.price, type: 'currency' },
             { v: s.percentChange, type: 'percent', tone: 'signed' },
             { v: s.marketCapCr, type: 'int' },
+            s.yoySalesGrowth != null ? { v: s.yoySalesGrowth, type: 'percent', tone: 'signed' } : '—',
+            s.qoqSalesGrowth != null ? { v: s.qoqSalesGrowth, type: 'percent', tone: 'signed' } : '—',
+            s.ebitdaYoyGrowth != null ? { v: s.ebitdaYoyGrowth, type: 'percent', tone: 'signed' } : '—',
+            s.patYoyGrowth != null ? { v: s.patYoyGrowth, type: 'percent', tone: 'signed' } : '—',
+            s.ebitdaMarginPct != null ? { v: s.ebitdaMarginPct, type: 'percent' } : '—',
+            s.patMarginPct != null ? { v: s.patMarginPct, type: 'percent' } : '—',
+            s.roePct != null ? { v: s.roePct, type: 'percent' } : '—',
+            s.debtToEquity ?? '—',
             s.trailingPE ?? '—',
             s.priceToBook ?? '—',
-            s.dividendYieldPct != null ? { v: s.dividendYieldPct, type: 'percent' } : '—',
             s.ma50 != null ? { v: s.ma50, type: 'currency' } : '—',
             s.ma200 != null ? { v: s.ma200, type: 'currency' } : '—',
+            s.rsi14 ?? '—',
             s.low52 != null ? { v: s.low52, type: 'currency' } : '—',
             s.high52 != null ? { v: s.high52, type: 'currency' } : '—',
             s.yearChangePct != null ? { v: s.yearChangePct, type: 'percent', tone: 'signed' } : '—',
             { v: s.volume, type: 'int' },
-            s.volRatio != null ? `${s.volRatio}x` : '—',
         ]);
         const dateTag = new Date().toISOString().slice(0, 10);
         downloadWorkbookXlsx(`TradeSphere_Screener_${dateTag}.xlsx`, [
@@ -399,7 +479,7 @@ export default function StockScreener() {
                         )}
                     </h1>
                     <p className="scr-subtitle">
-                        Filter NSE equities by Market Cap, Sector, Valuation (P/E, P/B, Yield), 50/200 DMA trends, 52W levels &amp; Volume spikes.
+                        Screen NSE equities by YoY &amp; QoQ Sales Growth, EBITDA vs Profit Growth, Margins, ROE, Valuation, 50/200 DMA, RSI &amp; 52W levels.
                     </p>
                 </div>
 
@@ -529,7 +609,7 @@ export default function StockScreener() {
                             <form className="scr-save-form" onSubmit={handleSaveCustomScreen}>
                                 <input
                                     type="text"
-                                    placeholder="Name this screen (e.g. Swing Momentum Smallcap)..."
+                                    placeholder="Name this screen (e.g. High EBITDA & Sales Growth)..."
                                     value={newScreenName}
                                     onChange={(e) => setNewScreenName(e.target.value)}
                                     autoFocus
@@ -545,7 +625,60 @@ export default function StockScreener() {
 
                         {showAdvanced && (
                             <div className="scr-filter-grid">
-                                {/* Categorical Dropdowns */}
+                                {/* Fundamental Growth & Comparative Rules */}
+                                <div className="scr-field">
+                                    <label>Growth Comparison Rule</label>
+                                    <select value={filters.growthRule} onChange={(e) => updateFilter('growthRule', e.target.value)}>
+                                        <option value="all">Any Growth Profile</option>
+                                        <option value="ebitda_gt_pat_yoy">EBITDA Growth &gt; Profit Growth (YoY)</option>
+                                        <option value="ebitda_gt_pat_qoq">EBITDA Growth &gt; Profit Growth (QoQ)</option>
+                                        <option value="pat_gt_sales_yoy">Profit Growth &gt; Sales Growth (YoY)</option>
+                                        <option value="all_positive_growth">YoY + QoQ Sales &amp; PAT All Positive</option>
+                                        <option value="high_growth_15">High Growth (Sales ≥ 15% &amp; PAT ≥ 15%)</option>
+                                    </select>
+                                </div>
+
+                                <div className="scr-field">
+                                    <label>YoY Sales Growth % (Min – Max)</label>
+                                    <div className="scr-range-pair">
+                                        <input type="number" step="1" placeholder="Min %" value={filters.minYoySales} onChange={(e) => updateFilter('minYoySales', e.target.value)} />
+                                        <input type="number" step="1" placeholder="Max %" value={filters.maxYoySales} onChange={(e) => updateFilter('maxYoySales', e.target.value)} />
+                                    </div>
+                                </div>
+
+                                <div className="scr-field">
+                                    <label>QoQ Sales Growth % (Min – Max)</label>
+                                    <div className="scr-range-pair">
+                                        <input type="number" step="1" placeholder="Min %" value={filters.minQoqSales} onChange={(e) => updateFilter('minQoqSales', e.target.value)} />
+                                        <input type="number" step="1" placeholder="Max %" value={filters.maxQoqSales} onChange={(e) => updateFilter('maxQoqSales', e.target.value)} />
+                                    </div>
+                                </div>
+
+                                <div className="scr-field">
+                                    <label>Min EBITDA &amp; PAT Gr YoY %</label>
+                                    <div className="scr-range-pair">
+                                        <input type="number" step="1" placeholder="EBITDA ≥%" value={filters.minEbitdaGrowth} onChange={(e) => updateFilter('minEbitdaGrowth', e.target.value)} />
+                                        <input type="number" step="1" placeholder="PAT ≥%" value={filters.minPatGrowth} onChange={(e) => updateFilter('minPatGrowth', e.target.value)} />
+                                    </div>
+                                </div>
+
+                                <div className="scr-field">
+                                    <label>Min EBITDA &amp; PAT Margin %</label>
+                                    <div className="scr-range-pair">
+                                        <input type="number" step="1" placeholder="EBITDA M%" value={filters.minEbitdaMargin} onChange={(e) => updateFilter('minEbitdaMargin', e.target.value)} />
+                                        <input type="number" step="1" placeholder="PAT M%" value={filters.minPatMargin} onChange={(e) => updateFilter('minPatMargin', e.target.value)} />
+                                    </div>
+                                </div>
+
+                                <div className="scr-field">
+                                    <label>Min ROE % &amp; Max Debt/Eq</label>
+                                    <div className="scr-range-pair">
+                                        <input type="number" step="1" placeholder="ROE ≥%" value={filters.minRoe} onChange={(e) => updateFilter('minRoe', e.target.value)} />
+                                        <input type="number" step="0.1" placeholder="Max D/E" value={filters.maxDebtEq} onChange={(e) => updateFilter('maxDebtEq', e.target.value)} />
+                                    </div>
+                                </div>
+
+                                {/* Categorical & Technical Filters */}
                                 <div className="scr-field">
                                     <label>Market Cap Tier</label>
                                     <select value={filters.capTier} onChange={(e) => updateFilter('capTier', e.target.value)}>
@@ -579,6 +712,25 @@ export default function StockScreener() {
                                 </div>
 
                                 <div className="scr-field">
+                                    <label>RSI (14) &amp; Volume</label>
+                                    <div className="scr-range-pair">
+                                        <select value={filters.rsiRule} onChange={(e) => updateFilter('rsiRule', e.target.value)} aria-label="RSI filter">
+                                            <option value="all">Any RSI</option>
+                                            <option value="oversold">RSI ≤ 35</option>
+                                            <option value="bullish">RSI 50–70</option>
+                                            <option value="overbought">RSI ≥ 70</option>
+                                        </select>
+                                        <select value={filters.volRule} onChange={(e) => updateFilter('volRule', e.target.value)} aria-label="Volume filter">
+                                            <option value="all">Any Vol</option>
+                                            <option value="spike_1_5">≥ 1.5x Vol</option>
+                                            <option value="spike_2">≥ 2x Vol</option>
+                                            <option value="spike_3">≥ 3x Vol</option>
+                                            <option value="high_1m">≥ 1M Vol</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div className="scr-field">
                                     <label>52-Week Level</label>
                                     <select value={filters.range52w} onChange={(e) => updateFilter('range52w', e.target.value)}>
                                         <option value="all">Any 52W Level</option>
@@ -590,18 +742,7 @@ export default function StockScreener() {
                                     </select>
                                 </div>
 
-                                <div className="scr-field">
-                                    <label>Volume Filter</label>
-                                    <select value={filters.volRule} onChange={(e) => updateFilter('volRule', e.target.value)}>
-                                        <option value="all">Any Volume</option>
-                                        <option value="spike_1_5">≥ 1.5x Avg Vol</option>
-                                        <option value="spike_2">≥ 2.0x Avg Vol</option>
-                                        <option value="spike_3">≥ 3.0x Avg Vol</option>
-                                        <option value="high_1m">High Volume (≥ 1M)</option>
-                                    </select>
-                                </div>
-
-                                {/* Numeric Min/Max Ranges */}
+                                {/* Price & Valuation */}
                                 <div className="scr-field">
                                     <label>Price ₹ (Min – Max)</label>
                                     <div className="scr-range-pair">
@@ -652,7 +793,7 @@ export default function StockScreener() {
                                 Matching Stocks: <strong>{filteredStocks.length}</strong> of {allStocks.length}
                             </span>
                             <span style={{ fontSize: '0.73rem', color: 'var(--color-text-dim)' }}>
-                                Click any column header to sort · Click Chart or Research to analyze
+                                Click any column header to sort · Scroll horizontally for Growth, Margins, ROE &amp; DMA
                             </span>
                         </div>
 
@@ -666,20 +807,25 @@ export default function StockScreener() {
                                         <th onClick={() => handleSort('price')} className="is-sortable is-num">CMP ₹</th>
                                         <th onClick={() => handleSort('percentChange')} className="is-sortable is-num">Chg %</th>
                                         <th onClick={() => handleSort('marketCapCr')} className="is-sortable is-num">M.Cap</th>
+                                        <th onClick={() => handleSort('yoySalesGrowth')} className="is-sortable is-num">YoY Sales</th>
+                                        <th onClick={() => handleSort('qoqSalesGrowth')} className="is-sortable is-num">QoQ Sales</th>
+                                        <th onClick={() => handleSort('ebitdaYoyGrowth')} className="is-sortable is-num">EBITDA Gr</th>
+                                        <th onClick={() => handleSort('patYoyGrowth')} className="is-sortable is-num">PAT Gr</th>
+                                        <th onClick={() => handleSort('ebitdaMarginPct')} className="is-sortable is-num">EBITDA M%</th>
+                                        <th onClick={() => handleSort('roePct')} className="is-sortable is-num">ROE %</th>
                                         <th onClick={() => handleSort('trailingPE')} className="is-sortable is-num">P/E</th>
-                                        <th onClick={() => handleSort('priceToBook')} className="is-sortable is-num">P/B</th>
-                                        <th onClick={() => handleSort('pctAboveMa200')} className="is-sortable">DMA Status</th>
+                                        <th onClick={() => handleSort('pctAboveMa200')} className="is-sortable">DMA</th>
+                                        <th onClick={() => handleSort('rsi14')} className="is-sortable is-num">RSI</th>
                                         <th onClick={() => handleSort('pctFrom52High')} className="is-sortable">52W Range</th>
                                         <th onClick={() => handleSort('volume')} className="is-sortable is-num">Volume</th>
-                                        <th onClick={() => handleSort('yearChangePct')} className="is-sortable is-num">1Y %</th>
                                         <th className="is-num">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {visibleRows.length === 0 ? (
                                         <tr>
-                                            <td colSpan={13} className="scr-empty">
-                                                No NSE stocks match all active filters. Try widening P/E, DMA, or Market Cap limits.
+                                            <td colSpan={18} className="scr-empty">
+                                                No NSE stocks match all active filters. Try widening growth, P/E, DMA, or Market Cap limits.
                                             </td>
                                         </tr>
                                     ) : visibleRows.map(s => {
@@ -710,8 +856,21 @@ export default function StockScreener() {
                                                     </span>
                                                 </td>
                                                 <td className="is-num">{fmtMcap(s.marketCapCr)}</td>
+                                                <td className="is-num" style={{ fontWeight: 600, color: s.yoySalesGrowth == null ? 'var(--color-text-dim)' : (s.yoySalesGrowth >= 0 ? '#10b981' : '#ef4444') }}>
+                                                    {fmtPctBadge(s.yoySalesGrowth)}
+                                                </td>
+                                                <td className="is-num" style={{ fontWeight: 600, color: s.qoqSalesGrowth == null ? 'var(--color-text-dim)' : (s.qoqSalesGrowth >= 0 ? '#10b981' : '#ef4444') }}>
+                                                    {fmtPctBadge(s.qoqSalesGrowth)}
+                                                </td>
+                                                <td className="is-num" style={{ fontWeight: 600, color: s.ebitdaYoyGrowth == null ? 'var(--color-text-dim)' : (s.ebitdaYoyGrowth >= 0 ? '#10b981' : '#ef4444') }}>
+                                                    {fmtPctBadge(s.ebitdaYoyGrowth)}
+                                                </td>
+                                                <td className="is-num" style={{ fontWeight: 600, color: s.patYoyGrowth == null ? 'var(--color-text-dim)' : (s.patYoyGrowth >= 0 ? '#10b981' : '#ef4444') }}>
+                                                    {fmtPctBadge(s.patYoyGrowth)}
+                                                </td>
+                                                <td className="is-num">{s.ebitdaMarginPct != null ? `${s.ebitdaMarginPct.toFixed(1)}%` : '—'}</td>
+                                                <td className="is-num" style={{ fontWeight: 600 }}>{s.roePct != null ? `${s.roePct.toFixed(1)}%` : '—'}</td>
                                                 <td className="is-num">{s.trailingPE != null ? `${s.trailingPE}` : '—'}</td>
-                                                <td className="is-num">{s.priceToBook != null ? `${s.priceToBook}` : '—'}</td>
                                                 <td>
                                                     <div className="scr-dma-badges">
                                                         {s.ma50 && (
@@ -726,6 +885,9 @@ export default function StockScreener() {
                                                         )}
                                                         {!s.ma50 && !s.ma200 && '—'}
                                                     </div>
+                                                </td>
+                                                <td className="is-num" style={{ fontWeight: 600, color: s.rsi14 == null ? 'var(--color-text-dim)' : (s.rsi14 >= 70 ? '#ef4444' : s.rsi14 <= 35 ? '#10b981' : 'var(--color-text)') }}>
+                                                    {s.rsi14 != null ? s.rsi14.toFixed(1) : '—'}
                                                 </td>
                                                 <td>
                                                     {s.low52 && s.high52 ? (
@@ -748,9 +910,6 @@ export default function StockScreener() {
                                                             {s.volRatio}x Avg
                                                         </div>
                                                     )}
-                                                </td>
-                                                <td className="is-num" style={{ color: s.yearChangePct == null ? 'var(--color-text-dim)' : (s.yearChangePct >= 0 ? '#10b981' : '#ef4444'), fontWeight: 700 }}>
-                                                    {s.yearChangePct != null ? `${s.yearChangePct >= 0 ? '+' : ''}${s.yearChangePct.toFixed(1)}%` : '—'}
                                                 </td>
                                                 <td className="is-num">
                                                     <div className="scr-row-actions">

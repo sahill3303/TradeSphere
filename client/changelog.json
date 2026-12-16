@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added dedicated Stock Screener section in Sidebar to screen 750+ NSE stocks by Sector, Market Cap, P/E, P/B, Div Yield, 50/200 DMA, 52W Range & Volume spikes",
-    "Supports one-click presets (Golden Cross, High Momentum, Value, Volume Shockers), custom saved filters, and Excel export (.xlsx)"
+    "Stock Screener now supports YoY Sales Growth, QoQ Sales Growth, EBITDA Growth, PAT Growth, Margins, ROE, Debt/Equity & RSI filters",
+    "Added Growth Comparison scans including EBITDA Growth > Profit Growth (YoY & QoQ), Profit Growth > Sales Growth & Quality Compounders"
   ]
 }
