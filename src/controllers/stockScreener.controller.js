@@ -97,7 +97,7 @@ async function fetchTradingViewIndiaScreener() {
 
         const yoySalesTtm = numOrNull(d[11], 2);
         const yoySalesFq = numOrNull(d[12], 2);
-        const yoySalesGrowth = yoySalesFq ?? yoySalesTtm;
+        const yoySalesGrowth = yoySalesTtm ?? yoySalesFq;
         const qoqSalesGrowth = numOrNull(d[13], 2);
 
         const ebitdaYoyGrowth = numOrNull(d[14], 2);
@@ -134,7 +134,7 @@ async function fetchTradingViewIndiaScreener() {
             priceToBook: numOrNull(d[9], 2),
             dividendYieldPct: numOrNull(d[10], 2) ?? 0,
             yoySalesGrowth,
-            yoySalesGrowthTtm: yoySalesTtm,
+            yoySalesGrowthFq: yoySalesFq,
             qoqSalesGrowth,
             ebitdaYoyGrowth,
             ebitdaQoqGrowth,
@@ -224,6 +224,7 @@ export const getScreenerStocks = async (req, res) => {
         const sectors = Array.from(new Set(stocks.map(s => s.sector).filter(Boolean))).sort();
 
         const payload = {
+            schemaVersion: 2,
             fetchedAt: new Date().toISOString(),
             totalCount: stocks.length,
             sectors,

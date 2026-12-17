@@ -86,8 +86,8 @@ const BUILTIN_PRESETS = [
     },
     {
         id: 'breakout_52h',
-        label: 'Near 52W High + Volume',
-        filters: { ...DEFAULT_FILTERS, range52w: 'near_52h_5', volRule: 'spike_1_5' },
+        label: 'Near 52W High Breakout',
+        filters: { ...DEFAULT_FILTERS, range52w: 'near_52h_5', minChg: '0' },
         sort: { field: 'percentChange', dir: 'desc' },
     },
     {
@@ -123,6 +123,60 @@ function readSavedScreens(userKey) {
         return [];
     }
 }
+
+const FILTER_LABELS = {
+    search: (v) => `Search: "${v}"`,
+    capTier: (v) => `${v} Cap`,
+    sector: (v) => `Sector: ${v}`,
+    dmaRule: (v) => ({
+        above_50: '> 50 DMA',
+        above_200: '> 200 DMA',
+        above_both: '> 50 & 200 DMA',
+        golden_cross: 'Golden Cross',
+        below_200: '< 200 DMA',
+    }[v] || v),
+    range52w: (v) => ({
+        near_52h_5: 'Within 5% of 52W High',
+        near_52h_10: 'Within 10% of 52W High',
+        near_52l_10: 'Within 10% of 52W Low',
+        near_52l_15: 'Within 15% of 52W Low',
+        near_52l_20: 'Within 20% of 52W Low',
+    }[v] || v),
+    volRule: (v) => ({
+        spike_1_5: 'Vol ≥ 1.5x Avg',
+        spike_2: 'Vol ≥ 2x Avg',
+        spike_3: 'Vol ≥ 3x Avg',
+        high_1m: 'Vol ≥ 1M',
+    }[v] || v),
+    growthRule: (v) => ({
+        ebitda_gt_pat_yoy: 'EBITDA Gr > Profit Gr (YoY)',
+        ebitda_gt_pat_qoq: 'EBITDA Gr > Profit Gr (QoQ)',
+        pat_gt_sales_yoy: 'PAT Gr > Sales Gr (YoY)',
+        all_positive_growth: 'All Sales & PAT Growth > 0%',
+        high_growth_15: 'Sales & PAT Gr ≥ 15%',
+    }[v] || v),
+    rsiRule: (v) => ({ oversold: 'RSI ≤ 35', bullish: 'RSI 50–70', overbought: 'RSI ≥ 70' }[v] || v),
+    minYoySales: (v) => `YoY Sales ≥ ${v}%`,
+    maxYoySales: (v) => `YoY Sales ≤ ${v}%`,
+    minQoqSales: (v) => `QoQ Sales ≥ ${v}%`,
+    maxQoqSales: (v) => `QoQ Sales ≤ ${v}%`,
+    minEbitdaGrowth: (v) => `EBITDA Gr ≥ ${v}%`,
+    minPatGrowth: (v) => `PAT Gr ≥ ${v}%`,
+    minRoe: (v) => `ROE ≥ ${v}%`,
+    minEbitdaMargin: (v) => `EBITDA M% ≥ ${v}%`,
+    minPatMargin: (v) => `PAT M% ≥ ${v}%`,
+    maxDebtEq: (v) => `D/E ≤ ${v}`,
+    minPrice: (v) => `CMP ≥ ₹${v}`,
+    maxPrice: (v) => `CMP ≤ ₹${v}`,
+    minChg: (v) => `Day Chg ≥ ${v}%`,
+    maxChg: (v) => `Day Chg ≤ ${v}%`,
+    minMcap: (v) => `M.Cap ≥ ₹${v} Cr`,
+    maxMcap: (v) => `M.Cap ≤ ₹${v} Cr`,
+    minPE: (v) => `P/E ≥ ${v}`,
+    maxPE: (v) => `P/E ≤ ${v}`,
+    maxPB: (v) => `P/B ≤ ${v}`,
+    minDivYield: (v) => `Div Yield ≥ ${v}%`,
+};
 
 function fmtPrice(val) {
     if (val == null || isNaN(Number(val))) return '—';
@@ -394,13 +448,18 @@ export default function StockScreener() {
         });
     };
 
-    const activeFilterCount = useMemo(() => {
-        let count = 0;
+    const activeFilterEntries = useMemo(() => {
+        const list = [];
         Object.entries(filters).forEach(([k, v]) => {
-            if (v !== DEFAULT_FILTERS[k] && String(v).trim() !== '') count += 1;
+            if (v !== DEFAULT_FILTERS[k] && String(v).trim() !== '') {
+                const labelFn = FILTER_LABELS[k];
+                list.push({ key: k, label: labelFn ? labelFn(v) : `${k}: ${v}` });
+            }
         });
-        return count;
+        return list;
     }, [filters]);
+
+    const activeFilterCount = activeFilterEntries.length;
 
     const handleExportExcel = () => {
         if (filteredStocks.length === 0) return;
@@ -782,6 +841,24 @@ export default function StockScreener() {
                                         <input type="number" step="0.5" placeholder="Min Div%" value={filters.minDivYield} onChange={(e) => updateFilter('minDivYield', e.target.value)} />
                                     </div>
                                 </div>
+                            </div>
+                        )}
+
+                        {activeFilterEntries.length > 0 && (
+                            <div className="scr-active-chips">
+                                <span className="scr-active-label">Active Filters:</span>
+                                {activeFilterEntries.map(item => (
+                                    <button
+                                        key={item.key}
+                                        type="button"
+                                        className="scr-active-pill"
+                                        onClick={() => updateFilter(item.key, DEFAULT_FILTERS[item.key])}
+                                        title={`Remove filter: ${item.label}`}
+                                    >
+                                        <span>{item.label}</span>
+                                        <X size={11} />
+                                    </button>
+                                ))}
                             </div>
                         )}
                     </section>

@@ -1,5 +1,6 @@
 const OVERVIEW_PREFIX = 'ts_market_overview_v1_';
-const SCREENER_PREFIX = 'ts_stock_screener_v1_';
+const SCREENER_PREFIX = 'ts_stock_screener_v2_';
+const LEGACY_SCREENER_PREFIX = 'ts_stock_screener_v1_';
 const memoryMap = new Map();
 
 export function resolveMarketCacheKey(user) {
@@ -7,19 +8,22 @@ export function resolveMarketCacheKey(user) {
     return raw ? String(raw) : 'anon';
 }
 
-function getScopedCache(prefix, userKey) {
+function getScopedCache(prefix, userKey, validator = null) {
     const fullKey = `${prefix}${String(userKey || 'anon')}`;
     if (memoryMap.has(fullKey)) {
-        return memoryMap.get(fullKey);
+        const mem = memoryMap.get(fullKey);
+        if (!validator || validator(mem.data)) return mem;
+        memoryMap.delete(fullKey);
     }
     try {
         const raw = sessionStorage.getItem(fullKey);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.data) {
+        if (parsed && parsed.data && (!validator || validator(parsed.data))) {
             memoryMap.set(fullKey, parsed);
             return parsed;
         }
+        sessionStorage.removeItem(fullKey);
     } catch {
         // Ignore storage errors
     }
@@ -41,14 +45,20 @@ function setScopedCache(prefix, userKey, data, reloadedAt = Date.now()) {
 export const getMarketOverviewCache = (userKey) => getScopedCache(OVERVIEW_PREFIX, userKey);
 export const setMarketOverviewCache = (userKey, data, ts) => setScopedCache(OVERVIEW_PREFIX, userKey, data, ts);
 
-export const getScreenerCache = (userKey) => getScopedCache(SCREENER_PREFIX, userKey);
+const hasValidScreenerSchema = (d) =>
+    Boolean(d && d.schemaVersion >= 2 && Array.isArray(d.stocks) && d.stocks.some(s => s.yoySalesGrowth != null));
+
+export const getScreenerCache = (userKey) => {
+    try { sessionStorage.removeItem(`${LEGACY_SCREENER_PREFIX}${String(userKey || 'anon')}`); } catch { /* ignore */ }
+    return getScopedCache(SCREENER_PREFIX, userKey, hasValidScreenerSchema);
+};
 export const setScreenerCache = (userKey, data, ts) => setScopedCache(SCREENER_PREFIX, userKey, data, ts);
 
 export function clearMarketOverviewCache() {
     memoryMap.clear();
     try {
         Object.keys(sessionStorage).forEach((key) => {
-            if (key.startsWith(OVERVIEW_PREFIX) || key.startsWith(SCREENER_PREFIX)) {
+            if (key.startsWith(OVERVIEW_PREFIX) || key.startsWith(SCREENER_PREFIX) || key.startsWith(LEGACY_SCREENER_PREFIX)) {
                 sessionStorage.removeItem(key);
             }
         });

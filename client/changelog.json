@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Stock Screener now supports YoY Sales Growth, QoQ Sales Growth, EBITDA Growth, PAT Growth, Margins, ROE, Debt/Equity & RSI filters",
-    "Added Growth Comparison scans including EBITDA Growth > Profit Growth (YoY & QoQ), Profit Growth > Sales Growth & Quality Compounders"
+    "Fixed stale Screener cache schema so YoY/QoQ Sales Growth, EBITDA Growth, PAT Growth & ROE filters populate live for all 1,000 NSE stocks",
+    "Added active filter chips with one-click removal so users can combine or clear individual screener criteria easily"
   ]
 }
