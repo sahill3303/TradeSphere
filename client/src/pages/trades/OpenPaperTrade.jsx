@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import api from '../../api/axios';
 import { fetchBatchPricesCached } from '../../utils/priceClient';
 import { useNavigate } from 'react-router-dom';
@@ -84,7 +84,7 @@ export default function OpenPaperTrade() {
         try {
             const saved = localStorage.getItem('tradesphere_custom_strategies');
             return saved ? JSON.parse(saved) : DEFAULT_STRATEGIES;
-        } catch (_) {
+        } catch {
             return DEFAULT_STRATEGIES;
         }
     });
@@ -211,7 +211,9 @@ export default function OpenPaperTrade() {
                 setPreviewSymbol(cleanSym);
                 return true;
             }
-        } catch (_) {}
+        } catch {
+            /* ignore live quote fallback error */
+        }
         return false;
     };
 
@@ -317,13 +319,6 @@ export default function OpenPaperTrade() {
     const maxLossVal = entryPrice && stopLoss 
         ? (isShortSell ? (stopLoss - entryPrice) * qty : (entryPrice - stopLoss) * qty)
         : 0;
-
-    const targetStockMovePct = entryPrice && target 
-        ? (isShortSell ? (((entryPrice - target) / entryPrice) * 100).toFixed(2) : (((target - entryPrice) / entryPrice) * 100).toFixed(2))
-        : null;
-    const slStockMovePct = entryPrice && stopLoss 
-        ? (isShortSell ? (((stopLoss - entryPrice) / entryPrice) * 100).toFixed(2) : (((entryPrice - stopLoss) / entryPrice) * 100).toFixed(2))
-        : null;
 
     // Leveraged return on invested margin capital
     const leveragedProfitRoiPct = marginRequired > 0 && maxProfitVal > 0 

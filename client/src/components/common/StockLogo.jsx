@@ -25,7 +25,7 @@ const PALETTE = [
     ['#f472b6', 'rgba(244, 114, 182, 0.16)'],
 ];
 
-export function cleanLogoSymbol(rawSymbol) {
+function cleanLogoSymbol(rawSymbol) {
     if (!rawSymbol) return '';
     let sym = String(rawSymbol).trim().toUpperCase();
     if (SYMBOL_ALIASES[sym]) return SYMBOL_ALIASES[sym];

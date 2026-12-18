@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
-import { useAuth, lookupAvatarByEmail } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
+import { lookupAvatarByEmail } from '../../utils/avatarCache';
 import { useTheme } from '../../context/ThemeContext';
 import { AlertTriangle, XCircle, ShieldAlert, X } from 'lucide-react';
 import Input from '../../components/ui/Input';

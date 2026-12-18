@@ -19,7 +19,13 @@ export default function ProtectedRoute() {
     const isExpired = user && user.role !== 'superadmin' && user.subscription_expires_at && new Date(user.subscription_expires_at) < new Date();
     const isBlocked = isFrozen || isExpired;
 
-    const [message, setMessage] = useState('');
+    const defaultMessage = isExpired
+        ? 'Hello Team TradeSphere, my trial plan has expired and I would like to extend it with the Rs 2000 monthly premium plan. Please assist me with the activation process.'
+        : isFrozen
+            ? 'Hello Team TradeSphere, my account has been frozen due to suspicious activity. Please help me verify and unfreeze my account.'
+            : '';
+    const [customMessage, setCustomMessage] = useState(null);
+    const message = customMessage ?? defaultMessage;
 
     // Ensure protected routes are never indexed by search engines
     useEffect(() => {
@@ -38,14 +44,6 @@ export default function ProtectedRoute() {
             }
         };
     }, []);
-
-    useEffect(() => {
-        if (isExpired) {
-            setMessage('Hello Team TradeSphere, my trial plan has expired and I would like to extend it with the Rs 2000 monthly premium plan. Please assist me with the activation process.');
-        } else if (isFrozen) {
-            setMessage('Hello Team TradeSphere, my account has been frozen due to suspicious activity. Please help me verify and unfreeze my account.');
-        }
-    }, [isExpired, isFrozen]);
 
     const handleEmailSend = (e) => {
         e.preventDefault();
@@ -664,7 +662,7 @@ export default function ProtectedRoute() {
                             <textarea 
                                 className="form-textarea" 
                                 value={message}
-                                onChange={(e) => setMessage(e.target.value)}
+                                onChange={(e) => setCustomMessage(e.target.value)}
                             />
                         </div>
 

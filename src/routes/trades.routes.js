@@ -37,7 +37,6 @@ router.delete('/lists/:list_id', deleteTradeList);
 router.post('/lists/:list_id/trades', addTradesToList);
 router.delete('/lists/:list_id/trades', removeTradesFromList);
 router.delete('/:trade_id/list', removeTradeFromAllLists);
-router.delete('/trades/:trade_id/list', removeTradeFromAllLists);
 
 // 🔹 OPEN TRADE & BULK EXCEL SYNC
 router.post('/bulk', bulkSyncTrades);

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import api from '../api/axios';
 
@@ -31,30 +31,30 @@ const DEFAULT_OPTIONAL_FEATURES = {
 
 export function PreferencesProvider({ children }) {
     const { user, token, updateUserPreferences } = useAuth();
+    const userId = user?.id ?? null;
 
-    const [sidebarFeatures, setSidebarFeatures] = useState(DEFAULT_FEATURES);
-    const [dashboardCharts, setDashboardCharts] = useState(DEFAULT_CHARTS);
-    const [optionalFeatures, setOptionalFeatures] = useState(DEFAULT_OPTIONAL_FEATURES);
+    // Optimistic overrides scoped to the current logged-in user ID
+    const [localOverrides, setLocalOverrides] = useState({ userId: null });
+    const scopedOverrides = localOverrides.userId === userId ? localOverrides : {};
 
-    useEffect(() => {
-        if (user?.preferences?.sidebarFeatures) {
-            setSidebarFeatures({ ...DEFAULT_FEATURES, ...user.preferences.sidebarFeatures });
-        } else {
-            setSidebarFeatures(DEFAULT_FEATURES);
-        }
+    const sidebarFeatures = useMemo(() => (
+        scopedOverrides.sidebarFeatures ||
+        (user?.preferences?.sidebarFeatures
+            ? { ...DEFAULT_FEATURES, ...user.preferences.sidebarFeatures }
+            : DEFAULT_FEATURES)
+    ), [scopedOverrides.sidebarFeatures, user]);
 
-        if (user?.preferences?.dashboardCharts) {
-            setDashboardCharts(user.preferences.dashboardCharts);
-        } else {
-            setDashboardCharts(DEFAULT_CHARTS);
-        }
+    const dashboardCharts = useMemo(() => (
+        scopedOverrides.dashboardCharts ||
+        user?.preferences?.dashboardCharts ||
+        DEFAULT_CHARTS
+    ), [scopedOverrides.dashboardCharts, user]);
 
-        if (user?.preferences?.optionalFeatures) {
-            setOptionalFeatures(user.preferences.optionalFeatures);
-        } else {
-            setOptionalFeatures(DEFAULT_OPTIONAL_FEATURES);
-        }
-    }, [user]);
+    const optionalFeatures = useMemo(() => (
+        scopedOverrides.optionalFeatures ||
+        user?.preferences?.optionalFeatures ||
+        DEFAULT_OPTIONAL_FEATURES
+    ), [scopedOverrides.optionalFeatures, user]);
 
     const savePreferences = useCallback(async (newFeatures, newCharts, newOptionalFeatures) => {
         if (!token) return;
@@ -73,25 +73,33 @@ export function PreferencesProvider({ children }) {
     }, [token, user, updateUserPreferences, sidebarFeatures, dashboardCharts, optionalFeatures]);
 
     const toggleFeature = useCallback((feature) => {
-        setSidebarFeatures(prev => {
-            const updated = { ...prev, [feature]: !prev[feature] };
-            savePreferences(updated, null, null);
-            return updated;
-        });
-    }, [savePreferences]);
+        const updated = { ...sidebarFeatures, [feature]: !sidebarFeatures[feature] };
+        setLocalOverrides(prev => ({
+            ...(prev.userId === userId ? prev : {}),
+            userId,
+            sidebarFeatures: updated,
+        }));
+        savePreferences(updated, null, null);
+    }, [sidebarFeatures, userId, savePreferences]);
 
     const toggleOptionalFeature = useCallback((feature) => {
-        setOptionalFeatures(prev => {
-            const updated = { ...prev, [feature]: !prev[feature] };
-            savePreferences(null, null, updated);
-            return updated;
-        });
-    }, [savePreferences]);
+        const updated = { ...optionalFeatures, [feature]: !optionalFeatures[feature] };
+        setLocalOverrides(prev => ({
+            ...(prev.userId === userId ? prev : {}),
+            userId,
+            optionalFeatures: updated,
+        }));
+        savePreferences(null, null, updated);
+    }, [optionalFeatures, userId, savePreferences]);
 
     const updateDashboardCharts = useCallback((newCharts) => {
-        setDashboardCharts(newCharts);
+        setLocalOverrides(prev => ({
+            ...(prev.userId === userId ? prev : {}),
+            userId,
+            dashboardCharts: newCharts,
+        }));
         savePreferences(null, newCharts, null);
-    }, [savePreferences]);
+    }, [userId, savePreferences]);
 
     return (
         <PreferencesContext.Provider value={{ 

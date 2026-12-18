@@ -10,7 +10,8 @@ import {
 import { useConfirm } from '../../context/ConfirmContext';
 import { downloadPortfolioWorkbook } from '../../utils/tradeReports';
 import { KpiSkeleton, CardSkeleton, TableSkeleton, ChartSkeleton } from '../../components/common/Skeleton';
-import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
+import CorporateActionModal from '../../components/common/CorporateActionModal';
+import { detectPotentialSplit } from '../../utils/corporateAction';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
 import StockLogo from '../../components/common/StockLogo';
 import './PortfolioList.css';
@@ -145,8 +146,9 @@ export default function PortfolioList() {
     const [showAccountRequiredModal, setShowAccountRequiredModal] = useState(false);
 
     // Fetch notes whenever viewTradeModal opens
+    const viewModalTradeId = viewTradeModal?.trade_id;
     useEffect(() => {
-        if (!viewTradeModal) {
+        if (!viewModalTradeId) {
             setModalTradeNotes([]);
             setNewModalNoteText('');
             setModalNoteError('');
@@ -154,13 +156,18 @@ export default function PortfolioList() {
         }
         setLoadingModalNotes(true);
         setModalNoteError('');
-        api.get(`/trades/${viewTradeModal.trade_id}`)
+        api.get(`/trades/${viewModalTradeId}`)
             .then(({ data }) => {
                 if (data?.notes) {
                     setModalTradeNotes(data.notes);
                 }
-                if (data?.clients && (!viewTradeModal.clients || viewTradeModal.clients.length === 0)) {
-                    setViewTradeModal(prev => prev ? ({ ...prev, clients: data.clients }) : null);
+                if (data?.clients) {
+                    setViewTradeModal(prev => {
+                        if (!prev) return null;
+                        return (!prev.clients || prev.clients.length === 0)
+                            ? { ...prev, clients: data.clients }
+                            : prev;
+                    });
                 }
             })
             .catch(err => {
@@ -169,7 +176,7 @@ export default function PortfolioList() {
             .finally(() => {
                 setLoadingModalNotes(false);
             });
-    }, [viewTradeModal?.trade_id]);
+    }, [viewModalTradeId]);
 
     const handleAddModalNote = async (e) => {
         e.preventDefault();
@@ -266,7 +273,8 @@ export default function PortfolioList() {
                     setShowAccountRequiredModal(true);
                     return;
                 }
-            } catch (_) {
+            } catch {
+                /* fallback: continue even if client check fails */
             } finally {
                 setCheckingAccount(false);
             }

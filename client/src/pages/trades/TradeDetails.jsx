@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Pencil, Lock, CheckCircle, XCircle, ArrowLeft, Target, Shield, Zap, Sparkles, Check } from 'lucide-react';
 import api from '../../api/axios';
@@ -111,11 +111,53 @@ export default function TradeDetails() {
             .catch(err => console.error('Failed to load clients', err));
     }, [id]);
 
+    // ── Open Edit Form — populate EVERYTHING ──────────────────────────────────
+    const openEditForm = useCallback(() => {
+        if (!trade) return;
+        const normMode = normalizeType(trade.mode);
+        const tradeDateStr = trade.trade_date
+            ? new Date(trade.trade_date).toISOString().split('T')[0]
+            : (trade.created_at ? new Date(trade.created_at).toISOString().split('T')[0] : '');
+
+        const exitDateStr = trade.exit_date
+            ? new Date(trade.exit_date).toISOString().split('T')[0]
+            : '';
+
+        setEditForm({
+            stock_name: trade.stock_name || '',
+            mode: trade.trade_type === 'SHORT' ? 'SELL' : 'BUY',
+            trade_type: normMode,
+            leverage: trade.leverage ?? '1',
+            entry_price: trade.entry_price ?? '',
+            quantity: trade.quantity ?? '',
+            target: trade.target ?? '',
+            stop_loss: trade.stop_loss ?? '',
+            trade_date: tradeDateStr,
+            strategy: trade.strategy || '',
+            conviction_level: trade.conviction_level ? String(trade.conviction_level) : '5',
+            entry_nifty_mood: trade.entry_nifty_mood || 'NEUTRAL',
+            entry_notes: trade.entry_notes || '',
+            client_ids: clients.map(c => c.client_id),
+            ...(trade.status === 'CLOSED' ? {
+                exit_price: trade.exit_price ?? '',
+                exit_date: exitDateStr,
+                exit_reason: trade.exit_reason || 'TARGET_HIT',
+                exit_emotion: trade.exit_emotion || 'DISCIPLINED',
+                exit_nifty_mood: trade.exit_nifty_mood || 'NEUTRAL',
+                exit_notes: trade.exit_notes || trade.conclusion || '',
+            } : {})
+        });
+        setEditStockSuggestions([]);
+        setEditShowSuggestions(false);
+        setShowEditForm(true);
+        setShowExitForm(false);
+    }, [trade, clients]);
+
     useEffect(() => {
         if (searchParams.get('edit') === 'true' && trade) {
             openEditForm();
         }
-    }, [searchParams, trade]);
+    }, [searchParams, trade, openEditForm]);
 
     // ── Derived ───────────────────────────────────────────────────────────────
     const pnlColor = !trade ? 'inherit'
@@ -204,48 +246,6 @@ export default function TradeDetails() {
             setShowExitForm(false);
         } catch (err) { setExitError(err.response?.data?.message || 'Failed to exit trade.'); }
         finally { setExitSubmitting(false); }
-    }
-
-    // ── Open Edit Form — populate EVERYTHING ──────────────────────────────────
-    function openEditForm() {
-        if (!trade) return;
-        const normMode = normalizeType(trade.mode);
-        const tradeDateStr = trade.trade_date
-            ? new Date(trade.trade_date).toISOString().split('T')[0]
-            : (trade.created_at ? new Date(trade.created_at).toISOString().split('T')[0] : '');
-
-        const exitDateStr = trade.exit_date
-            ? new Date(trade.exit_date).toISOString().split('T')[0]
-            : '';
-
-        setEditForm({
-            stock_name: trade.stock_name || '',
-            mode: trade.trade_type === 'SHORT' ? 'SELL' : 'BUY',
-            trade_type: normMode,
-            leverage: trade.leverage ?? '1',
-            entry_price: trade.entry_price ?? '',
-            quantity: trade.quantity ?? '',
-            target: trade.target ?? '',
-            stop_loss: trade.stop_loss ?? '',
-            trade_date: tradeDateStr,
-            strategy: trade.strategy || '',
-            conviction_level: trade.conviction_level ? String(trade.conviction_level) : '5',
-            entry_nifty_mood: trade.entry_nifty_mood || 'NEUTRAL',
-            entry_notes: trade.entry_notes || '',
-            client_ids: clients.map(c => c.client_id),
-            ...(trade.status === 'CLOSED' ? {
-                exit_price: trade.exit_price ?? '',
-                exit_date: exitDateStr,
-                exit_reason: trade.exit_reason || 'TARGET_HIT',
-                exit_emotion: trade.exit_emotion || 'DISCIPLINED',
-                exit_nifty_mood: trade.exit_nifty_mood || 'NEUTRAL',
-                exit_notes: trade.exit_notes || trade.conclusion || '',
-            } : {})
-        });
-        setEditStockSuggestions([]);
-        setEditShowSuggestions(false);
-        setShowEditForm(true);
-        setShowExitForm(false);
     }
 
     function handleEditStockInput(e) {

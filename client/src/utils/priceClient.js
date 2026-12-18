@@ -43,7 +43,7 @@ export function isMarketActiveIST() {
         const minute = parseInt(map.minute, 10);
         const totalMinutes = hour * 60 + minute;
         return totalMinutes >= 9 * 60 + 10 && totalMinutes <= 15 * 60 + 40;
-    } catch (_) {
+    } catch {
         return true;
     }
 }

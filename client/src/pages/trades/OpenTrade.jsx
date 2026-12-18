@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
 import { fetchBatchPricesCached } from '../../utils/priceClient';
@@ -192,7 +192,7 @@ export default function OpenTrade() {
         try {
             const saved = localStorage.getItem('tradesphere_regular_strategies');
             return saved ? JSON.parse(saved) : DEFAULT_STRATEGIES;
-        } catch (_) {
+        } catch {
             return DEFAULT_STRATEGIES;
         }
     });
@@ -341,7 +341,9 @@ export default function OpenTrade() {
                 if (errors.entry_price) setErrors(prev => ({ ...prev, entry_price: '' }));
                 return true;
             }
-        } catch (_) {}
+        } catch {
+            /* ignore live quote fallback error */
+        }
         return false;
     }
 
@@ -446,18 +448,8 @@ export default function OpenTrade() {
         ? (isShortSell ? (stopLoss - entryPrice) * qty : (entryPrice - stopLoss) * qty)
         : 0;
 
-    const maxProfit = entryPrice && target ? maxProfitVal.toFixed(2) : null;
-    const maxLoss = entryPrice && stopLoss ? maxLossVal.toFixed(2) : null;
     const rr = maxLossVal > 0 && maxProfitVal > 0
         ? (maxProfitVal / maxLossVal).toFixed(2) : null;
-
-    // Percentage moves
-    const targetPct = entryPrice && target 
-        ? (isShortSell ? (((entryPrice - target) / entryPrice) * 100).toFixed(2) : (((target - entryPrice) / entryPrice) * 100).toFixed(2))
-        : null;
-    const slPct = entryPrice && stopLoss 
-        ? (isShortSell ? (((stopLoss - entryPrice) / entryPrice) * 100).toFixed(2) : (((entryPrice - stopLoss) / entryPrice) * 100).toFixed(2))
-        : null;
 
     // Leveraged return on invested margin capital
     const leveragedProfitRoiPct = marginRequired > 0 && maxProfitVal > 0 

@@ -80,7 +80,7 @@ export default function Notes() {
         try {
             const res = await api.get('/notes');
             setNotes(res.data.data || []);
-        } catch (err) {
+        } catch {
             setError('Failed to load notes. Please refresh the page.');
         } finally {
             setLoading(false);
@@ -213,7 +213,7 @@ export default function Notes() {
                     if (editingNoteId === note.note_id) handleCancelEdit();
                     if (historyModalNote?.note_id === note.note_id) closeHistoryModal();
                     showToast('Note deleted.');
-                } catch (err) {
+                } catch {
                     alert('Failed to delete note');
                 }
             }
@@ -235,7 +235,7 @@ export default function Notes() {
             if (logs.length > 0) {
                 setSelectedLogId(logs[0].id);
             }
-        } catch (err) {
+        } catch {
             setHistoryError('Failed to load revision logs for this note.');
         } finally {
             setHistoryLoading(false);
@@ -268,7 +268,7 @@ export default function Notes() {
                     setNotes(prev => prev.map(n => n.note_id === updated.note_id ? updated : n));
                     closeHistoryModal();
                     showToast('Previous version restored successfully!');
-                } catch (err) {
+                } catch {
                     alert('Failed to restore revision');
                 }
             }

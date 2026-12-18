@@ -425,7 +425,7 @@ export default function Intelligence() {
         setMeta(feedRes.data.meta);
       }
       if (statusRes.data.success) setStatus(statusRes.data.data);
-    } catch (err) {
+    } catch {
       setError('Failed to load intelligence feed.');
     } finally {
       setLoading(false);
@@ -480,7 +480,7 @@ export default function Intelligence() {
       } else {
         setError('Failed to fetch search results.');
       }
-    } catch (err) {
+    } catch {
       setError('Error while searching intelligence.');
     } finally {
       setIsSearching(false);
@@ -525,8 +525,6 @@ export default function Intelligence() {
   };
 
   const handleSelectSuggestion = (s) => {
-    const cleanSymbol = s.symbol ? s.symbol.replace(/^[A-Z]+:/, '') : s.symbol;
-    // We can search by name or symbol, name is usually better for Yahoo Search API
     setSearchQuery(s.name);
     setSuggestions([]);
     setShowSuggestions(false);

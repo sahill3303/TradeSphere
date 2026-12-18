@@ -39,7 +39,7 @@ export function ThemeProvider({ children }) {
             await api.put('/auth/preferences', {
                 preferences: { ...existing, theme: newTheme, accentColor: newColor }
             });
-        } catch (_) { /* fail silently — local state is fine */ }
+        } catch { /* fail silently — local state is fine */ }
     }, []);
 
     const toggleTheme = useCallback(() => {

@@ -30,7 +30,6 @@ export function shouldTrackSubmit(config) {
         '/auth/register',
         '/auth/logout',
         '/chart-state',
-        '/bot/chat',
     ];
     return !ignoredPrefixes.some((prefix) => url.startsWith(prefix));
 }

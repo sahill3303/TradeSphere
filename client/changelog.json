@@ -1,7 +1,8 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Fixed stale Screener cache schema so YoY/QoQ Sales Growth, EBITDA Growth, PAT Growth & ROE filters populate live for all 1,000 NSE stocks",
-    "Added active filter chips with one-click removal so users can combine or clear individual screener criteria easily"
+    "Fixed React hook ordering in Corporate Action modal, chart click inspection after shape dragging, and navbar breadcrumbs for Market Overview, Screener & Paper Trade Entry",
+    "Unified light-mode theme accents across Screener, Market Overview, Watchlist, Portfolio, Paper Trade & Charts Terminal, and fixed mobile bottom-bar overlap on bulk selection",
+    "Removed unused frontend/backend dead code and tightened endpoint & lint checks across the entire codebase"
   ]
 }

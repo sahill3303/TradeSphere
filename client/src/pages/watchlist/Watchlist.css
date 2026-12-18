@@ -661,18 +661,18 @@
   color: var(--color-success);
 }
 
-/* Light-mode vibrant gold & high-contrast action buttons */
+/* Light-mode vibrant accent & high-contrast action buttons */
 [data-theme='light'] .watchlist-tab.active {
-  background: linear-gradient(135deg, #FBBF24 0%, #F59E0B 55%, #D97706 100%);
-  color: #1C1404;
-  border: 1px solid #D97706;
-  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.24);
+  background: linear-gradient(135deg, var(--color-accent-light) 0%, var(--color-gold) 55%, var(--color-gold-dark) 100%);
+  color: var(--color-btn-text);
+  border: 1px solid var(--color-gold-dark);
+  box-shadow: var(--shadow-gold);
 }
 
 [data-theme='light'] .watchlist-sort-chip.active {
-  background: #FEF3C7;
-  border-color: #F59E0B;
-  color: #B45309;
+  background: var(--color-gold-soft);
+  border-color: var(--color-gold);
+  color: var(--color-gold-dark);
 }
 
 [data-theme='light'] .watchlist-chart-btn {

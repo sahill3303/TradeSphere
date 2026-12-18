@@ -738,10 +738,10 @@
 }
 
 [data-theme='light'] .trade-filter-pill.active {
-    background: rgba(194, 138, 19, 0.12);
+    background: var(--color-gold-soft);
     border-color: var(--color-gold);
     color: var(--color-gold-dark, #9b6e0f);
-    box-shadow: 0 1px 4px rgba(194, 138, 19, 0.15);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
 [data-theme='light'] .trade-filter-count {
@@ -750,7 +750,7 @@
 }
 
 [data-theme='light'] .trade-filter-pill.active .trade-filter-count {
-    background: rgba(194, 138, 19, 0.22);
+    background: var(--color-gold-soft);
     color: var(--color-gold-dark, #9b6e0f);
 }
 
@@ -762,7 +762,7 @@
 
 [data-theme='light'] .trade-dots-btn:hover,
 [data-theme='light'] .trade-dots-btn.active {
-    background: rgba(194, 138, 19, 0.15);
+    background: var(--color-gold-soft);
     border-color: var(--color-gold);
     color: var(--color-gold-dark, #9b6e0f);
 }
@@ -808,5 +808,18 @@
 [data-theme='light'] .clean-section-box {
     background: #f8fafc;
     border-color: #e2e8f0;
+}
+
+@media (max-width: 768px) {
+    .bulk-action-bar {
+        bottom: calc(5.2rem + env(safe-area-inset-bottom, 0px));
+        z-index: 2600;
+        width: max-content;
+        max-width: calc(100vw - 1.5rem);
+        padding: 0.55rem 0.9rem;
+        gap: 0.6rem;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
 }
 

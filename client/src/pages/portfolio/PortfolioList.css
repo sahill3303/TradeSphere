@@ -100,9 +100,9 @@
 }
 
 [data-theme='light'] .btn-portfolio-report:hover {
-    background: #fef3c7;
-    border-color: #d97706;
-    color: #92400e;
+    background: var(--color-gold-soft);
+    border-color: var(--color-gold);
+    color: var(--color-gold-dark);
 }
 
 /* ── Investment KPI Banner ── */

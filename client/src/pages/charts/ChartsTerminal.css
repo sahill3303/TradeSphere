@@ -636,7 +636,7 @@
 }
 
 [data-theme='light'] .charts-terminal__fund-sector-row strong {
-  color: #b45309;
+  color: var(--color-gold-dark);
 }
 
 .charts-terminal__fund-skel-k,
@@ -720,9 +720,9 @@
 }
 
 [data-theme='light'] .charts-terminal__insp-btn.is-gold {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #b45309;
+  background: var(--color-gold-soft);
+  border-color: var(--color-gold);
+  color: var(--color-gold-dark);
 }
 
 @media (max-width: 1024px) {
@@ -739,5 +739,12 @@
     height: auto;
     min-height: 220px;
     max-height: 360px;
+  }
+}
+
+@media (max-width: 768px) {
+  .charts-terminal__toast {
+    bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 2rem);
   }
 }

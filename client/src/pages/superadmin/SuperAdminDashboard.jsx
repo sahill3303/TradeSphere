@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/axios';
 import { TableSkeleton } from '../../components/common/Skeleton';
@@ -197,7 +197,7 @@ export default function SuperAdminDashboard() {
     const [generatedPassword, setGeneratedPassword] = useState(null);
 
     // Fetch registered users (Safe sanitized metadata only)
-    const fetchUsers = async () => {
+    const fetchUsers = useCallback(async () => {
         try {
             setLoading(true);
             const { data } = await api.get('/superadmin/users');
@@ -208,10 +208,10 @@ export default function SuperAdminDashboard() {
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     // Fetch system notifications & activity events
-    const fetchNotifications = async () => {
+    const fetchNotifications = useCallback(async () => {
         try {
             const { data } = await api.get('/superadmin/notifications');
             if (data?.notifications) {
@@ -221,15 +221,15 @@ export default function SuperAdminDashboard() {
         } catch (err) {
             console.error('Failed to fetch notifications:', err);
         }
-    };
+    }, []);
 
-    const refreshAll = async () => {
+    const refreshAll = useCallback(async () => {
         await Promise.all([fetchUsers(), fetchNotifications()]);
-    };
+    }, [fetchUsers, fetchNotifications]);
 
     useEffect(() => {
         refreshAll();
-    }, []);
+    }, [refreshAll]);
 
     // Copy Email to Clipboard helper
     const handleCopyEmail = (email) => {

@@ -249,10 +249,46 @@ const INDEX_ALIASES = new Set([
 function normalizeChartSymbol(raw) {
     if (!raw) return '';
     let sym = String(raw).trim();
-    try { sym = decodeURIComponent(sym); } catch { }
+    try { sym = decodeURIComponent(sym); } catch { /* keep raw symbol */ }
     sym = sym.toUpperCase();
     if (INDEX_ALIASES.has(sym)) return sym;
     return sym.replace(/^[A-Z0-9]+:/, '').replace(/\.(NS|BO)$/i, '').trim();
+}
+
+function projectChartPointToPixel(ctx, pt) {
+    if (!ctx || ctx.removed || !ctx.chart || !ctx.series || !pt || !ctx.candleTimes?.length) return null;
+
+    const y = ctx.series.priceToCoordinate(pt.price);
+    if (y == null || isNaN(y)) return null;
+
+    const times = ctx.candleTimes;
+    const n = times.length;
+    const calStep = ctx.calendarStepSec || 86400;
+    let logical;
+    if (pt.time <= times[0]) {
+        logical = (pt.time - times[0]) / calStep;
+    } else if (pt.time >= times[n - 1]) {
+        logical = (n - 1) + (pt.time - times[n - 1]) / calStep;
+    } else {
+        let lo = 0;
+        let hi = n - 1;
+        while (lo < hi - 1) {
+            const mid = (lo + hi) >> 1;
+            if (times[mid] <= pt.time) lo = mid;
+            else hi = mid;
+        }
+        const span = times[hi] - times[lo];
+        const frac = span > 0 ? (pt.time - times[lo]) / span : 0;
+        logical = lo + frac;
+    }
+
+    const floorIdx = Math.floor(logical);
+    const subFrac = logical - floorIdx;
+    const x0 = ctx.chart.timeScale().logicalToCoordinate(floorIdx);
+    const x1 = ctx.chart.timeScale().logicalToCoordinate(floorIdx + 1);
+    if (x0 == null || x1 == null || isNaN(x0) || isNaN(x1)) return null;
+
+    return { x: x0 + subFrac * (x1 - x0), y };
 }
 
 const DEFAULT_INDICATORS = { ema: false, sma200: false, rsi14: false };
@@ -464,7 +500,13 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const [drawings, setDrawings] = useState(() => readCachedDrawings(userId, canonicalSymbol));
     const [selectedId, setSelectedId] = useState(null);
     const [draftDrawing, setDraftDrawing] = useState(null);
-    const [, setRenderTick] = useState(0); // forces SVG re-projection on pan/zoom/resize
+    const [overlayState, setOverlayState] = useState(() => ({
+        tick: 0,
+        svgWidth: 800,
+        overlayHeight: 392,
+        plotWidth: 730,
+        renderCtx: null,
+    })); // stores render-safe layout & projection context on pan/zoom/resize
     const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'loading' | 'saving' | 'saved' | 'error'
     const [lastSavedAt, setLastSavedAt] = useState(null);
     const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
@@ -524,7 +566,6 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         if (typeof window === 'undefined' || !window.matchMedia) return undefined;
         const mq = window.matchMedia('(max-width: 640px)');
         const onChange = (e) => setIsCompactScreen(e.matches);
-        setIsCompactScreen(mq.matches);
         mq.addEventListener?.('change', onChange);
         return () => mq.removeEventListener?.('change', onChange);
     }, []);
@@ -566,7 +607,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                         body: JSON.stringify(payload),
                     }).catch(() => { });
                 }
-            } catch { }
+            } catch { /* ignore sendBeacon unload fallback */ }
             return;
         }
 
@@ -599,12 +640,12 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         if (drawingsChanged && sym) {
             try {
                 localStorage.setItem(getDrawingCacheKey(uid, sym), JSON.stringify(drawingsRef.current));
-            } catch { }
+            } catch { /* ignore quota error */ }
         }
         if (prefsChanged) {
             try {
                 localStorage.setItem(getPrefsCacheKey(uid), JSON.stringify(prefsRef.current));
-            } catch { }
+            } catch { /* ignore quota error */ }
         }
 
         if (!authed || !sym) return;
@@ -635,7 +676,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             if (historyPastRef.current.length > 60) historyPastRef.current.shift();
             historyFutureRef.current = [];
             syncHistoryFlags();
-        } catch { }
+        } catch { /* ignore snapshot serialization error */ }
     }, [syncHistoryFlags]);
 
     const updateDrawings = useCallback((updater, { debounceMs = 450, recordHistory = true } = {}) => {
@@ -654,7 +695,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const prevSnapshot = historyPastRef.current.pop();
         try {
             historyFutureRef.current.push(JSON.parse(JSON.stringify(drawingsRef.current || [])));
-        } catch { }
+        } catch { /* ignore history serialization error */ }
         syncHistoryFlags();
         updateDrawings(prevSnapshot, { debounceMs: 150, recordHistory: false });
         setSelectedId(null);
@@ -665,7 +706,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const nextSnapshot = historyFutureRef.current.pop();
         try {
             historyPastRef.current.push(JSON.parse(JSON.stringify(drawingsRef.current || [])));
-        } catch { }
+        } catch { /* ignore history serialization error */ }
         syncHistoryFlags();
         updateDrawings(nextSnapshot, { debounceMs: 150, recordHistory: false });
         setSelectedId(null);
@@ -807,32 +848,35 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const cachedDrawings = readCachedDrawings(userId, canonicalSymbol);
         const cachedPrefs = readCachedPrefs(userId);
         drawingsRef.current = cachedDrawings;
-        setDrawings(cachedDrawings);
         prefsRef.current = cachedPrefs;
-        setTimeframe(cachedPrefs.timeframe);
-        setChartType(cachedPrefs.chartType);
-        setMagnetEnabled(cachedPrefs.magnetEnabled);
-        setStayInTool(cachedPrefs.stayInTool);
-        setEnabledIndicators(cachedPrefs.indicators);
-        setIndicatorParams(cachedPrefs.indicatorParams || DEFAULT_INDICATOR_PARAMS);
-
-        setSelectedId(null);
-        setDraftDrawing(null);
-        setDragPreview(null);
-        setTextEditor(null);
-        setMeasureResult(null);
         historyPastRef.current = [];
         historyFutureRef.current = [];
-        syncHistoryFlags();
         hasEditedSymbolRef.current = false;
         dirtyRef.current = { symbol: canonicalSymbol, userId, drawings: false, prefs: false };
 
+        queueMicrotask(() => {
+            if (cancelled) return;
+            setDrawings(cachedDrawings);
+            setTimeframe(cachedPrefs.timeframe);
+            setChartType(cachedPrefs.chartType);
+            setMagnetEnabled(cachedPrefs.magnetEnabled);
+            setStayInTool(cachedPrefs.stayInTool);
+            setEnabledIndicators(cachedPrefs.indicators);
+            setIndicatorParams(cachedPrefs.indicatorParams || DEFAULT_INDICATOR_PARAMS);
+
+            setSelectedId(null);
+            setDraftDrawing(null);
+            setDragPreview(null);
+            setTextEditor(null);
+            setMeasureResult(null);
+            syncHistoryFlags();
+            setSyncStatus(isAuthenticated ? 'loading' : 'idle');
+        });
+
         if (!isAuthenticated) {
-            setSyncStatus('idle');
             return undefined;
         }
 
-        setSyncStatus('loading');
         api.get(`/chart-state/${encodeURIComponent(canonicalSymbol)}`)
             .then(({ data }) => {
                 if (cancelled || !data?.success || !data?.data) return;
@@ -844,7 +888,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                     setDrawings(serverDrawings);
                     try {
                         localStorage.setItem(getDrawingCacheKey(userId, canonicalSymbol), JSON.stringify(serverDrawings));
-                    } catch { }
+                    } catch { /* ignore storage quota error */ }
 
                     if (serverPrefs && typeof serverPrefs === 'object') {
                         const mergedPrefs = {
@@ -862,7 +906,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                         setIndicatorParams(mergedPrefs.indicatorParams);
                         try {
                             localStorage.setItem(getPrefsCacheKey(userId), JSON.stringify(mergedPrefs));
-                        } catch { }
+                        } catch { /* ignore storage quota error */ }
                     }
                     setSyncStatus(serverDrawings.length > 0 || serverPrefs ? 'saved' : 'idle');
                     setLastSavedAt(data.data.updatedAt ? new Date(data.data.updatedAt) : null);
@@ -992,17 +1036,21 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         if (!symbol) return;
         let cancelled = false;
 
-        setLoading(true);
-        setError('');
-        setHoverPoint(null);
-        setInspectedCandleIdx(null);
-        setActivePatternId(null);
-
-        api.get(`/screener/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(timeframe)}`)
-            .then(({ data }) => {
-                if (!cancelled && data.success && data.data) {
+        Promise.resolve().then(() => {
+            if (cancelled) return null;
+            setLoading(true);
+            setError('');
+            setHoverPoint(null);
+            setInspectedCandleIdx(null);
+            setActivePatternId(null);
+            return api.get(`/screener/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(timeframe)}`);
+        })
+            .then((res) => {
+                if (!res || cancelled) return;
+                const { data } = res;
+                if (data.success && data.data) {
                     setChartData(data.data);
-                } else if (!cancelled) {
+                } else {
                     setError('Chart data unavailable for this symbol.');
                 }
             })
@@ -1160,7 +1208,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                 } : {}),
             },
             handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
-            handleScroll: { mouseWheel: true, pressedMouseMove: activeTool === 'pan' },
+            handleScroll: { mouseWheel: true, pressedMouseMove: activeToolRef.current === 'pan' },
         });
 
         const rupeePriceFormat = {
@@ -1312,8 +1360,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
         // Default to a readable recent window on multi-year daily/weekly charts so users can scroll back freely
         const totalBars = chartData.candles.length;
-        if (!chartData.intraday && totalBars > 180 && (timeframe === '1D' || timeframe === '1W')) {
-            const initialBarsToShow = timeframe === '1D' ? 160 : 220;
+        const activeTf = chartData.timeframe || prefsRef.current.timeframe;
+        if (!chartData.intraday && totalBars > 180 && (activeTf === '1D' || activeTf === '1W')) {
+            const initialBarsToShow = activeTf === '1D' ? 160 : 220;
             chart.timeScale().setVisibleLogicalRange({
                 from: Math.max(0, totalBars - initialBarsToShow),
                 to: totalBars + 6,
@@ -1343,7 +1392,29 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             if (c) setHoverPoint(c);
         });
 
-        const bumpTick = () => setRenderTick(t => t + 1);
+        const renderCtx = {
+            chart,
+            series: mainSeries,
+            candleTimes: timesSec,
+            calendarStepSec: calendarStepSecRef.current,
+            barStepSec: barStepSecRef.current,
+            removed: false,
+        };
+        const bumpTick = () => {
+            if (renderCtx.removed || !containerRef.current) return;
+            const w = containerRef.current.clientWidth || 800;
+            const p0h = chart.paneSize?.(0)?.height;
+            const oh = p0h && p0h > 40 ? p0h : Math.max(120, effectiveHeight - 28);
+            const tsw = chart.timeScale?.()?.width?.();
+            const pw = tsw > 0 ? tsw : Math.max(200, w - 70);
+            setOverlayState(prev => ({
+                tick: prev.tick + 1,
+                svgWidth: w,
+                overlayHeight: oh,
+                plotWidth: pw,
+                renderCtx,
+            }));
+        };
         chart.timeScale().subscribeVisibleLogicalRangeChange(bumpTick);
         chart.timeScale().subscribeVisibleTimeRangeChange(bumpTick);
 
@@ -1477,6 +1548,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const syncTimer = setTimeout(bumpTick, 80);
 
         return () => {
+            renderCtx.removed = true;
             clearHold();
             el.removeEventListener('pointerdown', onPointerDown, true);
             el.removeEventListener('pointermove', onPointerMove, true);
@@ -1829,7 +1901,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
     const startShapeDrag = (e, drawing, handleKey) => {
         e.stopPropagation();
         e.preventDefault();
-        recentDrawingClickRef.current = Date.now();
+        recentDrawingClickRef.current = 1;
         setSelectedId(drawing.id);
 
         const coords = getLocalCoords(e);
@@ -2021,6 +2093,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             const st = dragStateRef.current;
             dragStateRef.current = null;
             setDragPreview(null);
+            setTimeout(() => { recentDrawingClickRef.current = 0; }, 220);
             if (st?.moved) {
                 pushHistorySnapshot(st.origDrawings);
                 scheduleAutosave({ drawingsChanged: true, debounceMs: 80 });
@@ -2099,14 +2172,17 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         setTextEditor(null);
     };
 
-    const allShapes = draftDrawing ? [...drawings, draftDrawing] : drawings;
-    const svgWidth = containerRef.current?.clientWidth || 800;
-    const pane0Height = chartRef.current?.paneSize?.(0)?.height;
-    const overlayHeight = pane0Height && pane0Height > 40 ? pane0Height : Math.max(120, effectiveHeight - 28);
-    const measuredTimeScaleWidth = chartRef.current?.timeScale?.()?.width?.();
-    const plotWidth = measuredTimeScaleWidth > 0 ? measuredTimeScaleWidth : Math.max(200, svgWidth - 70);
+    const renderPointToPixel = useCallback(
+        (pt) => projectChartPointToPixel(overlayState.renderCtx, pt),
+        [overlayState]
+    );
 
-    const candlesList = chartData?.candles || [];
+    const allShapes = draftDrawing ? [...drawings, draftDrawing] : drawings;
+    const svgWidth = overlayState.svgWidth || 800;
+    const overlayHeight = overlayState.overlayHeight > 40 ? overlayState.overlayHeight : Math.max(120, effectiveHeight - 28);
+    const plotWidth = overlayState.plotWidth > 0 ? overlayState.plotWidth : Math.max(200, svgWidth - 70);
+
+    const candlesList = useMemo(() => chartData?.candles || [], [chartData?.candles]);
     const lastCandle = candlesList.length
         ? {
             ...candlesList[candlesList.length - 1],
@@ -2160,15 +2236,15 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             ? { p1: draftDrawing.p1, p2: draftDrawing.p2 }
             : measureResult;
         if (!m || !m.p1 || !m.p2) return null;
-        const c1 = pointToPixel(m.p1);
-        const c2 = pointToPixel(m.p2);
+        const c1 = renderPointToPixel(m.p1);
+        const c2 = renderPointToPixel(m.p2);
         if (!c1 || !c2) return null;
         const delta = m.p2.price - m.p1.price;
         const pct = m.p1.price > 0 ? (delta / m.p1.price) * 100 : 0;
-        const step = barStepSecRef.current || 86400;
+        const step = overlayState.renderCtx?.barStepSec || 86400;
         const bars = Math.max(1, Math.round(Math.abs(m.p2.time - m.p1.time) / step));
         return { c1, c2, delta, pct, bars };
-    }, [activeTool, draftDrawing, measureResult, pointToPixel]);
+    }, [activeTool, draftDrawing, measureResult, renderPointToPixel, overlayState.renderCtx]);
 
     // Helper for computing ray end coordinates extended cleanly to plotWidth
     const getRayEnd = (c1, c2, extendRight) => {
@@ -3686,8 +3762,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     return patternsToDraw.map(pat => (
                                         <g key={`auto-pat-${pat.id}`} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'none' }}>
                                             {(pat.lines || []).map((line, lIdx) => {
-                                                const c1 = pointToPixel({ time: toUnixSec(line.p1.time), price: line.p1.price });
-                                                const c2 = pointToPixel({ time: toUnixSec(line.p2.time), price: line.p2.price });
+                                                const c1 = renderPointToPixel({ time: toUnixSec(line.p1.time), price: line.p1.price });
+                                                const c2 = renderPointToPixel({ time: toUnixSec(line.p2.time), price: line.p2.price });
                                                 if (!c1 || !c2) return null;
                                                 return (
                                                     <line
@@ -3811,7 +3887,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     const dashAttr = d.dashed ? '6 4' : undefined;
 
                                     if (d.type === 'hline' || d.type === 'hray') {
-                                        const pt = pointToPixel({ time: d.startTime || candleTimesRef.current[0] || 0, price: d.price });
+                                        const pt = renderPointToPixel({ time: d.startTime || overlayState.renderCtx?.candleTimes?.[0] || 0, price: d.price });
                                         if (!pt) return null;
                                         const startX = d.type === 'hray' ? Math.max(0, pt.x) : 0;
                                         return (
@@ -3887,8 +3963,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     }
 
                                     if (d.type === 'line' || d.type === 'ray') {
-                                        const c1 = pointToPixel(d.p1);
-                                        const c2 = pointToPixel(d.p2);
+                                        const c1 = renderPointToPixel(d.p1);
+                                        const c2 = renderPointToPixel(d.p2);
                                         if (!c1 || !c2) return null;
                                         const endPt = getRayEnd(c1, c2, d.type === 'ray');
                                         return (
@@ -3950,8 +4026,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     }
 
                                     if (d.type === 'rect') {
-                                        const c1 = pointToPixel(d.p1);
-                                        const c2 = pointToPixel(d.p2);
+                                        const c1 = renderPointToPixel(d.p1);
+                                        const c2 = renderPointToPixel(d.p2);
                                         if (!c1 || !c2) return null;
                                         const x = Math.min(c1.x, c2.x);
                                         const y = Math.min(c1.y, c2.y);
@@ -3995,8 +4071,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     }
 
                                     if (d.type === 'fib') {
-                                        const c1 = pointToPixel(d.p1);
-                                        const c2 = pointToPixel(d.p2);
+                                        const c1 = renderPointToPixel(d.p1);
+                                        const c2 = renderPointToPixel(d.p2);
                                         if (!c1 || !c2) return null;
                                         const xLeft = Math.min(c1.x, c2.x);
                                         const w = Math.max(40, Math.abs(c2.x - c1.x));
@@ -4014,7 +4090,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                                 />
                                                 {FIB_LEVELS.map((fib) => {
                                                     const priceVal = Number((d.p2.price - diff * fib.level).toFixed(2));
-                                                    const ptY = pointToPixel({ time: d.p1.time, price: priceVal })?.y;
+                                                    const ptY = renderPointToPixel({ time: d.p1.time, price: priceVal })?.y;
                                                     if (ptY == null) return null;
                                                     const fibColor = (isLight && fib.color === '#94a3b8') ? '#64748b' : fib.color;
                                                     return (
@@ -4042,9 +4118,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     }
 
                                     if (d.type === 'long' || d.type === 'short') {
-                                        const pEntry = pointToPixel({ time: d.startTime, price: d.entry });
-                                        const pEndTgt = pointToPixel({ time: d.endTime, price: d.target });
-                                        const pStop = pointToPixel({ time: d.startTime, price: d.stop });
+                                        const pEntry = renderPointToPixel({ time: d.startTime, price: d.entry });
+                                        const pEndTgt = renderPointToPixel({ time: d.endTime, price: d.target });
+                                        const pStop = renderPointToPixel({ time: d.startTime, price: d.stop });
                                         if (!pEntry || !pEndTgt || !pStop) return null;
 
                                         const xLeft = Math.min(pEntry.x, pEndTgt.x);
@@ -4186,7 +4262,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     }
 
                                     if (d.type === 'brush' && Array.isArray(d.points) && d.points.length >= 2) {
-                                        const pxPts = d.points.map(p => pointToPixel(p)).filter(Boolean);
+                                        const pxPts = d.points.map(p => renderPointToPixel(p)).filter(Boolean);
                                         if (pxPts.length < 2) return null;
                                         const pathD = pxPts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
                                         return (
@@ -4227,7 +4303,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     }
 
                                     if (d.type === 'text' && d.p1 && d.text) {
-                                        const c1 = pointToPixel(d.p1);
+                                        const c1 = renderPointToPixel(d.p1);
                                         if (!c1) return null;
                                         const fs = d.fontSize || 13;
                                         const labelText = String(d.text);

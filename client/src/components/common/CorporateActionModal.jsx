@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import {
     Split, ArrowRight, Check, AlertCircle, Calendar, X,
     Sparkles, ShieldCheck, Scale, RefreshCw
@@ -27,34 +27,6 @@ const PRESETS = {
     ]
 };
 
-/**
- * Layer 3 Watchdog: Heuristic detection of stock splits / bonus issues
- * Compares entry_price vs CMP to see if it matches standard corporate action ratios.
- */
-export function detectPotentialSplit(entryPrice, currentPrice) {
-    const entry = Number(entryPrice);
-    const cmp = Number(currentPrice);
-    if (!entry || !cmp || entry <= 0 || cmp <= 0) return null;
-    const ratio = entry / cmp;
-
-    if (ratio >= 8.5 && ratio <= 11.5) {
-        return { action: 'STOCK_SPLIT', ratio: { from: 1, to: 10 }, label: '⚡ Split Detected (~1:10)', desc: 'Current price is ~1/10th of entry (likely 1:10 split)' };
-    }
-    if (ratio >= 4.4 && ratio <= 5.6) {
-        return { action: 'STOCK_SPLIT', ratio: { from: 1, to: 5 }, label: '⚡ Split Detected (~1:5)', desc: 'Current price is ~1/5th of entry (likely 1:5 split)' };
-    }
-    if (ratio >= 3.5 && ratio <= 4.5) {
-        return { action: 'STOCK_SPLIT', ratio: { from: 1, to: 4 }, label: '⚡ Split Detected (~1:4)', desc: 'Current price is ~1/4th of entry (likely 1:4 split)' };
-    }
-    if (ratio >= 2.6 && ratio <= 3.4) {
-        return { action: 'STOCK_SPLIT', ratio: { from: 1, to: 3 }, label: '⚡ Split / Bonus (~1:3)', desc: 'Current price is ~1/3rd of entry (likely 1:3 split or 2:1 bonus)' };
-    }
-    if (ratio >= 1.75 && ratio <= 2.25) {
-        return { action: 'STOCK_SPLIT', ratio: { from: 1, to: 2 }, label: '⚡ Split / Bonus (~1:2)', desc: 'Current price is ~1/2 of entry (likely 1:2 split or 1:1 bonus)' };
-    }
-    return null;
-}
-
 export default function CorporateActionModal({
     trade,
     initialAction = 'STOCK_SPLIT',
@@ -62,8 +34,6 @@ export default function CorporateActionModal({
     onClose,
     onSuccess
 }) {
-    if (!trade) return null;
-
     const [actionType, setActionType] = useState(initialAction);
     const [ratioFrom, setRatioFrom] = useState(initialRatio.from || 1);
     const [ratioTo, setRatioTo] = useState(initialRatio.to || 10);
@@ -81,9 +51,9 @@ export default function CorporateActionModal({
 
     // Calculate Projected Holding
     const projection = useMemo(() => {
-        const oldQty = Number(trade.quantity) || 0;
-        const oldPrice = Number(trade.entry_price) || 0;
-        const lev = Number(trade.leverage) || 1;
+        const oldQty = Number(trade?.quantity) || 0;
+        const oldPrice = Number(trade?.entry_price) || 0;
+        const lev = Number(trade?.leverage) || 1;
         const oldInvested = (oldPrice * oldQty) / lev;
 
         const numFrom = parseFloat(ratioFrom) || 1;
@@ -114,8 +84,8 @@ export default function CorporateActionModal({
         const projInvested = (projPrice * projQty) / lev;
 
         // Target & SL
-        const oldTarget = trade.target ? Number(trade.target) : null;
-        const oldSL = trade.stop_loss ? Number(trade.stop_loss) : null;
+        const oldTarget = trade?.target ? Number(trade.target) : null;
+        const oldSL = trade?.stop_loss ? Number(trade.stop_loss) : null;
         const projTarget = (adjustTargetSl && oldTarget && multiplier > 0) ? oldTarget / multiplier : oldTarget;
         const projSL = (adjustTargetSl && oldSL && multiplier > 0) ? oldSL / multiplier : oldSL;
 
@@ -134,6 +104,8 @@ export default function CorporateActionModal({
             qtyDiff: projQty - oldQty
         };
     }, [trade, actionType, ratioFrom, ratioTo, adjustTargetSl, customQty, customPrice]);
+
+    if (!trade) return null;
 
     const handleSubmit = async (e) => {
         e.preventDefault();

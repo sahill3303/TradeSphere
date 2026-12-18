@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useRef, useMemo } from 'react';
+import { Fragment, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -79,9 +79,33 @@ export default function Watchlist() {
     const searchInputRef = useRef(null);
     const searchContainerRef = useRef(null);
 
+    const fetchData = useCallback(async () => {
+        try {
+            setLoading(true);
+            const [catsRes, symsRes] = await Promise.all([
+                api.get('/watchlist/categories'),
+                api.get('/watchlist')
+            ]);
+
+            if (catsRes.data.success) {
+                setCategories(catsRes.data.data);
+                if (catsRes.data.data.length > 0) {
+                    setActiveCategory(prev => prev || catsRes.data.data[0].name);
+                }
+            }
+            if (symsRes.data.success) {
+                setSymbols(symsRes.data.data);
+            }
+        } catch (error) {
+            console.error('Failed to fetch watchlist data', error);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
     useEffect(() => {
         fetchData();
-    }, []);
+    }, [fetchData]);
 
     // Close suggestions/picker when clicking outside search area
     useEffect(() => {
@@ -93,30 +117,6 @@ export default function Watchlist() {
         document.addEventListener('mousedown', handleOutside);
         return () => document.removeEventListener('mousedown', handleOutside);
     }, []);
-
-    const fetchData = async () => {
-        try {
-            setLoading(true);
-            const [catsRes, symsRes] = await Promise.all([
-                api.get('/watchlist/categories'),
-                api.get('/watchlist')
-            ]);
-
-            if (catsRes.data.success) {
-                setCategories(catsRes.data.data);
-                if (catsRes.data.data.length > 0 && !activeCategory) {
-                    setActiveCategory(catsRes.data.data[0].name);
-                }
-            }
-            if (symsRes.data.success) {
-                setSymbols(symsRes.data.data);
-            }
-        } catch (error) {
-            console.error('Failed to fetch watchlist data', error);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const categoryCounts = useMemo(() => {
         const counts = {};
@@ -155,7 +155,7 @@ export default function Watchlist() {
                     const merged = { ...prev, ...data.data };
                     try {
                         localStorage.setItem(SECTOR_CACHE_KEY, JSON.stringify(merged));
-                    } catch { }
+                    } catch { /* ignore storage quota errors */ }
                     return merged;
                 });
             }

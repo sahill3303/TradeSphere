@@ -108,7 +108,6 @@ function StockAnalysis() {
     const [chartSnapshot, setChartSnapshot] = useState({ timeframe: '1D', candles: [], loading: true });
     const [requestedTimeframe, setRequestedTimeframe] = useState(null);
     const [resultsView, setResultsView] = useState('quarterly');
-    const [shareholdingView, setShareholdingView] = useState('quarterly');
 
     const handleChartSnapshot = useCallback((snap) => {
         setChartSnapshot(snap);
@@ -146,7 +145,8 @@ function StockAnalysis() {
                 setWatchlistGroups(groups);
 
                 // Include recently searched stocks in discovery price fetch
-                recentSymbols.forEach((r) => {
+                const recentAtLoad = readUserRecentResearch(user?.id);
+                recentAtLoad.forEach((r) => {
                     if (r?.symbol) allSyms.add(String(r.symbol).toUpperCase());
                 });
 
@@ -157,7 +157,7 @@ function StockAnalysis() {
                 }
             })
             .catch(() => {
-                const recentList = recentSymbols.map(r => r?.symbol).filter(Boolean);
+                const recentList = readUserRecentResearch(user?.id).map(r => r?.symbol).filter(Boolean);
                 if (recentList.length > 0) {
                     fetchBatchPricesCached(recentList).then((pMap) => {
                         if (active && pMap) setDiscoveryPrices(pMap);
@@ -166,7 +166,7 @@ function StockAnalysis() {
             });
 
         return () => { active = false; };
-    }, []);
+    }, [user?.id]);
 
     // Close suggestions when clicking outside
     useEffect(() => {
@@ -213,21 +213,13 @@ function StockAnalysis() {
         }, 350);
     }
 
-    function saveRecentSymbol(sym, name) {
+    const saveRecentSymbol = useCallback((sym, name) => {
         const next = saveUserRecentResearch(user?.id, sym, name, 6);
         setRecentSymbols(next);
-    }
+    }, [user?.id]);
 
-    function handleSelectSuggestion(s) {
-        const cleanSymbol = (s.symbol ? s.symbol.replace(/^[A-Z]+:/, '') : '').toUpperCase();
-        setSymbol(cleanSymbol);
-        setSuggestions([]);
-        setShowSuggestions(false);
-        triggerSearch(cleanSymbol);
-    }
-
-    const triggerSearch = async (sym) => {
-        const s = (sym || symbol).trim().toUpperCase();
+    const runSearch = useCallback(async (targetSym) => {
+        const s = String(targetSym || '').trim().toUpperCase();
         if (!s) return;
         setSymbol(s);
         setShowSuggestions(false);
@@ -260,6 +252,18 @@ function StockAnalysis() {
         } finally {
             setLoading(false);
         }
+    }, [horizon, saveRecentSymbol]);
+
+    function handleSelectSuggestion(s) {
+        const cleanSymbol = (s.symbol ? s.symbol.replace(/^[A-Z]+:/, '') : '').toUpperCase();
+        setSymbol(cleanSymbol);
+        setSuggestions([]);
+        setShowSuggestions(false);
+        runSearch(cleanSymbol);
+    }
+
+    const triggerSearch = (sym) => {
+        runSearch(sym || symbol);
     };
 
     const handleSearch = (e) => {
@@ -272,9 +276,9 @@ function StockAnalysis() {
         const urlSym = (searchParams.get('symbol') || '').trim().toUpperCase();
         if (urlSym && urlSym !== lastUrlSymbolRef.current) {
             lastUrlSymbolRef.current = urlSym;
-            triggerSearch(urlSym);
+            runSearch(urlSym);
         }
-    }, [searchParams]);
+    }, [searchParams, runSearch]);
 
     const ai = data?.aiSummary;
 

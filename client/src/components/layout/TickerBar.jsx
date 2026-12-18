@@ -49,13 +49,15 @@ export default function TickerBar() {
                 if (wlRes.data && wlRes.data.success && Array.isArray(wlRes.data.data)) {
                     watchlistItems = wlRes.data.data;
                 }
-            } catch (err) {
+            } catch {
                 try {
                     const fallbackRes = await api.get('/watchlist');
                     if (fallbackRes.data && fallbackRes.data.success && Array.isArray(fallbackRes.data.data)) {
                         watchlistItems = fallbackRes.data.data;
                     }
-                } catch (_) {}
+                } catch {
+                    /* fallback to default indices only */
+                }
             }
 
             const watchlistSymbols = watchlistItems.map(item => {

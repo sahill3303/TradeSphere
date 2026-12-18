@@ -78,9 +78,9 @@
 }
 
 [data-theme='light'] .mo-reload-btn {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #b45309;
+  background: var(--color-gold-soft);
+  border-color: var(--color-gold);
+  color: var(--color-gold-dark);
 }
 
 /* Sections */
@@ -272,9 +272,9 @@
 }
 
 [data-theme='light'] .mo-tab-btn.active {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
+  background: var(--color-gold-soft);
+  border-color: var(--color-gold);
+  color: var(--color-gold-dark);
 }
 
 .mo-cap-pills {
@@ -305,8 +305,8 @@
 }
 
 [data-theme='light'] .mo-cap-btn.active {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--color-gold-soft);
+  color: var(--color-gold-dark);
 }
 
 /* Filter Bar */

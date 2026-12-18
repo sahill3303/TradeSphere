@@ -13,6 +13,8 @@ import { UserAvatar } from '../common/AvatarPicker';
 
 const PAGE_CONFIG = {
     '/dashboard': { title: 'Dashboard', section: 'Market' },
+    '/market-overview': { title: 'Market Overview', section: 'Market' },
+    '/screener': { title: 'Stock Screener', section: 'Market' },
     '/watchlist': { title: 'Watchlist', section: 'Market' },
     '/charts': { title: 'Charts Terminal', section: 'Market' },
     '/intelligence': { title: 'Intelligence', section: 'Market' },
@@ -20,6 +22,7 @@ const PAGE_CONFIG = {
     '/trades': { title: 'Trades', section: 'Trades & Portfolio' },
     '/portfolio': { title: 'Portfolio', section: 'Trades & Portfolio' },
     '/paper-trade': { title: 'Paper Trading', section: 'Trading' },
+    '/paper-trade/open': { title: 'Paper Trade Entry', section: 'Trading' },
     '/analysis': { title: 'Research', section: 'Research' },
     '/notes': { title: 'Notes', section: 'Research' },
     '/clients': { title: 'Your Accounts', section: 'Management' },

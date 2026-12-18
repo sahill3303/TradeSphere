@@ -47,7 +47,7 @@ export default function PaperTrade() {
     const [viewMode, setViewMode] = useState(() => {
         try {
             return localStorage.getItem('paper_trade_view_mode') || 'table';
-        } catch (_) {
+        } catch {
             return 'table';
         }
     });
@@ -340,7 +340,7 @@ export default function PaperTrade() {
         if (rawDate) {
             try {
                 formattedDate = new Date(rawDate).toISOString().split('T')[0];
-            } catch (_) {}
+            } catch { /* ignore invalid date */ }
         }
 
         setEditForm({
@@ -715,7 +715,7 @@ export default function PaperTrade() {
                                 className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`}
                                 onClick={() => {
                                     setViewMode('table');
-                                    try { localStorage.setItem('paper_trade_view_mode', 'table'); } catch (_) {}
+                                    try { localStorage.setItem('paper_trade_view_mode', 'table'); } catch { /* ignore storage error */ }
                                 }}
                                 title="Table View"
                             >
@@ -726,7 +726,7 @@ export default function PaperTrade() {
                                 className={`view-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
                                 onClick={() => {
                                     setViewMode('cards');
-                                    try { localStorage.setItem('paper_trade_view_mode', 'cards'); } catch (_) {}
+                                    try { localStorage.setItem('paper_trade_view_mode', 'cards'); } catch { /* ignore storage error */ }
                                 }}
                                 title="List / Cards View"
                             >
@@ -807,7 +807,6 @@ export default function PaperTrade() {
                             const lev = Number(t.leverage) || 1;
                             const isLeveragedProduct = t.trade_type === 'INTRADAY' || t.trade_type === 'MTF' || lev > 1;
                             const marginUsed = t.margin_used !== null ? Number(t.margin_used) : Number((totalVal / lev).toFixed(2));
-                            const brokerFund = t.broker_funding !== null ? Number(t.broker_funding) : Math.max(0, totalVal - marginUsed);
                             const adjustedPrice = lev > 1 ? Number((Number(t.entry_price) / lev).toFixed(2)) : Number(t.entry_price);
 
                             const cmp = prices[t.stock_name] ?? (t.status === 'CLOSED' ? Number(t.exit_price) : Number(t.entry_price));
@@ -1570,10 +1569,8 @@ export default function PaperTrade() {
                 const exitTotalCost = Number(exitTradeModal.entry_price) * totalHoldingQty;
                 const exitLev = Number(exitTradeModal.leverage) || 1;
                 const isShort = exitTradeModal.trade_mode === 'SELL';
-                const isLeveragedProduct = exitTradeModal.trade_type === 'INTRADAY' || exitTradeModal.trade_type === 'MTF' || exitLev > 1;
 
                 const exitMarginUsed = exitTradeModal.margin_used !== null ? Number(exitTradeModal.margin_used) : Number((exitTotalCost / exitLev).toFixed(2));
-                const exitBrokerFund = exitTradeModal.broker_funding !== null ? Number(exitTradeModal.broker_funding) : Math.max(0, exitTotalCost - exitMarginUsed);
 
                 const currentExitQty = exitForm.quantity ? Number(exitForm.quantity) : totalHoldingQty;
                 const estExitP = Number(exitForm.exit_price) || 0;
@@ -2009,7 +2006,6 @@ export default function PaperTrade() {
                                     <tbody>
                                         {ledgerTransactions.map((tx, idx) => {
                                             const isAdd = tx.action_type === 'ADD_BUY' || tx.action_type === 'INITIAL_ENTRY';
-                                            const isExit = tx.action_type === 'PARTIAL_EXIT' || tx.action_type === 'FULL_EXIT';
                                             const txVal = Number(tx.price) * Number(tx.quantity);
                                             const hasPnl = tx.realized_pnl !== null && tx.realized_pnl !== undefined;
                                             const pnlVal = hasPnl ? Number(tx.realized_pnl) : 0;

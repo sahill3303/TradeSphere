@@ -14,7 +14,8 @@ import { downloadTradesWorkbook } from '../../utils/tradeReports';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { Skeleton, KpiSkeleton, CardSkeleton, TableSkeleton, LoadingBanner } from '../../components/common/Skeleton';
-import CorporateActionModal, { detectPotentialSplit } from '../../components/common/CorporateActionModal';
+import CorporateActionModal from '../../components/common/CorporateActionModal';
+import { detectPotentialSplit } from '../../utils/corporateAction';
 import AccountRequiredModal from '../../components/common/AccountRequiredModal';
 import StockLogo from '../../components/common/StockLogo';
 import TradeLifecycleLog from '../../components/trades/TradeLifecycleLog';
@@ -210,8 +211,9 @@ export default function TradesList() {
     const [modalNoteError, setModalNoteError] = useState('');
 
     // Fetch notes whenever viewTradeModal opens
+    const viewModalTradeId = viewTradeModal?.trade_id;
     useEffect(() => {
-        if (!viewTradeModal) {
+        if (!viewModalTradeId) {
             setModalTradeNotes([]);
             setNewModalNoteText('');
             setModalNoteError('');
@@ -219,13 +221,18 @@ export default function TradesList() {
         }
         setLoadingModalNotes(true);
         setModalNoteError('');
-        api.get(`/trades/${viewTradeModal.trade_id}`)
+        api.get(`/trades/${viewModalTradeId}`)
             .then(({ data }) => {
                 if (data?.notes) {
                     setModalTradeNotes(data.notes);
                 }
-                if (data?.clients && (!viewTradeModal.clients || viewTradeModal.clients.length === 0)) {
-                    setViewTradeModal(prev => prev ? ({ ...prev, clients: data.clients }) : null);
+                if (data?.clients) {
+                    setViewTradeModal(prev => {
+                        if (!prev) return null;
+                        return (!prev.clients || prev.clients.length === 0)
+                            ? { ...prev, clients: data.clients }
+                            : prev;
+                    });
                 }
             })
             .catch(err => {
@@ -234,7 +241,7 @@ export default function TradesList() {
             .finally(() => {
                 setLoadingModalNotes(false);
             });
-    }, [viewTradeModal?.trade_id]);
+    }, [viewModalTradeId]);
 
     const handleAddModalNote = async (e) => {
         e.preventDefault();
@@ -273,11 +280,9 @@ export default function TradesList() {
 
     // Sub-filters for Active Trading tab
     const [activeSubFilter, setActiveSubFilter] = useState(''); // '' (All) | 'INTRADAY' | 'SWING' | 'MTF'
-    const [closedSubFilter, setClosedSubFilter] = useState(''); // '' (All) | 'TRADING' | 'INVESTMENT'
     const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
 
     // Actions state
-    const [deletingId, setDeletingId] = useState(null);
     const [exitTradeModal, setExitTradeModal] = useState(null);
     const [exitSubmitting, setExitSubmitting] = useState(false);
     const [exitForm, setExitForm] = useState({
@@ -329,8 +334,6 @@ export default function TradesList() {
 
     // Soft deleted state
     const [deleted, setDeleted] = useState([]);
-    const [deletedLoading, setDeletedLoading] = useState(false);
-    const [deletedError, setDeletedError] = useState('');
     const [restoringId, setRestoringId] = useState(null);
     const [hardDeletingId, setHardDeletingId] = useState(null);
 
@@ -367,15 +370,11 @@ export default function TradesList() {
 
     // Fetch deleted trades data
     const fetchDeleted = useCallback(async () => {
-        setDeletedLoading(true);
-        setDeletedError('');
         try {
             const { data } = await api.get('/trades/deleted');
             setDeleted(data || []);
-        } catch {
-            setDeletedError('Failed to load deleted trades.');
-        } finally {
-            setDeletedLoading(false);
+        } catch (err) {
+            console.error('Failed to load deleted trades:', err);
         }
     }, []);
 
@@ -406,7 +405,8 @@ export default function TradesList() {
                     setShowAccountRequiredModal(true);
                     return;
                 }
-            } catch (_) {
+            } catch {
+                /* fallback: continue to trade page even if client check fails */
             } finally {
                 setCheckingAccount(false);
             }
@@ -664,7 +664,7 @@ export default function TradesList() {
             avgLoss,
             avgRRRatio,
         };
-    }, [scopedBaseTrades, prices, activeTab, activeSubFilter, closedSubFilter]);
+    }, [scopedBaseTrades, prices, activeTab, activeSubFilter]);
 
     // Sorting Handler
     const handleSort = (key) => {
@@ -697,8 +697,6 @@ export default function TradesList() {
             return scopedBaseTrades.filter(t => {
                 if (t.status !== 'CLOSED') return false;
                 if (activeSubFilter) return matchesSetupType(t, activeSubFilter);
-                if (closedSubFilter === 'TRADING') return isTrading(t);
-                if (closedSubFilter === 'INVESTMENT') return isInvestment(t);
                 return true;
             });
         }
@@ -712,7 +710,7 @@ export default function TradesList() {
             if (activeSubFilter) return matchesSetupType(t, activeSubFilter);
             return true;
         });
-    }, [scopedBaseTrades, deleted, activeTab, activeSubFilter, closedSubFilter]);
+    }, [scopedBaseTrades, deleted, activeTab, activeSubFilter]);
 
     // Sorted Trades
     const sortedTrades = useMemo(() => {
@@ -1133,7 +1131,7 @@ export default function TradesList() {
         if (rawDate) {
             try {
                 formattedDate = new Date(rawDate).toISOString().split('T')[0];
-            } catch (_) {}
+            } catch { /* ignore invalid date */ }
         }
 
         setEditForm({
@@ -1203,7 +1201,6 @@ export default function TradesList() {
             message: `Move "${stockName}" to Deleted Trades?`,
             variant: 'warning',
             onConfirm: async () => {
-                setDeletingId(tradeId);
                 try {
                     await api.delete(`/trades/${tradeId}`);
                     setTrades(prev => prev.filter(t => t.trade_id !== tradeId));
@@ -1220,8 +1217,6 @@ export default function TradesList() {
                         variant: 'danger',
                         alertOnly: true
                     });
-                } finally {
-                    setDeletingId(null);
                 }
             }
         });

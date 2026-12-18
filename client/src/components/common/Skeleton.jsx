@@ -238,7 +238,6 @@ export function TableSkeleton({
 export function ChartSkeleton({
     height = 280,
     caption = 'Calculating performance & benchmark returns...',
-    subcaption = 'Syncing historical equity curves with NIFTY 50 index data',
     className = ''
 }) {
     return (

@@ -1,4 +1,5 @@
 import express from 'express';
+import verifyToken from '../middleware/verifyToken.js';
 import {
   getFeedHandler,
   getItemHandler,
@@ -23,7 +24,7 @@ router.get('/feed/:id', getItemHandler);
 // GET /api/intelligence/pipeline/status
 router.get('/pipeline/status', getPipelineStatusHandler);
 
-// POST /api/intelligence/pipeline/run  (admin trigger)
-router.post('/pipeline/run', triggerPipelineHandler);
+// POST /api/intelligence/pipeline/run  (authenticated trigger)
+router.post('/pipeline/run', verifyToken, triggerPipelineHandler);
 
 export default router;
