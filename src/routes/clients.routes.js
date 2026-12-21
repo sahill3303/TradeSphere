@@ -12,7 +12,7 @@ import {
     restoreClient,
     hardDeleteClient
 } from '../controllers/clients.controller.js';
-import verifyToken from '../middleware/verifyToken.js';
+import { verifyToken } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 

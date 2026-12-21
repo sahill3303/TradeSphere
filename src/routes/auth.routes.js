@@ -1,10 +1,10 @@
 import express from "express";
-import { 
-    registerAdmin, 
-    loginAdmin, 
-    getMe, 
-    updatePreferences, 
-    changePassword, 
+import {
+    registerAdmin,
+    loginAdmin,
+    getMe,
+    updatePreferences,
+    changePassword,
     updateProfile,
     updateTemporaryPassword,
     getSecurityOverview,
@@ -12,7 +12,7 @@ import {
     logoutOtherDevices,
     deactivateAccount
 } from "../controllers/auth.controller.js";
-import verifyToken from "../middleware/verifyToken.js";
+import { verifyToken } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
 

@@ -1,17 +1,17 @@
 import express from 'express';
-import { 
-    getAllUsers, 
+import {
+    getAllUsers,
     getNotifications,
-    getUserClients, 
-    getUserTrades, 
-    getUserCapital, 
-    freezeUser, 
-    unfreezeUser, 
-    updateSubscription, 
+    getUserClients,
+    getUserTrades,
+    getUserCapital,
+    freezeUser,
+    unfreezeUser,
+    updateSubscription,
     deleteUser,
     resetUserPassword
 } from '../controllers/superadmin.controller.js';
-import verifyToken from '../middleware/verifyToken.js';
+import { verifyToken } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 
