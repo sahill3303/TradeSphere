@@ -806,7 +806,13 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
 
     for (const ticker of tickersToTry) {
         try {
-            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${cfg.yahooRange}&interval=${cfg.interval}&events=div,split`;
+            const nowSec = Math.floor(Date.now() / 1000);
+            const buildChartUrl = (useRangeFallback = false) => (
+                !useRangeFallback && (rangeKey === '1M' || rangeKey === '1W')
+                    ? `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?period1=0&period2=${nowSec}&interval=${cfg.interval}&events=div,split`
+                    : `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${cfg.yahooRange}&interval=${cfg.interval}&events=div,split`
+            );
+
             // For 1W / 1M, also fetch recent daily bars in parallel so the active week/month candle merges all intra-period sessions accurately
             const dailyPatchPromise = (rangeKey === '1W' || rangeKey === '1M')
                 ? fetch(
@@ -815,15 +821,45 @@ export async function fetchStockChart(symbol, rawRange = '1D') {
                 ).then(r => (r.ok ? r.json() : null)).catch(() => null)
                 : Promise.resolve(null);
 
-            const res = await fetch(url, {
+            let res = await fetch(buildChartUrl(false), {
                 headers: yahooHeaders,
                 signal: AbortSignal.timeout(6500),
             });
             if (!res.ok) continue;
 
-            const json = await res.json();
-            const result = json?.chart?.result?.[0];
+            let json = await res.json();
+            let result = json?.chart?.result?.[0];
             if (!result) continue;
+
+            // Guard against Yahoo silently downgrading range=max/period1=0 1mo requests to 1wk bars
+            if ((rangeKey === '1M' || rangeKey === '1W') && result.meta?.dataGranularity && result.meta.dataGranularity !== cfg.interval) {
+                const fallbackRes = await fetch(
+                    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=10y&interval=${cfg.interval}&events=div,split`,
+                    { headers: yahooHeaders, signal: AbortSignal.timeout(6500) }
+                ).catch(() => null);
+                if (fallbackRes?.ok) {
+                    const fallbackJson = await fallbackRes.json().catch(() => null);
+                    const fallbackResult = fallbackJson?.chart?.result?.[0];
+                    if (fallbackResult && (!fallbackResult.meta?.dataGranularity || fallbackResult.meta.dataGranularity === cfg.interval)) {
+                        json = fallbackJson;
+                        result = fallbackResult;
+                    }
+                }
+            }
+
+            // If Yahoo still fell back to weekly bars when 1M was requested (e.g. very recent listing), rebuild monthly candles strictly from daily bars instead of mis-bucketing week spans
+            if (rangeKey === '1M' && result.meta?.dataGranularity && result.meta.dataGranularity !== '1mo' && result.meta.dataGranularity !== '1d') {
+                const dailyFallbackRes = await fetch(
+                    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=2y&interval=1d&events=div,split`,
+                    { headers: yahooHeaders, signal: AbortSignal.timeout(6500) }
+                ).catch(() => null);
+                if (dailyFallbackRes?.ok) {
+                    const dailyFallbackJson = await dailyFallbackRes.json().catch(() => null);
+                    if (dailyFallbackJson?.chart?.result?.[0]) {
+                        result = dailyFallbackJson.chart.result[0];
+                    }
+                }
+            }
 
             const meta = result.meta || {};
             const timestamps = result.timestamp || [];

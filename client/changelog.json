@@ -1,8 +1,8 @@
 {
   "title": "Changes in This Update",
   "highlights": [
+    "Fixed Monthly (1M) & Weekly (1W) chart candles and EMA mismatch where Yahoo Finance returned weekly bars for multi-year queries, aligning candles and EMA values with TradingView & Groww",
     "Stopped chart shaking and accidental panning/touch scrolling while drawing lines, shapes, or moving chart annotations",
-    "Fixed expanded fullscreen chart layout so the bottom date/month/year time axis always remains completely visible inside the viewport",
-    "Fixed React hook ordering in Corporate Action modal, chart candle inspection, light-mode accent consistency, and mobile bulk-action positioning"
+    "Fixed expanded fullscreen chart layout so the bottom date/month/year time axis always remains completely visible inside the viewport"
   ]
 }
