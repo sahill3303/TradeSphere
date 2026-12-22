@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
     createChart,
     AreaSeries,
@@ -253,6 +254,21 @@ function normalizeChartSymbol(raw) {
     sym = sym.toUpperCase();
     if (INDEX_ALIASES.has(sym)) return sym;
     return sym.replace(/^[A-Z0-9]+:/, '').replace(/\.(NS|BO)$/i, '').trim();
+}
+
+function getChartInteractionOptions(allowPan) {
+    return {
+        handleScroll: {
+            mouseWheel: true,
+            pressedMouseMove: allowPan,
+            horzTouchDrag: allowPan,
+            vertTouchDrag: allowPan,
+        },
+        kineticScroll: {
+            touch: allowPan,
+            mouse: false,
+        },
+    };
 }
 
 function projectChartPointToPixel(ctx, pt) {
@@ -570,10 +586,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         return () => mq.removeEventListener?.('change', onChange);
     }, []);
 
-    const effectiveHeight = isExpanded
-        ? Math.max(440, typeof window !== 'undefined' ? window.innerHeight - 190 : 620)
-        : (isCompactScreen ? Math.min(height, 340) : height);
-    const useLeftRail = !isCompactScreen && effectiveHeight >= 350;
+    const effectiveHeight = isCompactScreen ? Math.min(height, 340) : height;
+    const useLeftRail = !isCompactScreen && (isExpanded || effectiveHeight >= 350);
 
     // Flush pending drawings / prefs to user's backend account
     const flushSave = useCallback(async (targetSym, targetUid, useKeepalive = false) => {
@@ -1176,7 +1190,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
         const chart = createChart(el, {
             width: el.clientWidth,
-            height: effectiveHeight,
+            height: el.clientHeight || effectiveHeight,
             layout: {
                 background: { type: ColorType.Solid, color: 'transparent' },
                 textColor,
@@ -1208,7 +1222,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                 } : {}),
             },
             handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
-            handleScroll: { mouseWheel: true, pressedMouseMove: activeToolRef.current === 'pan' },
+            ...getChartInteractionOptions(activeToolRef.current === 'pan'),
         });
 
         const rupeePriceFormat = {
@@ -1403,8 +1417,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         const bumpTick = () => {
             if (renderCtx.removed || !containerRef.current) return;
             const w = containerRef.current.clientWidth || 800;
+            const ch = containerRef.current.clientHeight || effectiveHeight;
             const p0h = chart.paneSize?.(0)?.height;
-            const oh = p0h && p0h > 40 ? p0h : Math.max(120, effectiveHeight - 28);
+            const oh = p0h && p0h > 40 ? p0h : Math.max(120, ch - 28);
             const tsw = chart.timeScale?.()?.width?.();
             const pw = tsw > 0 ? tsw : Math.max(200, w - 70);
             setOverlayState(prev => ({
@@ -1536,10 +1551,18 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             }
         });
 
+        let lastObsW = Math.round(el.clientWidth || 0);
+        let lastObsH = Math.round(el.clientHeight || effectiveHeight);
         const resizeObserver = new ResizeObserver((entries) => {
             if (entries[0] && containerRef.current) {
-                chart.applyOptions({ width: entries[0].contentRect.width });
-                bumpTick();
+                const nextW = Math.round(entries[0].contentRect.width);
+                const nextH = Math.round(entries[0].contentRect.height);
+                if (nextW > 0 && nextH > 0 && (Math.abs(nextW - lastObsW) >= 1 || Math.abs(nextH - lastObsH) >= 1)) {
+                    lastObsW = nextW;
+                    lastObsH = nextH;
+                    chart.applyOptions({ width: nextW, height: nextH });
+                    bumpTick();
+                }
             }
         });
         resizeObserver.observe(el);
@@ -1565,14 +1588,12 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             seriesRef.current = null;
             chart.remove();
         };
-    }, [chartData, chartType, isLight, effectiveHeight, enabledIndicators, computedIndicators, indicatorParams, maList]);
+    }, [chartData, chartType, isLight, isExpanded, effectiveHeight, enabledIndicators, computedIndicators, indicatorParams, maList]);
 
     // Update pan interaction cleanly when switching tools
     useEffect(() => {
         if (chartRef.current) {
-            chartRef.current.applyOptions({
-                handleScroll: { mouseWheel: true, pressedMouseMove: activeTool === 'pan' },
-            });
+            chartRef.current.applyOptions(getChartInteractionOptions(activeTool === 'pan'));
         }
     }, [activeTool]);
 
@@ -1726,6 +1747,8 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
     const handleOverlayMouseDown = (e) => {
         if (activeTool === 'pan' || e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
         const coords = getLocalCoords(e);
         if (!coords) return;
         const useMag = e.ctrlKey || e.metaKey ? !magnetEnabled : magnetEnabled;
@@ -1830,6 +1853,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             if (cursorPreview) setCursorPreview(null);
             return;
         }
+        e.stopPropagation();
         const coords = getLocalCoords(e);
         if (!coords) return;
         const isBrush = activeTool === 'brush';
@@ -1867,6 +1891,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
     const handleOverlayMouseUp = (e) => {
         if (!draftDrawing) return;
+        e.stopPropagation();
         if (draftDrawing.type === 'brush') {
             lastBrushPxRef.current = null;
             const pts = draftDrawing.points || [];
@@ -1899,6 +1924,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
     // ── Direct Dragging of Existing Shapes & Handles (No Two-Click Friction!) ─
     const startShapeDrag = (e, drawing, handleKey) => {
+        if (activeToolRef.current !== 'pan') return;
         e.stopPropagation();
         e.preventDefault();
         recentDrawingClickRef.current = 1;
@@ -1911,7 +1937,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
         // Lock chart panning immediately so dragging NEVER scrolls the chart
         if (chartRef.current) {
-            chartRef.current.applyOptions({ handleScroll: { mouseWheel: true, pressedMouseMove: false } });
+            chartRef.current.applyOptions(getChartInteractionOptions(false));
         }
 
         const initialHandlePrice = (() => {
@@ -2099,9 +2125,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                 scheduleAutosave({ drawingsChanged: true, debounceMs: 80 });
             }
             if (chartRef.current) {
-                chartRef.current.applyOptions({
-                    handleScroll: { mouseWheel: true, pressedMouseMove: activeTool === 'pan' },
-                });
+                chartRef.current.applyOptions(getChartInteractionOptions(activeToolRef.current === 'pan'));
             }
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
@@ -2300,18 +2324,19 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
         </>
     );
 
-    return (
+    const chartCardNode = (
         <div
             className="card"
             style={{
-                padding: isExpanded ? '1rem 1.25rem' : (isCompactScreen ? '0.75rem' : '0.9rem 1.05rem'),
+                padding: isExpanded ? (isCompactScreen ? '0.65rem' : '0.85rem 1rem') : (isCompactScreen ? '0.75rem' : '0.9rem 1.05rem'),
                 borderRadius: '14px',
                 boxShadow: '0 6px 24px rgba(0, 0, 0, 0.16)',
                 ...(isExpanded ? {
-                    position: 'fixed',
-                    inset: isCompactScreen ? '8px' : '14px',
-                    zIndex: 10150,
-                    overflowY: 'auto',
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
                     boxShadow: '0 24px 64px rgba(0,0,0,0.75)',
                 } : {}),
             }}
@@ -2405,7 +2430,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                     style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
+                                        justifyContent: 'center',
                                         gap: '4px',
+                                        minWidth: '66px',
                                         fontSize: '0.7rem',
                                         fontWeight: 600,
                                         padding: '2px 7px',
@@ -2443,10 +2470,15 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                     {activeCandle && chartData && (
                         <div style={{
                             display: 'flex',
-                            flexWrap: 'wrap',
+                            flexWrap: isCompactScreen ? 'wrap' : 'nowrap',
                             gap: '0.65rem',
                             marginTop: '0.35rem',
+                            minHeight: '20px',
                             fontSize: '0.74rem',
+                            fontVariantNumeric: 'tabular-nums',
+                            whiteSpace: isCompactScreen ? 'normal' : 'nowrap',
+                            overflowX: isCompactScreen ? 'visible' : 'auto',
+                            scrollbarWidth: 'none',
                             color: 'var(--color-text-dim)',
                             alignItems: 'center',
                         }}>
@@ -3315,14 +3347,16 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                flexWrap: 'wrap',
+                flexWrap: useLeftRail ? 'nowrap' : 'wrap',
                 gap: '0.45rem',
+                minHeight: '36px',
                 padding: '0.38rem 0.55rem',
                 marginBottom: '0.6rem',
                 background: 'var(--color-surface-alt)',
                 border: '1px solid var(--color-border)',
                 borderRadius: '8px',
                 fontSize: '0.73rem',
+                flexShrink: 0,
             }}>
                 {!useLeftRail ? (
                     <div style={{
@@ -3337,7 +3371,16 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                         {renderToolButtons(false)}
                     </div>
                 ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        flexWrap: 'nowrap',
+                        overflowX: 'auto',
+                        scrollbarWidth: 'none',
+                        minWidth: 0,
+                        flex: 1,
+                    }}>
                         {selectedShape ? (
                             <>
                                 <span style={{ fontWeight: 700, color: 'var(--color-gold)', textTransform: 'uppercase', fontSize: '0.69rem' }}>
@@ -3582,12 +3625,17 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             </div>
 
             {/* ── Main Workspace: Left TradingView Rail + Chart Canvas ───────── */}
-            <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'stretch' }}>
+            <div style={{
+                display: 'flex',
+                gap: '0.55rem',
+                alignItems: 'stretch',
+                ...(isExpanded ? { flex: 1, minHeight: 0, overflow: 'hidden' } : {}),
+            }}>
                 {useLeftRail && (
                     <div style={{
                         width: '40px',
                         flexShrink: 0,
-                        maxHeight: `${effectiveHeight}px`,
+                        maxHeight: isExpanded ? '100%' : `${effectiveHeight}px`,
                         overflowY: 'auto',
                         scrollbarWidth: 'none',
                         background: 'var(--color-surface-alt)',
@@ -3603,7 +3651,12 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                     </div>
                 )}
 
-                <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+                <div style={{
+                    flex: 1,
+                    minWidth: 0,
+                    position: 'relative',
+                    ...(isExpanded ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : {}),
+                }}>
                     {/* Active Price Overlay Indicators Live Legend (Pane 0 Top Left) */}
                     {maList.some(m => m.enabled) && chartData && (
                         <div style={{
@@ -3702,7 +3755,9 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
                     {loading ? (
                         <div style={{
-                            height: `${effectiveHeight}px`,
+                            height: isExpanded ? '100%' : `${effectiveHeight}px`,
+                            flex: isExpanded ? 1 : undefined,
+                            minHeight: isExpanded ? '240px' : undefined,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -3727,8 +3782,24 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                             {error}
                         </div>
                     ) : (
-                        <div style={{ position: 'relative', width: '100%', height: `${effectiveHeight}px`, userSelect: 'none' }}>
-                            <div ref={containerRef} style={{ width: '100%', height: `${effectiveHeight}px`, position: 'relative' }} />
+                        <div style={{
+                            position: 'relative',
+                            width: '100%',
+                            height: isExpanded ? '100%' : `${effectiveHeight}px`,
+                            flex: isExpanded ? 1 : undefined,
+                            minHeight: isExpanded ? '240px' : undefined,
+                            userSelect: 'none',
+                            touchAction: activeTool === 'pan' ? 'auto' : 'none',
+                        }}>
+                            <div
+                                ref={containerRef}
+                                style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    position: 'relative',
+                                    touchAction: activeTool === 'pan' ? 'auto' : 'none',
+                                }}
+                            />
 
                             {/* Synchronized TradingView-Style SVG Drawing Layer (strictly scoped to Pane 0 price area) */}
                             <svg
@@ -3738,11 +3809,51 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                 onMouseMove={handleOverlayMouseMove}
                                 onMouseUp={handleOverlayMouseUp}
                                 onMouseLeave={() => setCursorPreview(null)}
+                                onTouchStart={(e) => {
+                                    if (activeTool === 'pan' || !e.touches?.[0]) return;
+                                    handleOverlayMouseDown({
+                                        button: 0,
+                                        clientX: e.touches[0].clientX,
+                                        clientY: e.touches[0].clientY,
+                                        ctrlKey: false,
+                                        metaKey: false,
+                                        shiftKey: false,
+                                        stopPropagation: () => e.stopPropagation(),
+                                        preventDefault: () => e.preventDefault(),
+                                    });
+                                }}
+                                onTouchMove={(e) => {
+                                    if (activeTool === 'pan' || !e.touches?.[0]) return;
+                                    handleOverlayMouseMove({
+                                        clientX: e.touches[0].clientX,
+                                        clientY: e.touches[0].clientY,
+                                        ctrlKey: false,
+                                        metaKey: false,
+                                        shiftKey: false,
+                                        stopPropagation: () => e.stopPropagation(),
+                                        preventDefault: () => e.preventDefault(),
+                                    });
+                                }}
+                                onTouchEnd={(e) => {
+                                    if (activeTool === 'pan') return;
+                                    const t = e.changedTouches?.[0];
+                                    if (!t) return;
+                                    handleOverlayMouseUp({
+                                        clientX: t.clientX,
+                                        clientY: t.clientY,
+                                        ctrlKey: false,
+                                        metaKey: false,
+                                        shiftKey: false,
+                                        stopPropagation: () => e.stopPropagation(),
+                                        preventDefault: () => e.preventDefault(),
+                                    });
+                                }}
                                 style={{
                                     position: 'absolute',
                                     top: 0,
                                     left: 0,
                                     pointerEvents: activeTool === 'pan' ? 'none' : 'all',
+                                    touchAction: activeTool === 'pan' ? 'auto' : 'none',
                                     cursor: activeTool === 'pan' ? 'default' : 'crosshair',
                                     zIndex: 10,
                                     overflow: 'hidden',
@@ -3879,6 +3990,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
 
                                 {/* Render Saved & Draft Drawings */}
                                 {allShapes.map((d) => {
+                                    const shapePointer = activeTool === 'pan' ? 'all' : 'none';
                                     const isSelected = selectedId === d.id;
                                     const shapeColor = resolveDrawingColor(d.color || defaultColorForTool(d.type, isLight), isLight);
                                     const selectionHalo = isLight ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.35)';
@@ -3891,7 +4003,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         if (!pt) return null;
                                         const startX = d.type === 'hray' ? Math.max(0, pt.x) : 0;
                                         return (
-                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} style={{ pointerEvents: shapePointer }}>
                                                 {/* Wide invisible drag track */}
                                                 <line
                                                     x1={startX}
@@ -3968,7 +4080,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         if (!c1 || !c2) return null;
                                         const endPt = getRayEnd(c1, c2, d.type === 'ray');
                                         return (
-                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: shapePointer }}>
                                                 <line
                                                     x1={c1.x}
                                                     y1={c1.y}
@@ -4034,7 +4146,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         const w = Math.max(6, Math.abs(c2.x - c1.x));
                                         const h = Math.max(6, Math.abs(c2.y - c1.y));
                                         return (
-                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: shapePointer }}>
                                                 {isSelected && (
                                                     <rect
                                                         x={x}
@@ -4079,7 +4191,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         const diff = d.p2.price - d.p1.price;
 
                                         return (
-                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: shapePointer }}>
                                                 {/* Trend anchor line */}
                                                 <line
                                                     x1={c1.x} y1={c1.y} x2={c2.x} y2={c2.y}
@@ -4142,7 +4254,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         const stopEdgeY = pStop.y;
 
                                         return (
-                                            <g key={d.id} style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} style={{ pointerEvents: shapePointer }}>
                                                 <g clipPath="url(#tsChartPlotAreaClip)">
                                                     {/* Profit Zone (drag body to move whole position) */}
                                                     <rect
@@ -4266,7 +4378,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         if (pxPts.length < 2) return null;
                                         const pathD = pxPts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
                                         return (
-                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: shapePointer }}>
                                                 <path
                                                     d={pathD}
                                                     fill="none"
@@ -4310,7 +4422,7 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
                                         const boxW = Math.max(48, labelText.length * (fs * 0.62) + 18);
                                         const boxH = fs + 12;
                                         return (
-                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: 'all' }}>
+                                            <g key={d.id} clipPath="url(#tsChartPlotAreaClip)" style={{ pointerEvents: shapePointer }}>
                                                 <rect
                                                     x={c1.x}
                                                     y={c1.y - boxH / 2}
@@ -4449,4 +4561,25 @@ export default function StockChart({ symbol, height = 410, requestedTimeframe = 
             )}
         </div>
     );
+
+    if (isExpanded && typeof document !== 'undefined') {
+        return createPortal(
+            <div
+                style={{
+                    position: 'fixed',
+                    inset: 0,
+                    zIndex: 10150,
+                    background: 'rgba(0, 0, 0, 0.72)',
+                    backdropFilter: 'blur(4px)',
+                    padding: isCompactScreen ? '6px' : '12px',
+                    display: 'flex',
+                }}
+            >
+                {chartCardNode}
+            </div>,
+            document.body
+        );
+    }
+
+    return chartCardNode;
 }

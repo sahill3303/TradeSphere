@@ -1,8 +1,8 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Fixed React hook ordering in Corporate Action modal, chart click inspection after shape dragging, and navbar breadcrumbs for Market Overview, Screener & Paper Trade Entry",
-    "Unified light-mode theme accents across Screener, Market Overview, Watchlist, Portfolio, Paper Trade & Charts Terminal, and fixed mobile bottom-bar overlap on bulk selection",
-    "Removed unused frontend/backend dead code and tightened endpoint & lint checks across the entire codebase"
+    "Stopped chart shaking and accidental panning/touch scrolling while drawing lines, shapes, or moving chart annotations",
+    "Fixed expanded fullscreen chart layout so the bottom date/month/year time axis always remains completely visible inside the viewport",
+    "Fixed React hook ordering in Corporate Action modal, chart candle inspection, light-mode accent consistency, and mobile bulk-action positioning"
   ]
 }
