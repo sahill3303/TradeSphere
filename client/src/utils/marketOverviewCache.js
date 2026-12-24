@@ -1,4 +1,5 @@
-const OVERVIEW_PREFIX = 'ts_market_overview_v1_';
+const OVERVIEW_PREFIX = 'ts_market_overview_v2_';
+const LEGACY_OVERVIEW_PREFIX = 'ts_market_overview_v1_';
 const SCREENER_PREFIX = 'ts_stock_screener_v2_';
 const LEGACY_SCREENER_PREFIX = 'ts_stock_screener_v1_';
 const memoryMap = new Map();
@@ -42,7 +43,13 @@ function setScopedCache(prefix, userKey, data, reloadedAt = Date.now()) {
     return entry;
 }
 
-export const getMarketOverviewCache = (userKey) => getScopedCache(OVERVIEW_PREFIX, userKey);
+const hasValidOverviewSchema = (d) =>
+    Boolean(d && Array.isArray(d.sectorHeatmap));
+
+export const getMarketOverviewCache = (userKey) => {
+    try { sessionStorage.removeItem(`${LEGACY_OVERVIEW_PREFIX}${String(userKey || 'anon')}`); } catch { /* ignore */ }
+    return getScopedCache(OVERVIEW_PREFIX, userKey, hasValidOverviewSchema);
+};
 export const setMarketOverviewCache = (userKey, data, ts) => setScopedCache(OVERVIEW_PREFIX, userKey, data, ts);
 
 const hasValidScreenerSchema = (d) =>
@@ -58,7 +65,7 @@ export function clearMarketOverviewCache() {
     memoryMap.clear();
     try {
         Object.keys(sessionStorage).forEach((key) => {
-            if (key.startsWith(OVERVIEW_PREFIX) || key.startsWith(SCREENER_PREFIX) || key.startsWith(LEGACY_SCREENER_PREFIX)) {
+            if (key.startsWith(OVERVIEW_PREFIX) || key.startsWith(LEGACY_OVERVIEW_PREFIX) || key.startsWith(SCREENER_PREFIX) || key.startsWith(LEGACY_SCREENER_PREFIX)) {
                 sessionStorage.removeItem(key);
             }
         });

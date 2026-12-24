@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
     Globe, RefreshCw, TrendingUp, TrendingDown, Activity, Flame,
     ArrowUpCircle, ArrowDownCircle, BarChart3, SlidersHorizontal,
-    Search, CandlestickChart, Microscope, X, RotateCcw, Clock
+    Search, CandlestickChart, Microscope, X, RotateCcw, Clock, LayoutGrid
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
@@ -77,6 +77,24 @@ function compute52Pos(price, low, high) {
     return Math.max(0, Math.min(100, ((price - low) / (high - low)) * 100));
 }
 
+function getHeatTierClass(pct) {
+    const val = Number(pct) || 0;
+    if (val >= 2.5) return 'is-pos-3';
+    if (val >= 1.0) return 'is-pos-2';
+    if (val >= 0.05) return 'is-pos-1';
+    if (val <= -2.5) return 'is-neg-3';
+    if (val <= -1.0) return 'is-neg-2';
+    if (val <= -0.05) return 'is-neg-1';
+    return 'is-flat';
+}
+
+function getSectorSpanClass(rank, total) {
+    if (total <= 4) return 'is-span-6';
+    if (rank < 2) return 'is-span-4';
+    if (rank < 6) return 'is-span-3';
+    return 'is-span-2';
+}
+
 export default function MarketOverview() {
     const { user } = useAuth();
     const navigate = useNavigate();
@@ -98,6 +116,12 @@ export default function MarketOverview() {
     const [sortField, setSortField] = useState('percentChange');
     const [sortDir, setSortDir] = useState('desc');
     const [indicesExpanded, setIndicesExpanded] = useState(false);
+
+    // Sector Heat Map controls
+    const [heatmapMetric, setHeatmapMetric] = useState('weighted'); // 'weighted' | 'equal'
+    const [heatmapSort, setHeatmapSort] = useState('mcap'); // 'mcap' | 'gainers' | 'losers' | 'breadth'
+    const [selectedSectorName, setSelectedSectorName] = useState(null);
+    const [sectorFilter, setSectorFilter] = useState('all');
 
     const fetchOverview = useCallback(async ({ force = false } = {}) => {
         if (force) setReloading(true);
@@ -136,6 +160,7 @@ export default function MarketOverview() {
 
     const handleResetFilters = () => {
         setCapFilter('all');
+        setSectorFilter('all');
         setSearchQuery('');
         setSignalFilter('all');
         setPriceBand('all');
@@ -145,6 +170,7 @@ export default function MarketOverview() {
 
     const hasActiveScreenerFilter = Boolean(
         capFilter !== 'all' ||
+        sectorFilter !== 'all' ||
         searchQuery.trim() ||
         signalFilter !== 'all' ||
         priceBand !== 'all'
@@ -156,6 +182,7 @@ export default function MarketOverview() {
         const q = searchQuery.trim().toLowerCase();
         return (list || []).filter(item => {
             if (capFilter !== 'all' && item.capTier !== capFilter) return false;
+            if (sectorFilter !== 'all' && item.sector !== sectorFilter) return false;
             if (q && !item.symbol.toLowerCase().includes(q) && !String(item.name || '').toLowerCase().includes(q)) {
                 return false;
             }
@@ -164,7 +191,7 @@ export default function MarketOverview() {
             if (priceBand === 'above2000' && item.price <= 2000) return false;
             return true;
         });
-    }, [capFilter, searchQuery, priceBand]);
+    }, [capFilter, sectorFilter, searchQuery, priceBand]);
 
     const activeGainers = useMemo(() => {
         if (!overview) return [];
@@ -265,6 +292,72 @@ export default function MarketOverview() {
     const indianIndices = overview?.indianIndices || [];
     const visibleIndianIndices = indicesExpanded ? indianIndices : indianIndices.slice(0, 8);
     const globalIndices = overview?.globalIndices || [];
+    const rawSectors = useMemo(() => overview?.sectorHeatmap || [], [overview]);
+
+    const sectorTiles = useMemo(() => {
+        const mapped = rawSectors
+            .map(sec => {
+                const stats = capFilter === 'all' ? sec : sec.byCap?.[capFilter];
+                if (!stats || stats.stockCount === 0) return null;
+                const stocks = capFilter === 'all'
+                    ? (sec.stocks || [])
+                    : (sec.stocks || []).filter(s => s.capTier === capFilter);
+                const displayChg = heatmapMetric === 'weighted' ? stats.weightedChangePct : stats.avgChangePct;
+                return {
+                    sector: sec.sector,
+                    stockCount: stats.stockCount,
+                    totalMarketCapCr: stats.totalMarketCapCr,
+                    weightedChangePct: stats.weightedChangePct,
+                    avgChangePct: stats.avgChangePct,
+                    displayChg,
+                    advances: stats.advances,
+                    declines: stats.declines,
+                    unchanged: stats.unchanged,
+                    advancePct: stats.advancePct,
+                    topGainer: stats.topGainer,
+                    topLoser: stats.topLoser,
+                    stocks,
+                };
+            })
+            .filter(Boolean);
+
+        // Keep original MCap rank for proportional block sizing
+        const byMcap = [...mapped].sort((a, b) => b.totalMarketCapCr - a.totalMarketCapCr);
+        const mcapRankMap = new Map(byMcap.map((item, idx) => [item.sector, idx]));
+
+        const sorted = [...mapped].sort((a, b) => {
+            if (heatmapSort === 'gainers') return b.displayChg - a.displayChg;
+            if (heatmapSort === 'losers') return a.displayChg - b.displayChg;
+            if (heatmapSort === 'breadth') return b.advancePct - a.advancePct;
+            return b.totalMarketCapCr - a.totalMarketCapCr;
+        });
+
+        return sorted.map(item => ({
+            ...item,
+            mcapRank: mcapRankMap.get(item.sector) ?? 99,
+        }));
+    }, [rawSectors, capFilter, heatmapMetric, heatmapSort]);
+
+    const heatmapBreadthSummary = useMemo(() => {
+        let adv = 0;
+        let dec = 0;
+        for (const s of sectorTiles) {
+            adv += s.advances || 0;
+            dec += s.declines || 0;
+        }
+        return { adv, dec, sectors: sectorTiles.length };
+    }, [sectorTiles]);
+
+    const activeHeatmapSector = useMemo(() => {
+        if (!selectedSectorName) return null;
+        return sectorTiles.find(s => s.sector === selectedSectorName) || null;
+    }, [sectorTiles, selectedSectorName]);
+
+    const availableSectorNames = useMemo(() => {
+        const set = new Set(rawSectors.map(s => s.sector));
+        pool.forEach(p => { if (p.sector) set.add(p.sector); });
+        return Array.from(set).sort();
+    }, [rawSectors, pool]);
 
     return (
         <div className="page market-overview-page">
@@ -392,6 +485,204 @@ export default function MarketOverview() {
                         </div>
                     </section>
 
+                    {/* 2B. Sector-Wise Heat Map */}
+                    {sectorTiles.length > 0 && (
+                        <section className="mo-section">
+                            <div className="mo-heatmap-head">
+                                <div className="mo-section__title" style={{ flexWrap: 'wrap' }}>
+                                    <LayoutGrid size={16} className="text-gold" />
+                                    <h2>Sector-Wise Heat Map</h2>
+                                    <span className="mo-badge-count">
+                                        {heatmapBreadthSummary.sectors} Sectors · {capFilter === 'all' ? 'All Caps' : `${capFilter} Cap`}
+                                    </span>
+                                    <span className="mo-heatmap-breadth-pill">
+                                        <strong className="is-up">{heatmapBreadthSummary.adv}▲</strong>
+                                        <span>/</span>
+                                        <strong className="is-down">{heatmapBreadthSummary.dec}▼</strong>
+                                    </span>
+                                </div>
+
+                                <div className="mo-heatmap-controls">
+                                    <div className="mo-cap-pills mo-heatmap-toggle">
+                                        <button
+                                            type="button"
+                                            className={`mo-cap-btn ${heatmapMetric === 'weighted' ? 'active' : ''}`}
+                                            onClick={() => setHeatmapMetric('weighted')}
+                                            title="Weighted by Constituent Market Capitalization"
+                                        >
+                                            M.Cap Weighted
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`mo-cap-btn ${heatmapMetric === 'equal' ? 'active' : ''}`}
+                                            onClick={() => setHeatmapMetric('equal')}
+                                            title="Equal Average Across Sector Constituents"
+                                        >
+                                            Equal Avg
+                                        </button>
+                                    </div>
+
+                                    <select
+                                        className="mo-filter-select mo-heatmap-sort"
+                                        value={heatmapSort}
+                                        onChange={(e) => setHeatmapSort(e.target.value)}
+                                        aria-label="Sort sector heat map"
+                                    >
+                                        <option value="mcap">Sort: M.Cap Weight</option>
+                                        <option value="gainers">Sort: Top Gaining</option>
+                                        <option value="losers">Sort: Top Losing</option>
+                                        <option value="breadth">Sort: Breadth %</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="mo-heatmap-legend">
+                                <span className="mo-heatmap-hint">Click any sector block to inspect constituent stocks</span>
+                                <div className="mo-legend-scale">
+                                    <span className="mo-legend-chip is-neg-3">≤ -2.5%</span>
+                                    <span className="mo-legend-chip is-neg-2">-1%</span>
+                                    <span className="mo-legend-chip is-neg-1">&lt; 0%</span>
+                                    <span className="mo-legend-chip is-flat">0%</span>
+                                    <span className="mo-legend-chip is-pos-1">&gt; 0%</span>
+                                    <span className="mo-legend-chip is-pos-2">+1%</span>
+                                    <span className="mo-legend-chip is-pos-3">≥ +2.5%</span>
+                                </div>
+                            </div>
+
+                            <div className="mo-sector-heatmap-grid">
+                                {sectorTiles.map((sec) => {
+                                    const tierClass = getHeatTierClass(sec.displayChg);
+                                    const spanClass = getSectorSpanClass(sec.mcapRank, sectorTiles.length);
+                                    const isSelected = selectedSectorName === sec.sector;
+                                    const previewStocks = sec.stocks.slice(0, sec.mcapRank < 2 ? 4 : 2);
+                                    return (
+                                        <button
+                                            key={sec.sector}
+                                            type="button"
+                                            className={`mo-sector-tile ${tierClass} ${spanClass} ${isSelected ? 'is-selected' : ''}`}
+                                            onClick={() => setSelectedSectorName(prev => prev === sec.sector ? null : sec.sector)}
+                                            aria-expanded={isSelected}
+                                        >
+                                            <div className="mo-sector-tile__top">
+                                                <span className="mo-sector-tile__name">{sec.sector}</span>
+                                                <span className="mo-sector-tile__count">{sec.stockCount}</span>
+                                            </div>
+
+                                            <div className="mo-sector-tile__pct">
+                                                {sec.displayChg >= 0 ? '+' : ''}{sec.displayChg.toFixed(2)}%
+                                            </div>
+
+                                            {previewStocks.length > 0 && (
+                                                <div className="mo-sector-tile__movers">
+                                                    {previewStocks.map(st => (
+                                                        <span key={st.symbol} className="mo-mini-ticker">
+                                                            <span>{st.symbol}</span>
+                                                            <strong className={st.percentChange >= 0 ? 'is-up' : 'is-down'}>
+                                                                {st.percentChange >= 0 ? '+' : ''}{st.percentChange.toFixed(1)}%
+                                                            </strong>
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+
+                                            <div className="mo-sector-tile__bottom">
+                                                <div className="mo-breadth-track" title={`${sec.advances} Advancing · ${sec.declines} Declining`}>
+                                                    <div className="mo-breadth-fill" style={{ width: `${sec.advancePct}%` }} />
+                                                </div>
+                                                <div className="mo-sector-tile__meta">
+                                                    <span>{sec.advances}▲ {sec.declines}▼</span>
+                                                    <span>{fmtMarketCap(sec.totalMarketCapCr)}</span>
+                                                </div>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Selected Sector Constituent Stock Heat Map */}
+                            {activeHeatmapSector && (
+                                <div className="mo-sector-drilldown">
+                                    <div className="mo-sector-drilldown__head">
+                                        <div className="mo-sector-drilldown__title">
+                                            <h3>{activeHeatmapSector.sector}</h3>
+                                            <span className={`mo-pct-pill ${activeHeatmapSector.displayChg >= 0 ? 'is-up' : 'is-down'}`}>
+                                                {activeHeatmapSector.displayChg >= 0 ? '+' : ''}{activeHeatmapSector.displayChg.toFixed(2)}%
+                                                ({heatmapMetric === 'weighted' ? 'M.Cap Wt' : 'Equal Avg'})
+                                            </span>
+                                            <span className="mo-panel__count">
+                                                {activeHeatmapSector.advances} Advancing · {activeHeatmapSector.declines} Declining · {fmtMarketCap(activeHeatmapSector.totalMarketCapCr)}
+                                            </span>
+                                        </div>
+
+                                        <div className="mo-sector-drilldown__actions">
+                                            <button
+                                                type="button"
+                                                className="mo-link-btn"
+                                                onClick={() => {
+                                                    setSectorFilter(activeHeatmapSector.sector);
+                                                    setPulseTab('screener');
+                                                }}
+                                            >
+                                                Filter Screener by Sector
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="mo-act-btn"
+                                                onClick={() => setSelectedSectorName(null)}
+                                                aria-label="Close sector breakdown"
+                                            >
+                                                <X size={14} />
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {activeHeatmapSector.stocks.length === 0 ? (
+                                        <div className="mo-empty">No {capFilter} Cap constituents captured in top snapshot for this sector.</div>
+                                    ) : (
+                                        <div className="mo-stock-heatmap-grid">
+                                            {activeHeatmapSector.stocks.map((st, idx) => {
+                                                const stTier = getHeatTierClass(st.percentChange);
+                                                return (
+                                                    <div
+                                                        key={st.symbol}
+                                                        className={`mo-stock-heat-tile ${stTier} ${idx < 3 ? 'is-leader' : ''}`}
+                                                    >
+                                                        <div className="mo-stock-heat-tile__head">
+                                                            <span className="mo-stock-heat-tile__sym">{st.symbol}</span>
+                                                            <span className="mo-stock-heat-tile__cap">{st.capTier[0]}</span>
+                                                        </div>
+                                                        <div className="mo-stock-heat-tile__chg">
+                                                            {st.percentChange >= 0 ? '+' : ''}{st.percentChange.toFixed(2)}%
+                                                        </div>
+                                                        <div className="mo-stock-heat-tile__foot">
+                                                            <span className="mo-stock-heat-tile__price">{fmtPrice(st.price)}</span>
+                                                            <div className="mo-stock-heat-tile__btns">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => navigate(`/charts?symbol=${encodeURIComponent(st.symbol)}`)}
+                                                                    title={`Chart ${st.symbol}`}
+                                                                >
+                                                                    <CandlestickChart size={11} />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => navigate(`/analysis?symbol=${encodeURIComponent(st.symbol)}`)}
+                                                                    title={`Research ${st.symbol}`}
+                                                                >
+                                                                    <Microscope size={11} />
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </section>
+                    )}
+
                     {/* 3. Market Movers, 52W Extremes, Volume & Unified Screener */}
                     <section className="mo-section mo-screener-shell">
                         {/* Tabs & Cap Tier Segmented Selector */}
@@ -443,6 +734,18 @@ export default function MarketOverview() {
                                     </button>
                                 )}
                             </div>
+
+                            <select
+                                className="mo-filter-select"
+                                value={sectorFilter}
+                                onChange={(e) => setSectorFilter(e.target.value)}
+                                aria-label="Sector filter"
+                            >
+                                <option value="all">Sector: All Sectors</option>
+                                {availableSectorNames.map(sec => (
+                                    <option key={sec} value={sec}>{sec}</option>
+                                ))}
+                            </select>
 
                             <select
                                 className="mo-filter-select"

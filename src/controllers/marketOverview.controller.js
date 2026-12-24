@@ -1,13 +1,212 @@
 import { fetchBatchPrices } from '../services/screenerPrice.service.js';
 import {
+    YAHOO_SECTORS,
     getYahooAuth,
     fetchYahooQuotesBatch,
     runYahooNseScreener,
     normalizeEquityQuote,
+    classifyCapTier,
 } from '../services/yahooScreener.service.js';
 
 let overviewCache = { data: null, ts: 0 };
 const OVERVIEW_CACHE_TTL_MS = 2 * 60 * 1000; // Short 2m server cache; bypassed via ?force=1
+
+const TV_SECTOR_COLUMNS = [
+    'name',
+    'description',
+    'sector',
+    'close',
+    'change',
+    'volume',
+    'relative_volume_10d_calc',
+    'market_cap_basic',
+    'price_earnings_ttm',
+    'price_52_week_high',
+    'price_52_week_low',
+    'SMA50',
+    'SMA200',
+];
+
+const numOrNull = (val, digits = 2) => {
+    if (val == null || isNaN(Number(val))) return null;
+    return Number(Number(val).toFixed(digits));
+};
+
+async function fetchTradingViewOverviewUniverse() {
+    const res = await fetch('https://scanner.tradingview.com/india/scan', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        },
+        body: JSON.stringify({
+            filter: [
+                { left: 'exchange', operation: 'equal', right: 'NSE' },
+                { left: 'type', operation: 'in_range', right: ['stock', 'dr'] },
+                { left: 'market_cap_basic', operation: 'greater', right: 5000000000 }, // >= ₹500 Cr
+            ],
+            options: { lang: 'en' },
+            symbols: { query: { types: [] }, tickers: [] },
+            columns: TV_SECTOR_COLUMNS,
+            sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+            range: [0, 900],
+        }),
+        signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const rows = json?.data || [];
+    const out = [];
+
+    for (const row of rows) {
+        const d = row?.d;
+        if (!Array.isArray(d) || !d[0]) continue;
+        const symbol = String(d[0]).toUpperCase().trim();
+        if (!symbol || symbol.includes('-')) continue;
+        const price = Number(d[3]);
+        if (!Number.isFinite(price) || price <= 0) continue;
+
+        const pctChg = numOrNull(d[4], 2) ?? 0;
+        const denom = 100 + pctChg;
+        const change = denom !== 0 ? Number(((price * pctChg) / denom).toFixed(2)) : 0;
+        const volume = Math.round(Number(d[5] || 0));
+        const volRatio = numOrNull(d[6], 2);
+        const mcapInr = Number(d[7] || 0);
+        const marketCapCr = mcapInr > 0 ? Math.round(mcapInr / 1e7) : 0;
+        const high52 = numOrNull(d[9], 2);
+        const low52 = numOrNull(d[10], 2);
+        const ma50 = numOrNull(d[11], 2);
+        const ma200 = numOrNull(d[12], 2);
+
+        out.push({
+            symbol,
+            name: d[1] || symbol,
+            sector: d[2] || null,
+            price: Number(price.toFixed(2)),
+            change,
+            percentChange: pctChg,
+            capTier: classifyCapTier(mcapInr),
+            marketCapCr,
+            volume,
+            avgVolume: volRatio && volRatio > 0 ? Math.round(volume / volRatio) : 0,
+            volRatio,
+            high52,
+            low52,
+            pctFrom52High: high52 && high52 > 0 ? Number((((price - high52) / high52) * 100).toFixed(2)) : null,
+            pctFrom52Low: low52 && low52 > 0 ? Number((((price - low52) / low52) * 100).toFixed(2)) : null,
+            ma50,
+            ma200,
+            pctAboveMa50: ma50 && ma50 > 0 ? Number((((price - ma50) / ma50) * 100).toFixed(2)) : null,
+            pctAboveMa200: ma200 && ma200 > 0 ? Number((((price - ma200) / ma200) * 100).toFixed(2)) : null,
+            goldenCross: Boolean(ma50 && ma200 && ma50 > ma200),
+            trailingPE: numOrNull(d[8], 2),
+        });
+    }
+    return out;
+}
+
+function summarizeSectorBucket(list) {
+    if (!list || list.length === 0) return null;
+    let totalMarketCapCr = 0;
+    let weightedSum = 0;
+    let weightBase = 0;
+    let pctSum = 0;
+    let advances = 0;
+    let declines = 0;
+    let unchanged = 0;
+
+    for (const s of list) {
+        const mcap = Number(s.marketCapCr) || 0;
+        const chg = Number(s.percentChange) || 0;
+        const weight = mcap > 0 ? mcap : 1;
+        totalMarketCapCr += mcap;
+        weightedSum += chg * weight;
+        weightBase += weight;
+        pctSum += chg;
+        if (chg > 0) advances += 1;
+        else if (chg < 0) declines += 1;
+        else unchanged += 1;
+    }
+
+    const sortedByChg = [...list].sort((a, b) => (b.percentChange || 0) - (a.percentChange || 0));
+    const topGainer = sortedByChg[0]?.percentChange > 0
+        ? { symbol: sortedByChg[0].symbol, name: sortedByChg[0].name, price: sortedByChg[0].price, percentChange: sortedByChg[0].percentChange }
+        : null;
+    const worst = sortedByChg[sortedByChg.length - 1];
+    const topLoser = worst?.percentChange < 0
+        ? { symbol: worst.symbol, name: worst.name, price: worst.price, percentChange: worst.percentChange }
+        : null;
+
+    return {
+        stockCount: list.length,
+        totalMarketCapCr,
+        weightedChangePct: Number((weightBase > 0 ? weightedSum / weightBase : 0).toFixed(2)),
+        avgChangePct: Number((pctSum / list.length).toFixed(2)),
+        advances,
+        declines,
+        unchanged,
+        advancePct: Math.round((advances / list.length) * 100),
+        topGainer,
+        topLoser,
+    };
+}
+
+function buildSectorHeatmap(stocks) {
+    const groups = new Map();
+    for (const s of stocks) {
+        const sec = String(s?.sector || '').trim();
+        if (!sec || sec === '—') continue;
+        if (!groups.has(sec)) groups.set(sec, []);
+        groups.get(sec).push(s);
+    }
+
+    const sectors = [];
+    for (const [sector, list] of groups.entries()) {
+        if (list.length < 2) continue;
+        const stats = summarizeSectorBucket(list);
+        if (!stats) continue;
+
+        const byMcap = [...list].sort((a, b) => (b.marketCapCr || 0) - (a.marketCapCr || 0));
+        // Ensure representative Large, Mid & Small cap stocks are available in constituent drilldown
+        const topLarge = byMcap.filter(x => x.capTier === 'Large').slice(0, 14);
+        const topMid = byMcap.filter(x => x.capTier === 'Mid').slice(0, 12);
+        const topSmall = byMcap.filter(x => x.capTier === 'Small').slice(0, 10);
+        const mergedMap = new Map();
+        for (const item of [...topLarge, ...topMid, ...topSmall, ...byMcap]) {
+            if (mergedMap.size >= 36) break;
+            if (!mergedMap.has(item.symbol)) mergedMap.set(item.symbol, item);
+        }
+
+        const constituents = Array.from(mergedMap.values())
+            .sort((a, b) => (b.marketCapCr || 0) - (a.marketCapCr || 0))
+            .map(s => ({
+                symbol: s.symbol,
+                name: s.name,
+                price: s.price,
+                percentChange: s.percentChange,
+                marketCapCr: s.marketCapCr,
+                capTier: s.capTier,
+                volume: s.volume,
+                volRatio: s.volRatio,
+            }));
+
+        const byCap = {};
+        for (const tier of ['Large', 'Mid', 'Small']) {
+            const sub = list.filter(x => x.capTier === tier);
+            const subStats = summarizeSectorBucket(sub);
+            if (subStats) byCap[tier] = subStats;
+        }
+
+        sectors.push({
+            sector,
+            ...stats,
+            byCap,
+            stocks: constituents,
+        });
+    }
+
+    return sectors.sort((a, b) => b.totalMarketCapCr - a.totalMarketCapCr);
+}
 
 const INDIAN_INDEX_DEFS = [
     { yahoo: '^NSEI', symbol: 'NIFTY 50', label: 'NIFTY 50', category: 'Benchmark', chartSymbol: 'NIFTY 50' },
@@ -86,6 +285,7 @@ export const getMarketOverview = async (req, res) => {
             runYahooNseScreener({ sortField: 'percentchange', sortType: 'ASC', minMcap: 5e9, maxMcap: 50e9, size: 30 }, currentAuth).catch(() => []),
             runYahooNseScreener({ sortField: 'dayvolume', sortType: 'DESC', minMcap: 5e9, size: 65 }, currentAuth).catch(() => []),
             runYahooNseScreener({ sortField: 'intradaymarketcap', sortType: 'DESC', minMcap: 50e9, size: 65 }, currentAuth).catch(() => []),
+            fetchTradingViewOverviewUniverse().catch(() => []),
         ]);
 
         let results = await runBatches(auth);
@@ -105,6 +305,7 @@ export const getMarketOverview = async (req, res) => {
             smallLosersRaw,
             topVolumeRaw,
             topMcapRaw,
+            tvUniverseRaw,
         ] = results;
 
         const indexMap = new Map();
@@ -155,6 +356,40 @@ export const getMarketOverview = async (req, res) => {
         ingestBucket(topVolumeRaw);
         ingestBucket(topMcapRaw);
 
+        // Sector universe: prefer TradingView NSE scan, fallback to Yahoo per-sector buckets
+        let sectorSource = tvUniverseRaw;
+        if (!Array.isArray(sectorSource) || sectorSource.length === 0) {
+            const sectorBuckets = await Promise.all(
+                YAHOO_SECTORS.map(sec =>
+                    runYahooNseScreener(
+                        { sortField: 'intradaymarketcap', sortType: 'DESC', minMcap: 5e9, minVol: 10000, sector: sec, size: 40 },
+                        auth
+                    )
+                        .then(quotes => quotes.map(q => normalizeEquityQuote(q, sec)).filter(Boolean))
+                        .catch(() => [])
+                )
+            );
+            sectorSource = sectorBuckets.flat();
+        }
+
+        // Cross-enrich poolMap with sector info & feed live Yahoo quotes into sector universe
+        const sectorMap = new Map();
+        for (const item of sectorSource) {
+            if (!item?.symbol) continue;
+            const existing = poolMap.get(item.symbol);
+            if (existing) {
+                if (!existing.sector && item.sector) existing.sector = item.sector;
+                sectorMap.set(item.symbol, { ...item, ...existing, sector: item.sector || existing.sector });
+            } else {
+                sectorMap.set(item.symbol, item);
+                if (poolMap.size < 450) {
+                    poolMap.set(item.symbol, item);
+                }
+            }
+        }
+
+        const sectorHeatmap = buildSectorHeatmap(Array.from(sectorMap.values()));
+
         const screenerPool = Array.from(poolMap.values());
 
         const allGainers = [...screenerPool]
@@ -191,6 +426,7 @@ export const getMarketOverview = async (req, res) => {
             fetchedAt: new Date().toISOString(),
             indianIndices,
             globalIndices,
+            sectorHeatmap,
             gainers: {
                 all: allGainers,
                 large: largeGainers.filter(s => s.percentChange > 0).slice(0, 20),
