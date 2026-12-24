@@ -174,6 +174,21 @@ export default function MarketOverview() {
         }
     }, [userKey]);
 
+    // Lock background scroll & allow Escape to close when Sector popup is open
+    useEffect(() => {
+        if (!selectedSectorName) return undefined;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') setSelectedSectorName(null);
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.body.style.overflow = prevOverflow;
+            window.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [selectedSectorName]);
+
     // Load ONLY when the Market Overview tab is opened and no snapshot is cached yet
     useEffect(() => {
         const cached = getMarketOverviewCache(userKey);
@@ -494,55 +509,77 @@ export default function MarketOverview() {
                                     );
                                 })}
                             </div>
+                        </section>
+                    )}
 
-                            {/* Selected Sector Stocks Breakdown */}
-                            {activeHeatmapSector && (
-                                <div className="mo-sector-drilldown">
-                                    <div className="mo-sector-drilldown__head">
-                                        <div className="mo-sector-drilldown__title">
-                                            <h3>{activeHeatmapSector.displayName}</h3>
-                                            <span className={`mo-pct-pill ${activeHeatmapSector.displayChg >= 0 ? 'is-up' : 'is-down'}`}>
-                                                {activeHeatmapSector.displayChg >= 0 ? '+' : ''}{activeHeatmapSector.displayChg.toFixed(2)}%
-                                            </span>
-                                            <span className="mo-panel__count">
-                                                {activeHeatmapSector.advances} Up · {activeHeatmapSector.declines} Down
-                                            </span>
-                                        </div>
-
-                                        <div className="mo-sector-drilldown__actions">
-                                            <button
-                                                type="button"
-                                                className="mo-link-btn"
-                                                onClick={() => {
-                                                    setSectorFilter(activeHeatmapSector.sector);
-                                                    setPulseTab('screener');
-                                                }}
-                                            >
-                                                Open in Screener
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="mo-act-btn"
-                                                onClick={() => setSelectedSectorName(null)}
-                                                aria-label="Close sector breakdown"
-                                            >
-                                                <X size={14} />
-                                            </button>
-                                        </div>
+                    {/* Sector Stocks Popup Modal */}
+                    {activeHeatmapSector && (
+                        <div
+                            className="mo-sector-modal-overlay"
+                            onClick={(e) => {
+                                if (e.target === e.currentTarget) setSelectedSectorName(null);
+                            }}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label={`${activeHeatmapSector.displayName} stocks`}
+                        >
+                            <div className="mo-sector-modal">
+                                <div className="mo-sector-modal__head">
+                                    <div className="mo-sector-drilldown__title">
+                                        <h3>{activeHeatmapSector.displayName}</h3>
+                                        <span className={`mo-pct-pill ${activeHeatmapSector.displayChg >= 0 ? 'is-up' : 'is-down'}`}>
+                                            {activeHeatmapSector.displayChg >= 0 ? '+' : ''}{activeHeatmapSector.displayChg.toFixed(2)}%
+                                        </span>
+                                        <span className="mo-panel__count">
+                                            {activeHeatmapSector.advances} Up · {activeHeatmapSector.declines} Down
+                                        </span>
                                     </div>
 
+                                    <div className="mo-sector-drilldown__actions">
+                                        <button
+                                            type="button"
+                                            className="mo-link-btn"
+                                            onClick={() => {
+                                                setSectorFilter(activeHeatmapSector.sector);
+                                                setPulseTab('screener');
+                                                setSelectedSectorName(null);
+                                                setTimeout(() => {
+                                                    document.querySelector('.mo-screener-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                                }, 60);
+                                            }}
+                                        >
+                                            Open in Screener
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="mo-sector-modal__close"
+                                            onClick={() => setSelectedSectorName(null)}
+                                            aria-label="Close sector popup"
+                                        >
+                                            <X size={18} />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="mo-sector-modal__body">
+                                    <p className="mo-sector-modal__hint">
+                                        Tap any stock to open its live chart
+                                    </p>
                                     {activeHeatmapSector.stocks.length === 0 ? (
                                         <div className="mo-empty">No {capFilter} Cap stocks found in this sector snapshot.</div>
                                     ) : (
                                         <div className="mo-stock-heatmap-grid">
-                                            {activeHeatmapSector.stocks.slice(0, 20).map((st) => {
+                                            {activeHeatmapSector.stocks.slice(0, 24).map((st) => {
                                                 const stTier = getHeatTierClass(st.percentChange);
                                                 return (
                                                     <button
                                                         key={st.symbol}
                                                         type="button"
                                                         className={`mo-stock-heat-tile ${stTier}`}
-                                                        onClick={() => navigate(`/charts?symbol=${encodeURIComponent(st.symbol)}`)}
+                                                        onClick={() => {
+                                                            setSelectedSectorName(null);
+                                                            navigate(`/charts?symbol=${encodeURIComponent(st.symbol)}`);
+                                                        }}
                                                         title={`Open ${st.symbol} Chart`}
                                                     >
                                                         <div className="mo-stock-heat-tile__head">
@@ -558,8 +595,8 @@ export default function MarketOverview() {
                                         </div>
                                     )}
                                 </div>
-                            )}
-                        </section>
+                            </div>
+                        </div>
                     )}
 
                     {/* 2. Indian Indices Strip */}

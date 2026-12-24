@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Placed a simplified Sector Heat Map right at the top of Market Overview with easy-to-read Indian sector names (Banking & Finance, IT & Software, Pharma & Healthcare, etc.)",
-    "Each sector tile highlights overall % performance and Up vs Down stock counts at a glance — tap any sector to view its top stocks"
+    "Placed a simplified Sector Heat Map at the top of Market Overview with easy-to-read Indian sector names and Up vs Down breadth bars",
+    "Tapping any sector tile now opens a clean popup modal showing that sector's top stocks instead of pushing the page down"
   ]
 }
