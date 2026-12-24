@@ -821,5 +821,32 @@
         flex-wrap: wrap;
         justify-content: center;
     }
+
+    .compact-exit-modal,
+    .clean-trade-details-modal {
+        max-width: calc(100vw - 1.25rem) !important;
+        max-height: 90dvh;
+        overflow-y: auto;
+        padding: 1.05rem !important;
+        border-radius: 14px !important;
+    }
+
+    .clean-details-header {
+        flex-wrap: wrap;
+        gap: 0.65rem;
+        margin-bottom: 0.95rem;
+        padding-bottom: 0.75rem;
+    }
+
+    .exit-summary-strip {
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        font-size: 0.78rem;
+    }
+
+    .exit-form-grid {
+        grid-template-columns: 1fr;
+        gap: 0.65rem;
+    }
 }
 

@@ -668,13 +668,35 @@
   font-size: 0.82rem;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
+  .mo-title {
+    font-size: 1.32rem;
+  }
+
+  .mo-index-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .mo-two-col {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 640px) {
+  .mo-title {
+    font-size: 1.2rem;
+  }
+
+  .mo-header__right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .mo-reload-meta {
+    flex: 1;
+    justify-content: center;
+  }
+
   .mo-index-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;

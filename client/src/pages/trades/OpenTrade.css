@@ -90,6 +90,11 @@ input[type="number"] {
     .open-trade-grid {
         grid-template-columns: 1fr;
     }
+
+    .trade-ticket {
+        position: static;
+        margin-top: var(--space-md);
+    }
 }
 
 @media (max-width: 768px) {
@@ -142,11 +147,6 @@ input[type="number"] {
     .trade-card-header {
         flex-wrap: wrap;
         gap: 4px;
-    }
-
-    .trade-ticket {
-        position: static;
-        margin-top: var(--space-md);
     }
 }
 

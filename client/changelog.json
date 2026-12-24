@@ -1,8 +1,8 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Fixed Monthly (1M) & Weekly (1W) chart candles and EMA mismatch where Yahoo Finance returned weekly bars for multi-year queries, aligning candles and EMA values with TradingView & Groww",
-    "Stopped chart shaking and accidental panning/touch scrolling while drawing lines, shapes, or moving chart annotations",
-    "Fixed expanded fullscreen chart layout so the bottom date/month/year time axis always remains completely visible inside the viewport"
+    "Unified Tablet (769px-1024px) & Mobile (<=768px) shell layout with slide-in navigation drawer, eliminating workspace squeezing on tablets",
+    "Refined responsive grids, headers, horizontal chip bars, and touch scrolling across Market Overview, Stock Screener, Research, Watchlist, Trades, Paper Trading, Portfolio, Notes, Charts, and Preferences",
+    "Fixed mobile modals, stacked note history borders, Research search form layout, and compact card padding overrides for consistent alignment"
   ]
 }

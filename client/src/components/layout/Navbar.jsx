@@ -131,9 +131,9 @@ export default function Navbar({ onMenuToggle, isCollapsed, onCollapseToggle, is
     };
 
     const handleMenuToggle = () => {
-        // Robust mobile detection: media query, window width, viewport clientWidth, or sidebar computed transform
-        const mqMatches = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
-        const isSmallWidth = typeof window !== 'undefined' && (window.innerWidth <= 768 || (document.documentElement && document.documentElement.clientWidth <= 768));
+        // Treat phones and tablets (<= 1024px) as slide-in drawer mode matching layout breakpoints
+        const mqMatches = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 1024px)').matches;
+        const isSmallWidth = typeof window !== 'undefined' && (window.innerWidth <= 1024 || (document.documentElement && document.documentElement.clientWidth <= 1024));
         
         let isMobileSidebar = false;
         if (typeof document !== 'undefined') {

@@ -300,14 +300,14 @@
 }
 
 .notes-container--grid {
-    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
 
 .notes-container--list {
     grid-template-columns: 1fr;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 640px) {
     .notes-container--grid {
         grid-template-columns: 1fr;
     }
@@ -592,9 +592,16 @@
     min-height: 420px;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 768px) {
     .notes-history-layout {
         grid-template-columns: 1fr;
+        min-height: auto;
+    }
+
+    .notes-history-sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--color-border);
+        max-height: 190px;
     }
 }
 

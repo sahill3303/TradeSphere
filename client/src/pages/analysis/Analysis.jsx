@@ -907,7 +907,7 @@ function StockAnalysis() {
                                         </div>
                                     )}
 
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--space-md)', minWidth: 0 }}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 'var(--space-md)', minWidth: 0 }}>
                                         {ai.keyMetrics && ai.keyMetrics.length > 0 && (
                                             <div style={{ minWidth: 0 }}>
                                                 <div style={{ fontSize: '0.72rem', color: 'var(--color-text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}><BarChart2 size={12} style={{display:'inline', marginRight:'4px'}}/> Key Metrics Context</div>
@@ -955,7 +955,7 @@ function StockAnalysis() {
                                 return (
                                     <SectionCard title={<span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Building2 size={18} /> About & Company Profile</span>}>
                                         {profileCards.length > 0 && (
-                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '0.75rem', marginBottom: data.about ? '1rem' : 0 }}>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(155px, 100%), 1fr))', gap: '0.75rem', marginBottom: data.about ? '1rem' : 0 }}>
                                                 {profileCards.map(c => (
                                                     <RatioCard key={c.label} label={c.label} value={c.value} />
                                                 ))}
