@@ -1,7 +1,7 @@
 {
   "title": "Changes in This Update",
   "highlights": [
-    "Added an interactive Sector-Wise Heat Map in Market Overview with M.Cap-weighted & equal-average sector returns, advance/decline breadth bars, and sort toggles",
-    "Click any sector block in the Heat Map to open its constituent stock heat map and jump straight to Stock Charts, Research, or a sector-filtered Screener view"
+    "Placed a simplified Sector Heat Map right at the top of Market Overview with easy-to-read Indian sector names (Banking & Finance, IT & Software, Pharma & Healthcare, etc.)",
+    "Each sector tile highlights overall % performance and Up vs Down stock counts at a glance — tap any sector to view its top stocks"
   ]
 }
